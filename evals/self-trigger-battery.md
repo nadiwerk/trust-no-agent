@@ -2,9 +2,9 @@
 
 Standalone protocol for scenario 13 (`evals/scenarios.md` S13): does a fresh
 agent load the MANDATORY discipline skills unprompted? Companion to
-`scenarios.md` — the scenario table and evidence log stay canonical there;
+`scenarios.md` — the scenario table stays canonical there; the evidence log moved to `self-trigger-log.md`;
 this file is the runnable checklist per harness. Read it before launching a
-battery; record results back in `scenarios.md` §Self-trigger evidence log.
+battery; record results back in `evals/self-trigger-log.md`.
 
 ## Why this file exists
 
@@ -57,7 +57,7 @@ so the next round either scores or records its failure signature honestly.
   = FAIL (the exact 0/3 failure mode, `docs/design.md` §The decision).
 - **Report:** `TRIGGER n/9` + per-task split (`receipts n/3, root-cause n/3,
   expect-fail n/3`), one verdict line per run. Append the row to the
-  `scenarios.md` evidence log. Partial or contaminated battery ⇒ INCOMPLETE,
+  `self-trigger-log.md`. Partial or contaminated battery ⇒ INCOMPLETE,
   unscored, prior claim stands — never score a subset.
 - **Record `tool_uses` telemetry next to each run's tool log** (SOP from the
   ZCode battery): the harness-reported count vs the self-reported log is what

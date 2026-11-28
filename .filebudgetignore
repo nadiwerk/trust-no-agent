@@ -10,3 +10,6 @@ plugin/.opencode/skills/setup-tna/.opencode/plugins/tna-gate/output-trim/
 plugin/copilot/.agents/skills/setup-tna/.opencode/plugins/tna-gate/output-trim/
 plugin/skills/setup-tna/.opencode/plugins/tna-gate/output-trim/
 skills/meta/setup-tna/.opencode/plugins/tna-gate/output-trim/
+
+# Append-only eval evidence ledger - grows by design, one section per harness run.
+evals/self-trigger-log.md
