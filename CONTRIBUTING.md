@@ -105,7 +105,7 @@ This installs two hooks:
 The CI workflow (`.github/workflows/ci.yml`) runs on every push and PR to
 `master`/`main`. Three jobs:
 
-**`validate`** — the gates (92 `run:` steps; the workflow file is the source
+**`validate`** — the gates (94 `run:` steps; the workflow file is the source
 of truth — `grep -n 'run:' .github/workflows/ci.yml` lists them live):
 
 1. `node scripts/validate.mjs` — structural validation.

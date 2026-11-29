@@ -168,6 +168,10 @@ jobs:
         run: node scripts/resume-brief.test.mjs
       - name: pre-push surface decision self-test
         run: node scripts/pre-push.test.mjs
+      - name: eval canary — scenario battery integrity
+        run: node scripts/eval-canary.mjs
+      - name: eval-canary self-test
+        run: node scripts/eval-canary.test.mjs
 
       - name: Ticket-graph validator smoke
         # The CLI gates on tickets validated, not directories found: a run over
