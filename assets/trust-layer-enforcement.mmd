@@ -11,6 +11,7 @@ flowchart TD
     X -->|"re-verify"| M
     R -.->|"append Loaded:"| L["Ledger<br/>append-only"]
     H["Hooks<br/>re-inject,<br/>classify"] -.->|"floor re-injected"| W
-    CI["CI gate suite<br/>encode-twice<br/>pins"] -.->|"every rule pinned"| E
+    UX["Gate UX<br/>would-deny<br/>tna-ci<br/>receipt-draft"] -.->|"ask + parity<br/>before running"| G
+    CI["CI gate suite<br/>coverage, secrets<br/>dep-lint, plan-check"] -.->|"every rule pinned"| E
     DOC["Doctor<br/>wired, not<br/>recited"] -.->|"veto wired"| G
     S["sync-payloads<br/>zero-drift<br/>mirrors"] -.->|"adapters fresh"| G

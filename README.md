@@ -154,7 +154,7 @@ The parts that never depend on the model choosing to comply:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/trust-layer-enforcement.dark.png">
-  <img src="assets/trust-layer-enforcement.light.png" alt="Enforcement layer map: incoming work through engagement criteria, mandatory skills, receipt enforcement, and TNA gates; ledger, hooks, CI, doctor, and sync-payloads feed back into the gates">
+  <img src="assets/trust-layer-enforcement.light.png" alt="Enforcement layer map: incoming work through engagement criteria, mandatory skills, receipt enforcement, and TNA gates; ledger, hooks, gate UX, CI, doctor, and sync-payloads feed back into the gates">
 </picture>
 
 - **Receipt enforcement** — a "done" claim without a valid receipt is rejected
