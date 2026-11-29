@@ -219,18 +219,18 @@ export function validateReceipt(text, { gates, root } = {}) {
   const errors = [];
   const blocks = {};
   for (const b of BLOCKS) blocks[b] = new RegExp(`\\*\\*${b}\\*\\*`).test(src);
-  for (const b of BLOCKS) if (!blocks[b]) errors.push(`missing block "**${b}**"`);
+  for (const b of BLOCKS) if (!blocks[b]) errors.push(`missing block "**${b}**" — the receipt shape is a "#### Receipt" heading then **Verdict** / **Evidence** / **Open** / **Next**, each on its own line`);
 
   const booleans = [];
   for (const name of BOOLEANS) {
     const m = new RegExp(`${name.replace(/ /g, '\\s+')}\\s*[—–-]\\s*(.+)`).exec(src);
-    if (!m) errors.push(`boolean "${name}" has no evidence line (a blanket all-yes is not a verdict)`);
+    if (!m) errors.push(`boolean "${name}" has no evidence line — write "- ${name} — <what you verified>" (a blanket all-yes is not a verdict)`);
     else booleans.push({ name, evidence: m[1].trim() });
   }
 
   const commands = extractCommands(src, allow);
   for (const c of commands)
-    if (!isGate(allow, c)) errors.push(`cited command "${c}" is not in the repo-gate allowlist — only the project's declared gates may be evidence`);
+    if (!isGate(allow, c)) errors.push(`cited command "${c}" is not in the repo-gate allowlist — only the project's declared gates may be evidence; the allowlist comes from AGENTS.md proof-commands or the CI workflow's run: steps`);
 
   // Backtick-cited commands: a backtick span that reads like a command (a
   // known command word, or containing a space) must be an allowlisted gate —
@@ -240,7 +240,7 @@ export function validateReceipt(text, { gates, root } = {}) {
     const cmd = span[1].trim();
     if (CMD_WORDS.test(cmd) || /\s/.test(cmd)) {
       if (!isGate(allow, cmd))
-        errors.push(`backtick-cited command \`${cmd}\` is not in the repo-gate allowlist — only the project's declared gates may be evidence`);
+        errors.push(`backtick-cited command \`${cmd}\` is not in the repo-gate allowlist — only the project's declared gates may be evidence; the allowlist comes from AGENTS.md proof-commands or the CI workflow's run: steps`);
     }
   }
 

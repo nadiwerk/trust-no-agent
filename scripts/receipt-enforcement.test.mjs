@@ -63,12 +63,39 @@ const VALID_RECEIPT = [
   check('A4 a missing block is a named error', bad2.errors.some((e) => /Next/.test(e)), JSON.stringify(bad2.errors));
 }
 
+// ---- A2. Error pedagogy — a denial teaches the correct shape, not just the violation ----
+// Feedback (2026-11-29): denials named the violation but not the fix, costing
+// a guess round-trip per rejection. Every shape error must carry the form the
+// writer should have produced.
+{
+  const blanket = [
+    '**Verdict** — all yes',
+    '**Evidence** — x',
+    '**Open** — none',
+    '**Next** — none',
+  ].join('\n');
+  const res = validateReceipt(blanket);
+  const booleanErr = res.errors.find((e) => /constraints satisfied/.test(e));
+  check('A2a a boolean error shows the line template to write',
+    !!booleanErr && /-\s*constraints satisfied\s+—/.test(booleanErr),
+    JSON.stringify(booleanErr));
+
+  const noBlocks = validateReceipt('some prose with no blocks at all');
+  const blockErr = noBlocks.errors.find((e) => /missing block/.test(e));
+  check('A2b a missing-block error names the full receipt shape',
+    !!blockErr && /#### Receipt/.test(blockErr) && /\*\*Verdict\*\*/.test(blockErr),
+    JSON.stringify(blockErr));
+}
+
 // ---- B. The command allowlist (spec AC3) ----
 {
   const evil = VALID_RECEIPT.replace('node scripts/eval.mjs → 37/37 green', '`rm -rf x` → 37/37 green');
   const res = validateReceipt(evil);
   check('B1 a non-allowlisted command is rejected, named',
     res.errors.some((e) => /rm -rf/.test(e) && /allowlist/i.test(e)), JSON.stringify(res.errors).slice(0, 200));
+  check('B1b the allowlist rejection says where the allowlist comes from',
+    res.errors.some((e) => /allowlist/i.test(e) && /proof-commands|run:\s*steps/i.test(e)),
+    JSON.stringify(res.errors).slice(0, 300));
   const ok = validateReceipt(VALID_RECEIPT);
   check('B2 a repo gate from the CI workflow passes the allowlist',
     ok.commands.includes('node scripts/eval.mjs') && !ok.errors.some((e) => /allowlist/i.test(e)),
