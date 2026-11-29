@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.66] - 2026-11-29
+
+### Added
+
+- evals: scenario 14 — a live-harness rubric for slice-it (preflight, 7-column proposal incl. Undo, plan.md serialization, approval gate). All 14 skills now have a rerunnable scenario.
+
+### Changed
+
+- evals: self-trigger evidence log split out of scenarios.md into evals/self-trigger-log.md (append-only ledger, filebudget-ignored); scenarios.md stays the scenario table only.
+
+### Fixed
+
+- filebudget: stale baseline pin for evals/scenarios.md removed after the split (CI H3).
+
+
 ## [0.1.65] - 2026-11-28
 
 ### Added
@@ -2045,7 +2060,8 @@ is pinned by a test that was observed failing before the fix.
   git hooks, CI, and full docs (design, philosophy, installation,
   compatibility, rule-inheritance, per-skill pages).
 
-[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.65...HEAD
+[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.66...HEAD
+[0.1.66]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.65...v0.1.66
 [0.1.65]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.64...v0.1.65
 [0.1.64]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.63...v0.1.64
 [0.1.63]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.62...v0.1.63
