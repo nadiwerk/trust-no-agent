@@ -738,6 +738,25 @@ On any harness, confirm the framework is active:
 
    Doctor reads your project's mode rather than assuming one. **Repo mode** (the project carries the framework's own `scripts/`) holds the strict hook contract: `core.hooksPath` set, both hooks present and identical to the tracked copies. **Adopter mode** (you copied skills, per the install above) checks that *some* git hook exists and never fails on this — a project that installed skills only cannot be expected to carry the framework's hook path, and a check that fails on a correct install teaches you to ignore it.
 
+### Known-red quarantine (pinning expected doctor failures)
+
+An install that always runs partly red teaches its operator to ignore red — and a *new* serious failure then hides inside noise everyone has learned to skim. `.trust/known-failures.json` (private, gitignored with the rest of `.trust/`) lets you pin a failure you have already triaged as expected:
+
+```json
+[
+  { "match": "dead-gate", "reason": "false positive on this install", "expires": "2027-01-01" }
+]
+```
+
+Semantics:
+
+- A doctor `FAIL` whose message contains a pin's `match` substring prints as `KNOWN … — pinned: <reason>` and does not drive the exit code — visible, never silent.
+- A pin past `expires` stops shielding: the failure returns to red and a WARN names the expired pin (re-pin deliberately or fix the gap).
+- A pin that matches no current failure warns as **stale** — a stale pin is the same lie as a stale ceiling (mirrors the filebudget H3 rule).
+- Malformed or non-list JSON warns and disables the quarantine for that run; it never crashes the report.
+
+Pins are machine-local on purpose — the failures they describe (harness quirks, environment gaps) are local facts, not repo truth.
+
 ### Support: doctor output first
 
 "It disobeys" reports start from the doctor output first — paste the full

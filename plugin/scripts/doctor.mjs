@@ -37,6 +37,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { checkStarve, checkStale, DEFAULT_GRACE_DAYS } from './corrective-tier.mjs';
 import { hookVerdict, pickLedgerPath, blindSpotWarning, gateVerdict, manifestVerdict, overlayVerdict, grandfatherVerdict, adapterVerdict, payloadDriftVerdict, installedPluginVerdict, extractHookTargets, hookTargetVerdict, floorVerdict, resolveFloor, ROUTER_CANDIDATES } from './doctor-checks.mjs';
+import { loadPins, matchPin, pinExpired } from './known-failures.mjs';
 import { parseStamp } from './onboarding.mjs';
 // The hook module is imported LAZILY (see the G hook-load section below): a
 // static import here meant the doctor died on the same load throw that made the
@@ -57,9 +58,29 @@ const FALLBACK_SKILLS = [
 const cwd = process.cwd();
 const problems = [];
 const notes = [];
+const knownPinned = [];
+// Known-red quarantine: .trust/known-failures.json pins expected failures by
+// message substring; a pinned problem reports KNOWN (visible, not red) while
+// an expired pin stops shielding and a never-matching pin warns as stale.
+const { pins: knownPins, warning: pinsWarning } = loadPins(join(cwd, '.trust', 'known-failures.json'));
+const expiredPinWarned = new Set();
 const pass = (m) => console.log('PASS  ' + m);
 const warn = (m) => { notes.push(m); console.log('WARN  ' + m); };
-const fail = (m) => { problems.push(m); console.log('FAIL  ' + m); };
+if (pinsWarning) warn(pinsWarning);
+const fail = (m) => {
+  const pin = matchPin(m, knownPins);
+  if (pin && !pinExpired(pin, new Date())) {
+    pin._matched = true;
+    knownPinned.push({ problem: m, pin });
+    console.log(`KNOWN ${m} — pinned: ${pin.reason ?? 'no reason given'}`);
+    return;
+  }
+  if (pin && !expiredPinWarned.has(pin)) {
+    expiredPinWarned.add(pin);
+    warn(`pin expired ${pin.expires} — no longer shields "${pin.match}"; re-pin deliberately or fix the gap`);
+  }
+  problems.push(m); console.log('FAIL  ' + m);
+};
 
 // ---- canonical skill names: filesystem truth in repo mode, fallback list otherwise ----
 let skillNames = FALLBACK_SKILLS;
@@ -694,8 +715,12 @@ let readinessLines = [];
 
 // ---- summary ----
 console.log('');
+for (const p of knownPins) {
+  if (!p._matched) warn(`stale pin — "${p.match ?? p}" matches no current failure; remove or re-aim it (a stale pin is the same lie as a stale ceiling)`);
+}
+const knownNote = knownPinned.length ? `, ${knownPinned.length} known/pinned` : '';
 if (problems.length) {
-  console.error(`FAIL: ${problems.length} installation gap(s), ${notes.length} warning(s).`);
+  console.error(`FAIL: ${problems.length} installation gap(s), ${notes.length} warning(s)${knownNote}.`);
   process.exit(1);
 }
 // Doctor is an inspector, never the host consuming the hook — live host proof
