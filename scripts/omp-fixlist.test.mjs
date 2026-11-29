@@ -394,6 +394,21 @@ function ompMerge(original, handlerResult) {
 
   const none = payloadDriftVerdict({ pairs: [] });
   check('O3d no installed payload is a pass (not installed here)', none.level === 'pass', JSON.stringify(none));
+
+  // T6 sync-offer (2026-11-29): a STALE warning that does not name WHICH install
+  // location is stale sends the operator hunting across 8 dirs. The verdict must
+  // group drift by install root and offer the repair per location.
+  const multi = payloadDriftVerdict({
+    pairs: [
+      { installed: '/h/.agents/skills/setup-tna/veto-hooks/omp/tna-veto.ts', state: 'drift', installedHash: 'a1', shippedHash: 'b1' },
+      { installed: '/h/.pi/agent/skills/setup-tna/scripts/onboarding.mjs', state: 'drift', installedHash: 'a2', shippedHash: 'b2' },
+      { installed: '/h/.dsh/skills/setup-tna/veto-hooks/omp/tna-veto.ts', state: 'current' },
+    ],
+  });
+  check('O3e a multi-location drift names each stale install root',
+    multi.level === 'warn' && /\.agents/.test(multi.message) && /\.pi/.test(multi.message), multi.message);
+  check('O3f the repair offer is per location, not one generic line',
+    (multi.message.match(/Repair:/g) || []).length >= 2, multi.message);
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);

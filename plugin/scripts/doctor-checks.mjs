@@ -277,6 +277,12 @@ export function adapterVerdict({ harness = 'unknown', adapters = [] } = {}) {
  * @param {{pairs?: Array<{installed: string, state: 'current'|'drift'|'missing', installedHash?: string, shippedHash?: string}>}} input
  * @returns {{level: 'pass'|'warn', message: string}}
  */
+/** The install root of a payload file — the path through its `setup-tna` dir. */
+function payloadRootOf(installed) {
+  const m = /^(.*?setup-tna)[\\/]/.exec(String(installed).replace(/\\/g, '/'));
+  return m ? m[1] : String(installed);
+}
+
 export function payloadDriftVerdict({ pairs = [] } = {}) {
   if (!pairs.length) {
     return { level: 'pass', message: 'installed skill payload: not present on this machine (nothing to compare)' };
@@ -285,10 +291,21 @@ export function payloadDriftVerdict({ pairs = [] } = {}) {
   if (!bad.length) {
     return { level: 'pass', message: `installed skill payload: ${pairs.length} file(s) current` };
   }
+  // Sync-offer (T6, 2026-11-29): group drift by install root so the repair
+  // names each stale location — a single generic line sent the operator
+  // hunting across every skills dir on the machine.
+  const byRoot = new Map();
+  for (const p of bad) {
+    const root = payloadRootOf(p.installed);
+    if (!byRoot.has(root)) byRoot.set(root, []);
+    byRoot.get(root).push(p.installed);
+  }
   const names = bad.slice(0, 3).map((p) => p.installed).join(', ');
+  const repairs = [...byRoot.entries()].map(([root, files]) =>
+    `Repair: re-copy skills/meta/setup-tna/ over ${root} from a trust-no-agent checkout (${files.length} file(s) stale)`);
   return {
     level: 'warn',
-    message: `installed skill payload is STALE (${bad.length} of ${pairs.length} file(s)): ${names}${bad.length > 3 ? ', …' : ''} — an install from this payload would copy an old adapter. Repair: re-copy skills/meta/setup-tna/ over it from a trust-no-agent checkout, then re-run node scripts/onboarding.mjs --refresh.`,
+    message: `installed skill payload is STALE at ${byRoot.size} location(s) (${bad.length} of ${pairs.length} file(s)): ${names}${bad.length > 3 ? ', …' : ''} — an install from this payload would copy an old adapter. ${repairs.join('; ')}, then re-run node scripts/onboarding.mjs --refresh.`,
   };
 }
 
