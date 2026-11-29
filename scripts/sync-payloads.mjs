@@ -101,6 +101,7 @@ const PAYLOAD_MAP = [
   // is devin's floor target.
   ['plugin/scripts/gate-hook.mjs', join(ROOT, 'scripts', 'gate-hook.mjs')],
   ['plugin/scripts/reinject.mjs', join(ROOT, 'scripts', 'reinject.mjs')],
+  ['plugin/scripts/resume-brief.mjs', join(ROOT, 'scripts', 'resume-brief.mjs')],
   ['plugin/scripts/overlay-registry.mjs', join(ROOT, 'scripts', 'overlay-registry.mjs')],
   ['plugin/scripts/floor-composer.mjs', join(ROOT, 'scripts', 'floor-composer.mjs')],
   ['plugin/scripts/tna-gate.mjs', join(ROOT, 'scripts', 'tna-gate.mjs')],
@@ -109,6 +110,7 @@ const PAYLOAD_MAP = [
   ['plugin/scripts/action-gate.mjs', join(ROOT, 'scripts', 'action-gate.mjs')],
   ['plugin/scripts/mandatory-gate.mjs', join(ROOT, 'scripts', 'mandatory-gate.mjs')],
   ['scripts/reinject.mjs', join(ROOT, 'scripts', 'reinject.mjs')],
+  ['scripts/resume-brief.mjs', join(ROOT, 'scripts', 'resume-brief.mjs')],
 ];
 
 // OpenCode's install surface is the project plugin directory itself. It must

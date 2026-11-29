@@ -164,6 +164,8 @@ jobs:
         run: node scripts/receipt-draft.test.mjs
       - name: known-failures quarantine self-test
         run: node scripts/known-failures.test.mjs
+      - name: resume-brief self-test
+        run: node scripts/resume-brief.test.mjs
 
       - name: Ticket-graph validator smoke
         # The CLI gates on tickets validated, not directories found: a run over
