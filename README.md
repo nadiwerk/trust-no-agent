@@ -109,6 +109,14 @@ node scripts/tickets.test.mjs    # tickets: the ticket-graph validator behaves a
 node scripts/doctor.test.mjs     # doctor: the install self-check behaves as specified
 ```
 
+Beyond the core four, CI also gates **coverage** (`coverage.mjs` — every
+registry and mirror root must carry all canonical skills; silent absence is
+a failure, not a surprise), **secrets** (`secrets-scan.mjs` — provider tokens
+and literal credentials over diffs or the tree), **dependency drift**
+(`dep-lint.mjs --gate` — manifest changes need a `dep-ok:` trailer), and
+**plan-vs-actual** (`plan-check.mjs` — slice-it plans whose Verify cells are
+not real repo gates get flagged into review).
+
 CI runs the full gate suite on every push — dozens of expectations across
 these and the remaining suites (changelog-guard, plugin-mirror, ledger-audit,
 onboarding, receipt-enforcement, and more) — and the pre-commit hook rejects
@@ -167,6 +175,12 @@ The parts that never depend on the model choosing to comply:
   clean) in `.trust/tna-gate-state.json`, and `action-gate` classifies
   irreversible commands against that record. The same core runs on every
   wired harness, so the veto follows you across tools.
+- **Gate UX** — `would-deny.mjs` dry-runs a command against the same veto
+  boundary before you run it (allowed/denied + why); `tna-ci.mjs` replays the
+  CI validate job's `run:` steps verbatim locally so environment diffs can't
+  hide behind "green locally"; `receipt-draft.mjs` scaffolds a 4-block
+  receipt that stays invalid until each claim carries evidence. Opt-in tools,
+  zero standing cost.
 - **Engagement criteria** — the chain engages by counting (more than one file,
   a design choice, an unknown-cause bug), never by mood.
 - **Workflow choice** — the onboarding asks which workflow you use (built-in
@@ -238,9 +252,9 @@ levels: [docs/compatibility.md](docs/compatibility.md).
 - **It does not enforce itself.** Skills are text; what never depends on the
   model is the mechanical layer above — hooks, CI, and the doctor.
 - **Its veto is proven where it was tested.** Live denial proofs exist on
-  OpenCode, Claude Code, Codex, omp, pi, dsh and Devin — the compatibility
-  matrix carries each run's receipts, and any harness without a live row
-  stays marked doc-first until one fires
+  OpenCode, Claude Code, Codex, omp, pi, dsh, Devin and Antigravity CLI — the
+  compatibility matrix carries each run's receipts, and any harness without a
+  live row stays marked doc-first until one fires
   ([docs/compatibility.md](docs/compatibility.md)).
 
 ## Contributing
