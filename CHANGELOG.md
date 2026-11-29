@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.67] - 2026-11-29
+
+### Added
+
+- **Known-red quarantine** — `.trust/known-failures.json` pins expected doctor FAILs by message substring: pinned failures print KNOWN (never red), expired pins un-shield with a warning, non-matching pins warn as stale, malformed JSON degrades without crashing.
+- **resume-brief** — `scripts/resume-brief.mjs` composes the session-start block mechanically: newest ledger entry's Open/Next, standing goals, and the discipline floor via `buildReinject`. Named in the compatibility porting checklist as the composed option where a hook can run a command.
+- **Conditional pre-push hook** — `scripts/hooks/pre-push` + `scripts/pre-push.mjs`: pushes whose diff touches `.github/workflows/` run the validate job locally (`tna-ci`) first; ordinary pushes stay cheap.
+- **Eval canary** — `scripts/eval-canary.mjs` proves the scenario battery parses, stays sequentially numbered, names skills that exist, and has no empty rubric cells — in CI with no external harness.
+
+### Changed
+
+- doctor: STALE payload warnings group drift by install root and emit a per-location repair offer; the repo-mode hook check enumerates `scripts/hooks/` instead of a remembered pair.
+- stack-select: the injected mandate offers a declared-not-applicable path when a skill's description already makes irrelevance obvious (bounded: only when clearly non-applicable).
+- receipts: validator errors name the correct shape — the full receipt form on missing blocks, the `- <boolean> — <evidence>` template on missing lines, the allowlist's source on rejected citations.
+
+### Fixed
+
+- pre-push unverifiable diff ranges fail closed — a tip-only fallback diff could have missed workflow changes in earlier unpushed commits.
+
+
 ## [0.1.66] - 2026-11-29
 
 ### Added
@@ -2060,7 +2080,8 @@ is pinned by a test that was observed failing before the fix.
   git hooks, CI, and full docs (design, philosophy, installation,
   compatibility, rule-inheritance, per-skill pages).
 
-[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.66...HEAD
+[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.67...HEAD
+[0.1.67]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.66...v0.1.67
 [0.1.66]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.65...v0.1.66
 [0.1.65]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.64...v0.1.65
 [0.1.64]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.63...v0.1.64
