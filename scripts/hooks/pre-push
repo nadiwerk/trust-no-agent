@@ -1,0 +1,8 @@
+#!/bin/sh
+# trust-no-agent pre-push hook — conditional CI parity.
+# Runs the validate job locally (tna-ci) only when the pushed diff touches
+# .github/workflows/ — an unconditional suite on every push is a tax that
+# teaches bypass; the decision logic lives in the testable module.
+# Active via: git config core.hooksPath scripts/hooks
+root="$(git rev-parse --show-toplevel)"
+node "$root/scripts/pre-push.mjs" || exit 1
