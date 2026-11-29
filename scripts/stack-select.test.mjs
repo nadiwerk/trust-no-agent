@@ -59,5 +59,19 @@ const check = (label, cond, detail = '') => {
   }
 }
 
+// ---- D. The injected mandate carries the cheap-path escape ----
+// Feedback (ads-tracker, 2026-11-29): the mandate forced a FULL skill load for
+// every keyword hit — pure load cost on clearly-irrelevant matches. A skill's
+// description is already in context; when it makes non-applicability obvious,
+// declaring "tidak berlaku" must be a legal substitute for loading the body.
+{
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const idx = readFileSync(join(process.cwd(), '.opencode', 'plugins', 'tna-gate', 'index.js'), 'utf8');
+  check('D1 injected mandate offers the declared-not-applicable path',
+    /tidak berlaku/i.test(idx),
+    'index.js <tna-stack> text must let a clearly-irrelevant description stand in for a full load');
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
 process.exit(failures === 0 ? 0 : 1);
