@@ -324,8 +324,10 @@ jobs:
       # The hooks rot silently when nothing exercises them (audit finding P8).
       # A contributor activates them with `git config core.hooksPath scripts/hooks`
       # (README → Contributing); this job reproduces that exact setup on a local
-      # clone and proves a valid commit passes both hooks while a non-conventional
-      # message is rejected by commit-msg.
+      # clone and proves a valid commit passes the commit hooks while a
+      # non-conventional message is rejected by commit-msg. The pre-push hook
+      # is exercised too: a push of a non-workflow commit must skip tna-ci and
+      # succeed — the shim's fail-open contract is what keeps pushes alive.
       - name: Exercise hooks on a scratch commit
         run: |
           set -eux
@@ -340,6 +342,8 @@ jobs:
             echo "expected commit-msg rejection, but commit succeeded" >&2
             exit 1
           fi
+          # pre-push: a push carrying no workflow diff must pass without tna-ci
+          git -C "$RUNNER_TEMP/hook-test" push --quiet origin HEAD:refs/heads/ci-hook-test
           echo "hooks gate: PASS"
 
   windows:

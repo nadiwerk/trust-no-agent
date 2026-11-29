@@ -45,21 +45,26 @@ export function shouldRunTnaCi(paths) {
   return paths.some((p) => p.startsWith(CI_SURFACE));
 }
 
-/** Diff base for one pushed line: remote sha, else merge-base, else tip~. */
+/** Diff base for one pushed line: remote sha, else merge-base, else null. */
 function diffBase(line) {
   if (line.remoteSha && line.remoteSha !== ZERO) return line.remoteSha;
   try {
     return execFileSync('git', ['merge-base', line.localSha, 'origin/master'],
       { cwd: ROOT, encoding: 'utf8' }).trim();
   } catch {
-    return `${line.localSha}~1`;
+    // No tip~ fallback: a single-commit diff would silently miss workflow
+    // changes in earlier unpushed commits — partial is fail-open, so the
+    // caller treats an unverifiable range as a trigger instead.
+    return null;
   }
 }
 
 /** Changed paths for one push line; null when the range cannot be diffed. */
 function changedPaths(line) {
+  const base = diffBase(line);
+  if (!base) return null;
   try {
-    const out = execFileSync('git', ['diff', '--name-only', `${diffBase(line)}..${line.localSha}`],
+    const out = execFileSync('git', ['diff', '--name-only', `${base}..${line.localSha}`],
       { cwd: ROOT, encoding: 'utf8' });
     return out.split('\n').map((p) => p.trim()).filter(Boolean);
   } catch {

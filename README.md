@@ -113,9 +113,11 @@ Beyond the core four, CI also gates **coverage** (`coverage.mjs` — every
 registry and mirror root must carry all canonical skills; silent absence is
 a failure, not a surprise), **secrets** (`secrets-scan.mjs` — provider tokens
 and literal credentials over diffs or the tree), **dependency drift**
-(`dep-lint.mjs --gate` — manifest changes need a `dep-ok:` trailer), and
+(`dep-lint.mjs --gate` — manifest changes need a `dep-ok:` trailer),
 **plan-vs-actual** (`plan-check.mjs` — slice-it plans whose Verify cells are
-not real repo gates get flagged into review).
+not real repo gates get flagged into review), and **eval canary**
+(`eval-canary.mjs` — the scenario battery must parse, stay sequential, and
+name skills that exist; a drifted eval erases a proof silently).
 
 CI runs the full gate suite on every push — dozens of expectations across
 these and the remaining suites (changelog-guard, plugin-mirror, ledger-audit,
@@ -268,7 +270,10 @@ git config core.hooksPath scripts/hooks   # once — the same gate then runs on 
 
 Before pushing, the core four gates must exit 0 — `node scripts/validate.mjs
 && node scripts/eval.mjs && node scripts/tickets.test.mjs &&
-node scripts/doctor.test.mjs`; CI runs the full gate suite. Conventional Commits;
+node scripts/doctor.test.mjs`; CI runs the full gate suite. A push that
+touches `.github/workflows/` also triggers the pre-push hook, which runs the
+validate job locally first (`tna-ci`) — conditional, so ordinary pushes stay
+cheap. Conventional Commits;
 `CHANGELOG.md` updated for user-visible changes; security issues via the
 private path in [SECURITY.md](SECURITY.md).
 

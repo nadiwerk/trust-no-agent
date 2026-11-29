@@ -11,7 +11,8 @@
  *  C1. Router present — repo mode requires AGENTS.md + WORKFLOW.md; adopter
  *      mode accepts any router file the project's harness reads (merge path).
  *  C2. Git hooks active: core.hooksPath set to a dir holding pre-commit +
- *      commit-msg (and, in repo mode, identical to the tracked copies).
+ *      commit-msg (and, in repo mode, every tracked hook present and identical
+ *      to its tracked copy).
  *  C3. Every canonical skill exists in at least one harness discovery path:
  *      ./skills (repo / clone-on-demand), project .agents/.opencode/.claude/
  *      skills dirs, or ~/.agents/skills (agentskills.io standard).
@@ -160,13 +161,16 @@ try {
   // Repo mode: compare against the tracked copies so a stale hook is caught.
   if (repoMode && hooksPath && hasPre) {
     const tracked = join(ROOT, 'scripts', 'hooks');
-    if (existsSync(join(tracked, 'pre-commit'))) {
-      for (const h of ['pre-commit', 'commit-msg']) {
-        if (!existsSync(join(tracked, h))) continue;
-        const a = readFileSync(join(hp, h), 'utf8');
-        const b = readFileSync(join(tracked, h), 'utf8');
-        if (a !== b) warn(`${h} differs from the repo's tracked copy — refresh it`);
+    let trackedHooks = [];
+    try { trackedHooks = readdirSync(tracked).filter((f) => !f.endsWith('.sample')); } catch { /* none */ }
+    for (const h of trackedHooks) {
+      if (!existsSync(join(hp, h))) {
+        warn(`${h} is tracked in scripts/hooks/ but missing from the active hooks dir — refresh it`);
+        continue;
       }
+      const a = readFileSync(join(hp, h), 'utf8');
+      const b = readFileSync(join(tracked, h), 'utf8');
+      if (a !== b) warn(`${h} differs from the repo's tracked copy — refresh it`);
     }
   }
 }

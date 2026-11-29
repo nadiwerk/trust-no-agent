@@ -105,7 +105,7 @@ This installs two hooks:
 The CI workflow (`.github/workflows/ci.yml`) runs on every push and PR to
 `master`/`main`. Three jobs:
 
-**`validate`** — the gates (94 `run:` steps; the workflow file is the source
+**`validate`** — the gates (96 `run:` steps; the workflow file is the source
 of truth — `grep -n 'run:' .github/workflows/ci.yml` lists them live):
 
 1. `node scripts/validate.mjs` — structural validation.
@@ -199,6 +199,11 @@ of truth — `grep -n 'run:' .github/workflows/ci.yml` lists them live):
 89. `node scripts/update-check.test.mjs` — update-check self-test.
 90. `node scripts/update-delivery.test.mjs` — update-delivery self-test.
 91. `node scripts/update-install.test.mjs` — update-install self-test.
+92. `node scripts/known-failures.test.mjs` — known-red quarantine self-test.
+93. `node scripts/resume-brief.test.mjs` — resume-brief self-test.
+94. `node scripts/pre-push.test.mjs` — pre-push surface decision self-test.
+95. `node scripts/eval-canary.mjs` — scenario battery integrity check.
+96. `node scripts/eval-canary.test.mjs` — eval-canary self-test.
 
 **`hooks`** — activates `core.hooksPath=scripts/hooks` on a scratch clone and
 proves a conventional commit passes both hooks while a non-conventional message
