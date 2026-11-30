@@ -12,7 +12,7 @@
  * literals derived from the spec's intent (spec §AC8), never from running
  * the code.
  */
-import { stackSkillsForPrompt } from './stack-select.mjs';
+import { stackSkillsForPrompt, mergeStackSkills } from './stack-select.mjs';
 
 let failures = 0;
 const check = (label, cond, detail = '') => {
@@ -71,6 +71,29 @@ const check = (label, cond, detail = '') => {
   check('D1 injected mandate offers the declared-not-applicable path',
     /tidak berlaku/i.test(idx),
     'index.js <tna-stack> text must let a clearly-irrelevant description stand in for a full load');
+}
+
+// ---- E. Local-rules seam — adopters route skills upstream cannot ship ----
+// Feedback (ads-tracker, 2026-11-30): RULES is byte-identical across installs,
+// so a project-mandated skill (benchmark-checklist, webapp-testing) can never
+// be routed without forking the table. The seam: an optional local file
+// exporting `stackSkillsLocalForPrompt(text)` — merged, deduped, fail-open.
+{
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  check('E1 mergeStackSkills dedupes overlay names against base',
+    JSON.stringify(mergeStackSkills(['a', 'b'], ['b', 'c'])) === JSON.stringify(['a', 'b', 'c']),
+    JSON.stringify(mergeStackSkills(['a', 'b'], ['b', 'c'])));
+  check('E2 mergeStackSkills tolerates a missing overlay (fail-open)',
+    JSON.stringify(mergeStackSkills(['a'], null)) === JSON.stringify(['a']));
+  check('E3 overlay contract name is part of the shared module',
+    /stackSkillsLocalForPrompt/.test(
+      readFileSync(join(process.cwd(), 'scripts', 'stack-select.mjs'), 'utf8')),
+    'scripts/stack-select.mjs must document the overlay export name');
+  const idx = readFileSync(join(process.cwd(), '.opencode', 'plugins', 'tna-gate', 'index.js'), 'utf8');
+  check('E4 opencode port resolves the project-local rules file',
+    /\.opencode[^\n]*stack-select\.local\.mjs|stack-select\.local\.mjs/.test(idx),
+    'index.js must resolve <project>/.opencode/stack-select.local.mjs');
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);

@@ -34,3 +34,22 @@ export function stackSkillsForPrompt(text) {
   }
   return out;
 }
+
+/**
+ * Local-rules seam — RULES is byte-identical across installs (correct: ports
+ * must not fork the upstream table), so adopters route skills upstream cannot
+ * ship through an OPTIONAL local file exporting:
+ *
+ *   export function stackSkillsLocalForPrompt(text) -> string[]
+ *
+ * Conventional location: `<project>/.opencode/stack-select.local.mjs`; other
+ * ports resolve the same export name at their own path (e.g. the Devin port
+ * reads `.devin/stack-rules.local.mjs`). The port imports it once at setup,
+ * merges the result through mergeStackSkills at admission — absent, broken,
+ * or throwing means upstream routes only: fail-open everywhere.
+ */
+export function mergeStackSkills(base, overlay) {
+  const out = [...base];
+  for (const n of overlay ?? []) if (!out.includes(n)) out.push(n);
+  return out;
+}

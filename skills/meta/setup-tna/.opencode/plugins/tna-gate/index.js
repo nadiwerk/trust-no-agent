@@ -22,12 +22,13 @@
 import { decideBeforeWith, logVeto, logVetoWith, observeAfterWith } from './tna-gate.mjs';
 import { doneGateVerdict } from './done-gate.mjs';
 import { doneEnforcementVerdict, fingerprintClaim, ledgerTouchedInTurn, modifiedFilesInTurn, CORRECTION_KEY, CORRECTION_PROMPT, LEDGER_CORRECTION_PROMPT } from './done-enforce.mjs';
-import { stackSkillsForPrompt } from './stack-select.mjs';
+import { stackSkillsForPrompt, mergeStackSkills } from './stack-select.mjs';
 import { buildFloorFromRouter, resolveRouterDir, FLOOR_KEY } from './reinjection.mjs';
 import { delegateVerdict } from './delegation-gate.mjs';
 import { createRequire } from 'node:module';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { decoratePrompt } from './prompt-gate.mjs';
 import { receiptVerdict } from './receipt-check.mjs';
@@ -61,6 +62,19 @@ export default {
     const directory = ctx.location?.directory ?? process.cwd();
     const store = makeStore({ fsDir: directory, storage: ctx.storage });
 
+    // Local stack rules resolved once at setup (the prompt callback is sync):
+    // <project>/.opencode/stack-select.local.mjs exporting
+    // stackSkillsLocalForPrompt(text) — routes for skills upstream cannot
+    // ship. Absent or broken -> upstream routes only (stack-select.mjs §seam).
+    let localStackFn = null;
+    try {
+      const localPath = join(directory, '.opencode', 'stack-select.local.mjs');
+      if (existsSync(localPath)) {
+        ({ stackSkillsLocalForPrompt: localStackFn } = await import(pathToFileURL(localPath).href));
+        if (typeof localStackFn !== 'function') localStackFn = null;
+      }
+    } catch { /* fail-open */ }
+
     // Per-prompt MANDATORY routing (Claude `UserPromptSubmit` parity, 2026-11-17).
     // V2 prompt hooks receive a mutable draft before skill resolution; append
     // the flagged instruction once (the decorator is retry-safe via its marker).
@@ -74,7 +88,10 @@ export default {
         // Four-stack mandate made operational: select the matching skill at
         // admission, so every relevant activity carries its stack guard.
         try {
-          const extras = stackSkillsForPrompt(event.prompt.text);
+          const extras = mergeStackSkills(
+            stackSkillsForPrompt(event.prompt.text),
+            localStackFn ? localStackFn(event.prompt.text) : null,
+          );
           if (extras.length) {
             // NOTE (measured live 2026-11-17): mutating event.prompt.skills
             // makes the service resolve each injected skill and throw
