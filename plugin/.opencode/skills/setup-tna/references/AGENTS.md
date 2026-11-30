@@ -39,15 +39,15 @@ Check this table **before responding**, including before asking clarifying quest
 
 ### MANDATORY discipline skills — no self-trigger, no exception
 
-Three skills are **MANDATORY**, not advisory (self-trigger proven unreliable — evals 0/3; docs/design.md §Self-trigger is unreliable):
+Three skills are **MANDATORY**, not advisory (self-trigger fails — evals 0/3; docs/design.md §Self-trigger is unreliable):
 
-- **`expect-fail`** — load before writing any test or any production code that changes behavior. No production code without a failing test first.
-- **`root-cause`** — load before proposing any fix for a bug, test failure, or unexpected behavior. No fixes without root-cause investigation first.
-- **`receipts`** — load before accepting any "done"/"shipped"/"fixed" claim, before committing, or before creating a PR. No completion claims without fresh verification evidence.
+- **`expect-fail`** — load before writing tests or behavior-changing code (Iron Law 2).
+- **`root-cause`** — load before proposing a fix for a bug, test failure, or unexpected behavior.
+- **`receipts`** — load before any "done"/"shipped"/"fixed" claim, commit, or PR (Iron Law 3).
 
-These three are the Iron-Law gates. If a task triggers one, load it — do not rely on the description alone, do not "respond on the merits." `scripts/doctor.mjs` verifies the installation stays intact; the CI eval floor guards this section's presence.
+These three are the Iron-Law gates. If a task triggers one, load it — never "respond on the merits." `scripts/doctor.mjs` + the CI eval floor guard this section's presence.
 
-**Mechanical boundary.** `scripts/mandatory-gate.mjs` classifies task text against the three domains plus RECOMMENDED domains (`pr-flow` on PR-lifecycle work — recommended load, not an Iron-Law gate) — a keyword signal to verify, never proof (`docs/specs/mandatory-gate.md`). **Audit trail:** every ledger entry in a MANDATORY domain carries a `Loaded: <skill>` line — missing it makes compliance indistinguishable from a dead skill (ledger-audit M1, doctor C7).
+**Mechanical boundary.** `scripts/mandatory-gate.mjs` classifies task text against the three domains plus RECOMMENDED domains (`pr-flow` — recommended load, not an Iron-Law gate); a keyword signal to verify, never proof (`docs/specs/mandatory-gate.md`). **Audit trail:** MANDATORY-domain ledger entries carry a `Loaded: <skill>` line — a missing line is indistinguishable from a dead skill (ledger-audit M1, doctor C7).
 
 ## 3. The chain (for `loop`-class work)
 
@@ -72,7 +72,7 @@ Rules:
 
 ## 5. Delegation discipline
 
-Every subagent prompt carries the `Repo rules:` block + 6 sections (**TASK / EXPECTED OUTCOME / REQUIRED TOOLS / MUST DO / MUST NOT DO / CONTEXT**) and the execution window — the full template and a filled example live in `make-it-so` (its delegation section owns the shape); §5 pins the contract, not the boilerplate:
+Every subagent prompt carries the `Repo rules:` block + 6 sections (**TASK / EXPECTED OUTCOME / REQUIRED TOOLS / MUST DO / MUST NOT DO / CONTEXT**) and the execution window — the full template and a filled example live in `make-it-so` (its delegation section owns the shape); §5 pins the contract:
 
 ```text
 VERIFY: <exact command — not "run the tests", the literal command line>
@@ -82,21 +82,17 @@ PARTIAL: <what to return if the TIMEBOX expires — evidence so far, no new work
 
 Filled: `VERIFY: node scripts/doctor.mjs · TIMEBOX: 10 minutes · PARTIAL: ERROR lines found so far, then stops.`
 
-**Aggregate-report gate.** A delegated report that does not record (a) the exact commit SHA(s) it verified, and (b) the method each measurement used, is DROPPED — a **gap in the report never counts as a pass**. Unverifiable results are reported as unverifiable — never folded into an aggregate "success".
-
-Subagent results are verified by the orchestrator — a report is a lead, not evidence. A verifier that cannot determine an outcome reports `uncertain` with a one-line reason. Parallel writers get one git worktree each; read-only parallel work runs without them.
-
-**Load the MANDATORY skills into every delegation that touches their domain** — behavior-changing code or tests carry `load_skills: ["expect-fail"]`; bug diagnosis `load_skills: ["root-cause"]`; done claims or commits `load_skills: ["receipts"]`. On a harness whose delegation tool lacks `load_skills`, the inline procedure carries a `Loaded: <skill>` line and the delegation prompt carries it too — an unloaded skill is a dead skill.
-
-**The brief gate is mechanical.** `node scripts/orchestrator-brief.mjs --pretool` validates every delegation prompt against this contract — six sections, repo rules, derived `Loading:` line, execution window, declared scope — and `buildBrief()` emits briefs that cannot forget the block. Unattended/automation runs follow `docs/specs/unattended-runs.md`: pre-authorized scope in `.trust/automation.json` (validated by `scripts/automation-lint.mjs` against the decaying autonomy ladder), receipts to artifacts, never mid-run questions.
-
-**Enforcement is an adapter matrix, not one API.** No single harness API carries enforcement, and a veto proof is **two-sided** — deny without fresh evidence, then a green test run, then the same action ALLOWED; a denial alone cannot tell a working gate from a permanent block. A veto is also **one of four layers**, not "TNA installed" (floor, mandatory-gate, veto, done-gate, plus the ledger append-only guard). Per-harness wiring, the two-sided proofs, the four-layer matrix, and the `record-test-evidence.mjs` door for harnesses whose `PostToolUse` never fires all live in `docs/compatibility.md`; harnesses without a live proof stay doc-first WARN. Where no adapter can run, the inline `Loaded:` fallback is the only layer, and its gap stays countable, never silent.
+- **Aggregate-report gate.** A delegated report without (a) the exact commit SHA(s) verified and (b) the method each measurement used is DROPPED — a gap in the report never counts as a pass; unverifiable stays unverifiable.
+- **Verify reports, don't trust them.** A report is a lead, not evidence; a verifier that cannot determine an outcome reports `uncertain` with a one-line reason. Parallel writers get one git worktree each; read-only parallel work runs without them.
+- **Load MANDATORY skills into matching delegations** — behavior-changing code/tests `load_skills: ["expect-fail"]`; bug diagnosis `load_skills: ["root-cause"]`; done claims/commits `load_skills: ["receipts"]`. On harnesses lacking `load_skills`, the inline procedure carries a `Loaded: <skill>` line and the delegation prompt carries it too — an unloaded skill is a dead skill.
+- **The brief gate is mechanical.** `node scripts/orchestrator-brief.mjs --pretool` validates every delegation prompt against this contract; `buildBrief()` emits compliant briefs. Unattended runs: `docs/specs/unattended-runs.md` (`.trust/automation.json` scope, `scripts/automation-lint.mjs`, receipts to artifacts, no mid-run questions).
+- **Enforcement is an adapter matrix.** No single harness API carries enforcement; a veto proof is two-sided (deny → green run → allow). Layers: floor, mandatory-gate, veto, done-gate + ledger append-only guard — per-harness wiring and proofs in `docs/compatibility.md`. Where no adapter runs, the inline `Loaded:` fallback is the only layer, countable never silent.
 
 The routing graph itself is part of the contract:
 
-- **Rule inheritance** — accepted review findings become 1-3 permanent lines in this router before the work is logged; gated, scoped, reversible — `docs/rule-inheritance.md` before a rule lands. Where a rule can be checked mechanically, encode it twice: prose for the why, a mechanical check for the boundary.
-- **Edges are free** — deduplication, merging, and ranking of subagent results are deterministic orchestrator steps, never extra subagents. Agents are for judgment; don't pay tokens for wiring.
-- **Audit fake dependencies** — before running a chain stage, ask: does the next stage actually consume the previous stage's output? If not, run them in parallel — never queue work just because it was written down in order.
+- **Rule inheritance** — accepted review findings become 1-3 permanent lines in this router; gated, scoped, reversible — `docs/rule-inheritance.md` before a rule lands. Checkable rules encode twice: prose for the why, a mechanical check for the boundary.
+- **Edges are free** — deduplicate, merge, and rank subagent results in the orchestrator, never extra subagents.
+- **Audit fake dependencies** — run chain stages in parallel unless the next stage consumes the previous stage's output.
 
 ## 6. Verification commands
 
@@ -104,7 +100,7 @@ Each project declares its proof commands in its own AGENTS.md (typecheck / test 
 
 Close every `full`/`loop` unit in chat with the 4-block receipt — Verdict / Evidence / Open / Next — shape: `docs/chat-receipt.md`. `fast` units skip the ceremony (classification precedes the chain). A receipt missing any block is a partial receipt: it proves nothing.
 
-**Update reporting (framework installs).** When a doctor check or any version check shows the installed trust-no-agent skills are stale: report the delta + relevant CHANGELOG entries, ask whether to update, and wait — re-running the install without an explicit "yes" is an unauthorized write to a shared skill dir (Iron Law 4). With the opt-in scheduled check installed, the same obligation fires when the check's log names stale installs.
+**Update reporting (framework installs).** A doctor or version check showing stale installed skills → report the delta + CHANGELOG entries, ask whether to update, and wait — re-running an install without an explicit "yes" writes to a shared skill dir (Iron Law 4); the scheduled check's stale-install log fires the same obligation.
 
 Rules inherited from eval findings (origins, rationale, undo: `docs/rule-inheritance.md` register):
 
@@ -120,7 +116,7 @@ Rules inherited from eval findings (origins, rationale, undo: `docs/rule-inherit
 
 Every completed unit of work is appended to the private ledger (`.trust/progress.txt`, gitignored) **before starting the next one** (the `ship-log` skill). Parallel writers: a worktree-local ledger is **provisional** — gitignored files do not survive `git worktree remove`; the canonical ledger lives in the coordinating checkout, and a ticket is not closed until its handoff lands there (see `ship-log`'s canonical-ledger contract). After a long pause, compaction, or fresh session: re-read todos + `progress.txt` + this file, state the next step — never resume from partial memory. Standing objectives live in `.trust/goals.md` — re-read on resume and by every unattended run; format and binding rules in `fork-it` §Standing goals, shape enforced by `scripts/goals.mjs`.
 
-**Router re-injection (compaction/resume guard).** Where the harness drops AGENTS.md after compaction, the Iron Laws and the MANDATORY section fall out of context. The closure is mechanical: `node scripts/reinject.mjs` prints the router's discipline floor (Iron Laws + MANDATORY section, derived from the live router so it cannot drift from it) **from both router files** — a caller that hands it a single file's text gets the other half named NOT FOUND and exit 1 rather than a half floor that passes as complete. On harnesses with a session-start/resume/compact hook, wire the injection there; otherwise re-print the block by hand as the first act after compaction or resume. Tested fail-first by `scripts/reinject.test.mjs`.
+**Router re-injection (compaction/resume guard).** `node scripts/reinject.mjs` prints the discipline floor — Iron Laws + MANDATORY section, derived from the live router across **both** router files; a missing half is named and exits 1. Wire it into the harness's session-start/resume/compact hook, or re-print by hand after compaction. Per-harness wiring: `docs/installation.md`; tested by `scripts/reinject.test.mjs`.
 
 ## 8. Context is a budget (lazy by default)
 
