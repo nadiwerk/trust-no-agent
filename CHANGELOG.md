@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.68] - 2026-11-30
+
+### Added
+
+- **Stack-select `dismissed` state** — enforcement ports recording `{suggested, loaded}` now have a contract for honestly-judged non-applicability: the agent emits `Dismissed: <skill-names>` inside any tool call input; ports exempt those names from blocking. Documented in the stack-select header, named in the `<tna-stack>` mandate, pinned in `docs/compatibility.md`.
+- **Stack-select local-rules seam** — adopters route skills upstream cannot ship via an optional file exporting `stackSkillsLocalForPrompt(text)` (`<project>/.opencode/stack-select.local.mjs`; other ports resolve the same export name at their own path). `mergeStackSkills` merges deduped, fail-open; the opencode port resolves the overlay once at setup.
+
+### Fixed
+
+- resume-brief: `lastLedgerEntry` recognizes adopter `### <X> - <title>` entries under `##` date partitions (inner `###` headings like Self-Review never split an entry), and the CLI resolves the ledger via `pickLedgerPath` — prefer `.trust/progress.txt`, fall back to root `progress.txt`.
+
 ## [0.1.67] - 2026-11-29
 
 ### Added
@@ -2080,7 +2091,8 @@ is pinned by a test that was observed failing before the fix.
   git hooks, CI, and full docs (design, philosophy, installation,
   compatibility, rule-inheritance, per-skill pages).
 
-[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.67...HEAD
+[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.68...HEAD
+[0.1.68]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.67...v0.1.68
 [0.1.67]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.66...v0.1.67
 [0.1.66]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.65...v0.1.66
 [0.1.65]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.64...v0.1.65
