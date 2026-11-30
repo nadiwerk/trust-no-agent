@@ -267,94 +267,91 @@ export default {
     // it observes (every failure here is silent, like the recorder above).
 
     const controller = new AbortController();
-    const idleLoop = (async () => {
-      try {
-        // NOTE (measured live 2026-11-15): the service ignores `types` here —
-        // subscribe({types:[...]}) yields an EMPTY stream silently, while the
-        // proven-working workflow-delegation plugin subscribes WITHOUT types
-        // and filters client-side. Subscribe bare; the event.type guard below
-        // does the filtering.
-        for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
-          try {
-            // Trigger surface (measured live 2026-11-15): service 2.2.6 never
-            // emits `session.idle` (docs vocabulary); the observable end-of-turn
-            // event is `session.execution.succeeded`. Accept both — the
-            // classifier is the same either way.
-            if (event?.type !== 'session.idle' && event?.type !== 'session.execution.succeeded') continue;
-            const sessionID = event?.data?.sessionID ?? event?.properties?.sessionID;
-            if (!sessionID) continue;
-            const messages = await ctx.session.context({ sessionID });
-            const v = doneGateVerdict(messages ?? []);
-            if (v.claim) {
-              if (!v.evidence) {
-                const entry = {
-                  harness: 'opencode-v2-donegate',
-                  tool: 'session.idle',
-                  command: `[${sessionID}] ${v.claim}`,
-                };
-                await logVetoWith(store, entry);
-                // FS mirror, best-effort: storage is the proven durable surface,
-                // but no public API reads plugin storage — the FS copy is what
-                // doctor/audit/orchestrator can verify from outside. The vanish
-                // finding was proven on HOOK callbacks; the event loop's FS
-                // access is unmeasured, so this write is attempted and its
-                // failure is silent (storage remains the source of truth).
-                try {
-                  logVeto(directory, entry);
-                } catch {
-                  /* mirror failure never breaks the session */
-                }
-              }
 
-              // ENFORCEMENT (Master 2026-11-17): a flag is not a gate. Re-enter
-              // the agent with a steer prompt so the bare claim cannot stand
-              // as the last word. Durable storage prevents a corrected claim
-              // from being corrected twice; a 2-per-session cap prevents loops.
-              try {
-                const ledgerTouched = ledgerTouchedInTurn(messages);
-                const modifiedFiles = modifiedFilesInTurn(messages);
-                const base = doneEnforcementVerdict({ claim: v.claim, evidence: v.evidence, ledgerTouched, modifiedFiles });
-                const kind = base.kind;
-                if (kind) {
-                  const fp = fingerprintClaim(`${kind}|${sessionID}|${v.claim}`);
-                  const countKey = `donegate:${kind}:count:${sessionID}`;
-                  const correctedKey = `donegate:${kind}:corrected:${sessionID}`;
-                  const count = Number((await ctx.storage?.get?.(countKey)) ?? 0);
-                  const corrected = (await ctx.storage?.get?.(correctedKey)) ?? [];
-                  const check = doneEnforcementVerdict({
-                    claim: v.claim,
-                    evidence: v.evidence,
-                    ledgerTouched,
-                    modifiedFiles,
-                    correctionCount: count,
-                    corrected,
-                    fingerprint: fp,
-                  });
-                  if (check.enforce) {
-                    const prompt = kind === 'ledger' ? LEDGER_CORRECTION_PROMPT : CORRECTION_PROMPT;
-                    await ctx.session.instructions?.entry?.put?.({ sessionID, key: CORRECTION_KEY, value: prompt });
-                    await ctx.session.prompt?.({ sessionID, text: prompt, delivery: 'steer' });
-                    await ctx.storage?.set?.(countKey, count + 1);
-                    await ctx.storage?.set?.(correctedKey, [...(Array.isArray(corrected) ? corrected : []), fp]);
-                    logVeto(directory, {
-                      harness: 'opencode-v2-donegate-enforced',
-                      tool: 'session.execution.succeeded',
-                      command: `[${sessionID}] ${kind}: ${v.claim} -> re-prompt #${count + 1}`,
-                    });
-                  }
-                }
-              } catch {
-                /* enforcement failure must not break the session */
+    // NOTE (measured live 2026-11-15): the service ignores `types` here —
+    // subscribe({types:[...]}) yields an EMPTY stream silently, while the
+    // proven-working workflow-delegation plugin subscribes WITHOUT types
+    // and filters client-side. ONE bare subscription feeds all three event
+    // consumers below (merged 2026-11, C1): each handler guards its own
+    // event.type, so three identical streams were pure duplication.
+
+    const onIdleEvent = async (event) => {
+      try {
+        // Trigger surface (measured live 2026-11-15): service 2.2.6 never
+        // emits `session.idle` (docs vocabulary); the observable end-of-turn
+        // event is `session.execution.succeeded`. Accept both — the
+        // classifier is the same either way.
+        if (event?.type !== 'session.idle' && event?.type !== 'session.execution.succeeded') return;
+        const sessionID = event?.data?.sessionID ?? event?.properties?.sessionID;
+        if (!sessionID) return;
+        const messages = await ctx.session.context({ sessionID });
+        const v = doneGateVerdict(messages ?? []);
+        if (v.claim) {
+          if (!v.evidence) {
+            const entry = {
+              harness: 'opencode-v2-donegate',
+              tool: 'session.idle',
+              command: `[${sessionID}] ${v.claim}`,
+            };
+            await logVetoWith(store, entry);
+            // FS mirror, best-effort: storage is the proven durable surface,
+            // but no public API reads plugin storage — the FS copy is what
+            // doctor/audit/orchestrator can verify from outside. The vanish
+            // finding was proven on HOOK callbacks; the event loop's FS
+            // access is unmeasured, so this write is attempted and its
+            // failure is silent (storage remains the source of truth).
+            try {
+              logVeto(directory, entry);
+            } catch {
+              /* mirror failure never breaks the session */
+            }
+          }
+
+          // ENFORCEMENT (Master 2026-11-17): a flag is not a gate. Re-enter
+          // the agent with a steer prompt so the bare claim cannot stand
+          // as the last word. Durable storage prevents a corrected claim
+          // from being corrected twice; a 2-per-session cap prevents loops.
+          try {
+            const ledgerTouched = ledgerTouchedInTurn(messages);
+            const modifiedFiles = modifiedFilesInTurn(messages);
+            const base = doneEnforcementVerdict({ claim: v.claim, evidence: v.evidence, ledgerTouched, modifiedFiles });
+            const kind = base.kind;
+            if (kind) {
+              const fp = fingerprintClaim(`${kind}|${sessionID}|${v.claim}`);
+              const countKey = `donegate:${kind}:count:${sessionID}`;
+              const correctedKey = `donegate:${kind}:corrected:${sessionID}`;
+              const count = Number((await ctx.storage?.get?.(countKey)) ?? 0);
+              const corrected = (await ctx.storage?.get?.(correctedKey)) ?? [];
+              const check = doneEnforcementVerdict({
+                claim: v.claim,
+                evidence: v.evidence,
+                ledgerTouched,
+                modifiedFiles,
+                correctionCount: count,
+                corrected,
+                fingerprint: fp,
+              });
+              if (check.enforce) {
+                const prompt = kind === 'ledger' ? LEDGER_CORRECTION_PROMPT : CORRECTION_PROMPT;
+                await ctx.session.instructions?.entry?.put?.({ sessionID, key: CORRECTION_KEY, value: prompt });
+                await ctx.session.prompt?.({ sessionID, text: prompt, delivery: 'steer' });
+                await ctx.storage?.set?.(countKey, count + 1);
+                await ctx.storage?.set?.(correctedKey, [...(Array.isArray(corrected) ? corrected : []), fp]);
+                logVeto(directory, {
+                  harness: 'opencode-v2-donegate-enforced',
+                  tool: 'session.execution.succeeded',
+                  command: `[${sessionID}] ${kind}: ${v.claim} -> re-prompt #${count + 1}`,
+                });
               }
             }
-          } catch (e) {
-            /* flagging never breaks the session */
+          } catch {
+            /* enforcement failure must not break the session */
           }
         }
       } catch (e) {
-        /* event stream unavailable or aborted — fail-open */
+        /* flagging never breaks the session */
       }
-    })();
+    };
 
     // Re-injection layer (Gap 1, 2026-11-15): after compaction the router
     // floor (Iron Laws + MANDATORY) falls out of context and ledger
@@ -366,37 +363,30 @@ export default {
     // compacted pay nothing. Every failure degrades silently: no router ->
     // no entry; a half router still emits a floor that names the missing half.
     const routerDir = resolveRouterDir(directory);
-    const reinjectLoop = (async () => {
+    const onReinjectEvent = async (event) => {
       try {
-        // Same bare-subscribe contract as the idle loop above (measured 2026-11-15).
-        for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
-          try {
-            if (event?.type !== 'session.compaction.ended') continue; // guard: a stream that ignores the types filter
-            const sessionID = event?.data?.sessionID ?? event?.properties?.sessionID;
-            if (!sessionID) continue;
-            const floor = buildFloorFromRouter(routerDir);
-            if (!floor) continue;
-            await ctx.session.instructions?.entry?.put?.({ sessionID, key: FLOOR_KEY, value: floor });
-            // FS mirror of the attach (measured 2026-11-15: event-loop FS
-            // writes persist; no public API reads instruction entries, so
-            // this is the externally verifiable audit artifact).
-            try {
-              logVeto(directory, {
-                harness: 'opencode-v2-reinject',
-                tool: 'session.instructions.entry.put',
-                command: `[${sessionID}] tna-floor (${floor.length} chars)`,
-              });
-            } catch {
-              /* mirror failure never breaks the session */
-            }
-          } catch (e) {
-            /* re-injection never breaks the session */
-          }
+        if (event?.type !== 'session.compaction.ended') return; // guard: a stream that ignores the types filter
+        const sessionID = event?.data?.sessionID ?? event?.properties?.sessionID;
+        if (!sessionID) return;
+        const floor = buildFloorFromRouter(routerDir);
+        if (!floor) return;
+        await ctx.session.instructions?.entry?.put?.({ sessionID, key: FLOOR_KEY, value: floor });
+        // FS mirror of the attach (measured 2026-11-15: event-loop FS
+        // writes persist; no public API reads instruction entries, so
+        // this is the externally verifiable audit artifact).
+        try {
+          logVeto(directory, {
+            harness: 'opencode-v2-reinject',
+            tool: 'session.instructions.entry.put',
+            command: `[${sessionID}] tna-floor (${floor.length} chars)`,
+          });
+        } catch {
+          /* mirror failure never breaks the session */
         }
       } catch (e) {
-        /* event stream unavailable or aborted — fail-open */
+        /* re-injection never breaks the session */
       }
-    })();
+    };
 
     // Restore-tooling guard (Claude SessionStart parity, 2026-11-17). The
     // Claude restore hook can silently overwrite an uncommitted router file;
@@ -404,62 +394,68 @@ export default {
     // no restore hook to guard, so run the SAME decision at session start and
     // log WARN/restore-needed to the audit mirror — no auto-write from here,
     // because losing WIP is irreversible and a real revert is one git away.
-    const restoreLoop = (async () => {
+    const onCreatedEvent = async (event) => {
       try {
-        for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
+        if (event?.type !== 'session.created') return;
+        // One-time per-session budget check: a project whose AGENTS.md
+        // exceeds the limit silently taxes EVERY request in that session.
+        // Log only — rewriting a shared router from a plugin is not safe.
+        try {
+          const raw = readFileSync(join(directory, 'AGENTS.md'), 'utf8');
+          const size = sizeVerdict(raw);
+          if (!size.ok) {
+            logVeto(directory, {
+              harness: 'opencode-v2-agentsize',
+              tool: 'AGENTS.md',
+              command: `${size.chars} chars (~${size.estTokens} tok est.) > ${size.limit}`,
+            });
+          }
+        } catch {
+          /* no AGENTS.md in this project -> nothing to measure */
+        }
+        for (const [snapshotRel, dstRel] of RESTORE_PAIRS) {
           try {
-            if (event?.type !== 'session.created') continue;
-            // One-time per-session budget check: a project whose AGENTS.md
-            // exceeds the limit silently taxes EVERY request in that session.
-            // Log only — rewriting a shared router from a plugin is not safe.
+            const snapshot = readFileSync(join(directory, '.trust', 'keep', snapshotRel), 'utf8');
+            let disk = null;
+            try { disk = readFileSync(join(directory, dstRel), 'utf8'); } catch { /* missing */ }
+            let head = null;
             try {
-              const raw = readFileSync(join(directory, 'AGENTS.md'), 'utf8');
-              const size = sizeVerdict(raw);
-              if (!size.ok) {
-                logVeto(directory, {
-                  harness: 'opencode-v2-agentsize',
-                  tool: 'AGENTS.md',
-                  command: `${size.chars} chars (~${size.estTokens} tok est.) > ${size.limit}`,
-                });
-              }
-            } catch {
-              /* no AGENTS.md in this project -> nothing to measure */
+              head = execFileSync('git', ['show', `HEAD:${dstRel}`], { cwd: directory, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+            } catch { /* no HEAD copy -> snapshot is the only source */ }
+            const v = restorePlan({ disk, head, snapshot });
+            // AUTONOMOUS ONLY for the two unambiguous cases: a missing
+            // file (prefer HEAD bytes) and a stale snapshot (disk matches
+            // HEAD). 'warn' never writes — WIP vs revert is ambiguous.
+            if (v.target && typeof v.content === 'string') {
+              const dest = v.target === 'disk' ? join(directory, dstRel) : join(directory, '.trust', 'keep', snapshotRel);
+              mkdirSync(dirname(dest), { recursive: true });
+              writeFileSync(dest, v.content);
             }
-            for (const [snapshotRel, dstRel] of RESTORE_PAIRS) {
-              try {
-                const snapshot = readFileSync(join(directory, '.trust', 'keep', snapshotRel), 'utf8');
-                let disk = null;
-                try { disk = readFileSync(join(directory, dstRel), 'utf8'); } catch { /* missing */ }
-                let head = null;
-                try {
-                  head = execFileSync('git', ['show', `HEAD:${dstRel}`], { cwd: directory, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-                } catch { /* no HEAD copy -> snapshot is the only source */ }
-                const v = restorePlan({ disk, head, snapshot });
-                // AUTONOMOUS ONLY for the two unambiguous cases: a missing
-                // file (prefer HEAD bytes) and a stale snapshot (disk matches
-                // HEAD). 'warn' never writes — WIP vs revert is ambiguous.
-                if (v.target && typeof v.content === 'string') {
-                  const dest = v.target === 'disk' ? join(directory, dstRel) : join(directory, '.trust', 'keep', snapshotRel);
-                  mkdirSync(dirname(dest), { recursive: true });
-                  writeFileSync(dest, v.content);
-                }
-                // Audit EVERY verdict (Claude's shell only prints); the log
-                // is the externally verifiable artifact for doctor/ledger.
-                logVeto(directory, {
-                  harness: 'opencode-v2-restore',
-                  tool: dstRel,
-                  command: `${v.action}${v.target ? ` -> ${v.target}` : ''}: ${v.reason}`,
-                });
-              } catch {
-                /* one file's check never breaks the loop */
-              }
-            }
+            // Audit EVERY verdict (Claude's shell only prints); the log
+            // is the externally verifiable artifact for doctor/ledger.
+            logVeto(directory, {
+              harness: 'opencode-v2-restore',
+              tool: dstRel,
+              command: `${v.action}${v.target ? ` -> ${v.target}` : ''}: ${v.reason}`,
+            });
           } catch {
-            /* per-event failure never breaks the loop */
+            /* one file's check never breaks the loop */
           }
         }
       } catch {
-        /* event stream unavailable — fail-open */
+        /* per-event failure never breaks the loop */
+      }
+    };
+
+    const eventLoop = (async () => {
+      try {
+        for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
+          await onIdleEvent(event);
+          await onReinjectEvent(event);
+          await onCreatedEvent(event);
+        }
+      } catch {
+        /* event stream unavailable or aborted — fail-open */
       }
     })();
 
@@ -469,9 +465,7 @@ export default {
       afterRegistration?.dispose?.();
       promptRegistration?.dispose?.();
       commandRegistration?.dispose?.();
-      idleLoop?.catch?.(() => {});
-      reinjectLoop?.catch?.(() => {});
-      restoreLoop?.catch?.(() => {});
+      eventLoop?.catch?.(() => {});
     };
   },
 };

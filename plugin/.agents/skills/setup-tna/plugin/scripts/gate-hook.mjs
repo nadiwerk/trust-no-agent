@@ -137,14 +137,14 @@ async function loadGate() {
   GATE_READY = true;
   try {
     ({ decideBefore, logVeto, observeAfter } = await import('./tna-gate.mjs'));
-    ({ parseStamp } = await import('./onboarding.mjs'));
+    ({ parseStamp } = await import('./onboarding-stamp.mjs'));
     ({ vetoVerdict } = await import('./receipt-enforcement.mjs'));
     ({ matchesAnyCommand, gitTargetDir } = await import('./action-gate.mjs'));
   } catch (err) {
     LOAD_ERROR = err;
   }
   if (process.env.TNA_DEBUG_HOOK) {
-    try { writeSync(2, '[gate-hook] verdict modules: tna-gate.mjs action-gate.mjs receipt-enforcement.mjs onboarding.mjs\n'); } catch { /* debug only */ }
+    try { writeSync(2, '[gate-hook] verdict modules: tna-gate.mjs action-gate.mjs receipt-enforcement.mjs onboarding-stamp.mjs\n'); } catch { /* debug only */ }
   }
   try {
     ({ classifyTask: classify, MANDATORY_DOMAINS: mandatoryDomains } = await import(

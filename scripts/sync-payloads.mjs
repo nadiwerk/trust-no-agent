@@ -86,11 +86,8 @@ const PAYLOAD_MAP = [
   ['veto-hooks/pi/tna-discipline.ts', join(ROOT, 'veto-hooks', 'pi', 'tna-discipline.ts')],
   ['veto-hooks/dsh/tna-veto.mjs', join(ROOT, 'veto-hooks', 'dsh', 'tna-veto.mjs')],
   ['veto-hooks/dsh/tna-discipline.mjs', join(ROOT, 'veto-hooks', 'dsh', 'tna-discipline.mjs')],
-  // The Devin adapter joined the contract late (2026-11-24): it was added to
-  // veto-hooks/ after the map was written, so every setup-tna payload shipped
-  // without it — the same silent-omission drift class this file exists to
-  // kill. It is distributed like the other adapters: the payload carries the
-  // file, the adopter's hooks.v1.json wires it.
+  // The Devin adapter joined the contract late (2026-11-24): every setup-tna
+  // payload shipped without it — the silent-omission class this file kills.
   ['veto-hooks/devin/hook.mjs', join(ROOT, 'veto-hooks', 'devin', 'hook.mjs')],
   ['veto-hooks/antigravity/hook.mjs', join(ROOT, 'veto-hooks', 'antigravity', 'hook.mjs')],
   ['veto-hooks/gemini/hook.mjs', join(ROOT, 'veto-hooks', 'gemini', 'hook.mjs')],
@@ -106,11 +103,13 @@ const PAYLOAD_MAP = [
   ['plugin/scripts/floor-composer.mjs', join(ROOT, 'scripts', 'floor-composer.mjs')],
   ['plugin/scripts/tna-gate.mjs', join(ROOT, 'scripts', 'tna-gate.mjs')],
   ['plugin/scripts/onboarding.mjs', join(ROOT, 'scripts', 'onboarding.mjs')],
+  ['plugin/scripts/onboarding-stamp.mjs', join(ROOT, 'scripts', 'onboarding-stamp.mjs')],
   ['plugin/scripts/receipt-enforcement.mjs', join(ROOT, 'scripts', 'receipt-enforcement.mjs')],
   ['plugin/scripts/action-gate.mjs', join(ROOT, 'scripts', 'action-gate.mjs')],
   ['plugin/scripts/mandatory-gate.mjs', join(ROOT, 'scripts', 'mandatory-gate.mjs')],
   ['scripts/reinject.mjs', join(ROOT, 'scripts', 'reinject.mjs')],
   ['scripts/resume-brief.mjs', join(ROOT, 'scripts', 'resume-brief.mjs')],
+  ['scripts/onboarding-stamp.mjs', join(ROOT, 'scripts', 'onboarding-stamp.mjs')],
 ];
 
 // OpenCode's install surface is the project plugin directory itself. It must
@@ -278,9 +277,8 @@ const discoverSkillMirrors = () => {
           for (const mirrorRoot of candidates) {
             const skill = mirrorRoot.replace(/^.*[\\/]/, '');
             if (!skillNames.has(skill)) continue;
-            // Iterate the CANONICAL file set, not the mirror's — a canonical
-            // file absent from the mirror must pair so --check flags it and
-            // --write creates it (mirror-side enum missed new files, 2026-11).
+            // Iterate CANONICAL files, not the mirror's — a missing mirror
+            // file must pair so --check flags and --write creates it.
             for (const [key, canonical] of canonicalSkills) {
               if (!key.startsWith(`${skill}/`)) continue;
               out.push({ mirror: join(mirrorRoot, key.slice(skill.length + 1)), canonical });

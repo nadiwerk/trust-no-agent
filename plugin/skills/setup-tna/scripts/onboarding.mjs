@@ -22,9 +22,10 @@ import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { COMPONENTS, serializeStamp, parseStamp } from './onboarding-stamp.mjs';
+export { serializeStamp, parseStamp };
 
 const STOPWORDS = new Set(['skill', 'the', 'and', 'for', 'with', 'from', 'into', 'that', 'this', 'how', 'what', 'when', 'your', 'you']);
-const COMPONENTS = ['floor', 'hooks', 'overlays', 'evidenceGate'];
 
 // Harnesses whose install lives at user level (~/.tna runtime + home config
 // files), versus harnesses whose payload is copied into the project tree.
@@ -87,42 +88,6 @@ export function planOnboarding({ discovered = [], canonicalNames = new Set(), ex
     proposals.push({ name, dir: skill.dir, triggers: suggestTriggers(skill.text) });
   }
   return { proposals, skipped, noted };
-}
-
-/** Serialize the consent stamp. Stable key order; 2-space JSON. */
-export function serializeStamp({ components = {}, harness = '', routerVersion = '', did = {}, consentedAt, workflowChoice }) {
-  return JSON.stringify({
-    schema: 1,
-    consentedAt: consentedAt || new Date().toISOString(),
-    routerVersion,
-    harness,
-    workflowChoice: workflowChoice || undefined,
-    components: Object.fromEntries(COMPONENTS.map((c) => [c, components[c] === true])),
-    did,
-  }, null, 1);
-}
-
-/**
- * Parse the consent stamp. Fail-closed: malformed input or a stamp with no
- * components object parses as null (no consent), never partial consent.
- */
-export function parseStamp(text) {
-  let obj;
-  try { obj = JSON.parse(String(text || '')); } catch { return null; }
-  if (!obj || typeof obj !== 'object' || !obj.components || typeof obj.components !== 'object') return null;
-  // Fail-closed: every known component must be present as a boolean. A
-  // serializer-produced stamp always carries all four; anything else is
-  // malformed — no consent, never partial.
-  if (!COMPONENTS.every((c) => typeof obj.components[c] === 'boolean')) return null;
-  return {
-    schema: obj.schema ?? 1,
-    workflowChoice: typeof obj.workflowChoice === 'string' ? obj.workflowChoice : undefined,
-    consentedAt: obj.consentedAt ?? null,
-    routerVersion: obj.routerVersion ?? '',
-    harness: obj.harness ?? '',
-    components: Object.fromEntries(COMPONENTS.map((c) => [c, obj.components[c] === true])),
-    did: obj.did && typeof obj.did === 'object' ? obj.did : {},
-  };
 }
 
 // The CLI (consent flow, --map-only, --undo) lands with ticket 03.
@@ -268,7 +233,7 @@ export function tnaRuntimeDir() { return join(homedir(), '.tna'); }
 // every ./x.mjs reachable from gate-hook.mjs). If a new file joins the
 // closure, it joins this list — a missing file makes the gate fail-open on
 // every installed harness, silently.
-const GATE_RUNTIME = ['gate-hook', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'onboarding', 'receipt-enforcement', 'action-gate', 'mandatory-gate'];
+const GATE_RUNTIME = ['gate-hook', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'onboarding', 'onboarding-stamp', 'receipt-enforcement', 'action-gate', 'mandatory-gate'];
 
 function tnaAdapterPairs(harness) {
   const tna = tnaRuntimeDir();
