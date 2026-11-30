@@ -278,9 +278,12 @@ const discoverSkillMirrors = () => {
           for (const mirrorRoot of candidates) {
             const skill = mirrorRoot.replace(/^.*[\\/]/, '');
             if (!skillNames.has(skill)) continue;
-            for (const relFile of walkFiles(mirrorRoot)) {
-              const canonical = canonicalSkills.get(`${skill}/${relFile}`);
-              if (canonical) out.push({ mirror: join(mirrorRoot, relFile), canonical });
+            // Iterate the CANONICAL file set, not the mirror's — a canonical
+            // file absent from the mirror must pair so --check flags it and
+            // --write creates it (mirror-side enum missed new files, 2026-11).
+            for (const [key, canonical] of canonicalSkills) {
+              if (!key.startsWith(`${skill}/`)) continue;
+              out.push({ mirror: join(mirrorRoot, key.slice(skill.length + 1)), canonical });
             }
           }
         }

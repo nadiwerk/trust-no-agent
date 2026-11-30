@@ -208,6 +208,8 @@ jobs:
         run: node scripts/file-budget.test.mjs
       - name: Payload sync (zero drift by discovery)
         run: node scripts/payload-sync.test.mjs
+      - name: Skill lazy-load split (thin orchestrator)
+        run: node scripts/skill-lazyload.test.mjs
       - name: Integrated first-install trust-layer gate
         run: node scripts/first-install-gate.test.mjs
 
