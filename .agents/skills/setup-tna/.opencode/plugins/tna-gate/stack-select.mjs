@@ -7,6 +7,16 @@
  * hook follow the normal validation path), so the relevant skill is selected
  * at admission — the stack becomes part of every matching activity, not an
  * instruction the agent may forget. Installed names are pinned by stacks-gate.
+ *
+ * Dismissed state — ports that ENFORCE the mandate by recording
+ * {suggested, loaded} also record `dismissed`: the agent emits a
+ * `Dismissed: <skill-names>` line inside any tool call input (a ledger
+ * append, a todo, a commit message). Ports scan tool input for the sentinel
+ * and exempt those names from blocking — the honest "clearly not applicable"
+ * judgment costs no blocked call. The escape keeps its teeth: it stands in
+ * for the load only when a description already in context makes
+ * non-applicability obvious, and the emitted line makes the judgment
+ * auditable rather than silent.
  */
 const RULES = [
   [/\bpr\b|pull request|buat pr|file pr/i, ['file-pr']],
