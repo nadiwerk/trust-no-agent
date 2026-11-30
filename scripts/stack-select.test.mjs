@@ -96,5 +96,26 @@ const check = (label, cond, detail = '') => {
     'index.js must resolve <project>/.opencode/stack-select.local.mjs');
 }
 
+// ---- F. Dismissed state — the cheap-path must be recordable by ports ----
+// Feedback (ads-tracker, 2026-11-30): enforcement ports record {suggested,
+// loaded} and have no channel for "judged clearly irrelevant" — the only
+// escapes are a full load or one blocked tool call counted as failed. The
+// shared contract names a third state: the agent emits `Dismissed: <names>`
+// inside any tool call input; ports record it and never block on those names.
+{
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  check('F1 shared module documents the Dismissed sentinel + state',
+    /Dismissed:/.test(readFileSync(join(process.cwd(), 'scripts', 'stack-select.mjs'), 'utf8')),
+    'scripts/stack-select.mjs must name the Dismissed: sentinel and its state');
+  const idx = readFileSync(join(process.cwd(), '.opencode', 'plugins', 'tna-gate', 'index.js'), 'utf8');
+  check('F2 injected mandate tells the agent how to declare dismissal',
+    /Dismissed:/.test(idx),
+    'index.js <tna-stack> text must name the Dismissed: declaration');
+  check('F3 compat docs carry the convention for enforcement ports',
+    /Dismissed:/.test(readFileSync(join(process.cwd(), 'docs', 'compatibility.md'), 'utf8')),
+    'docs/compatibility.md must document the dismissed-state contract');
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
 process.exit(failures === 0 ? 0 : 1);
