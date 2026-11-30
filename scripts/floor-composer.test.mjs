@@ -68,6 +68,53 @@ function countIncluded(text) {
   return (text.match(/^- user:/gm) || []).length;
 }
 
+// ---- F. Anchorless overlays collapse to one compact line (slim-tna A1) ----
+// A registry of explicit-only overlays emits one `- user:<name> — no anchor
+// (explicit-only) — load when: ...` line PER SKILL — on a real adopter that is
+// ~22 lines duplicating what the harness's skill registry already lists
+// (measured 2026-11-30: the composed floor spent ~330 tokens on names alone).
+// Anchored overlays keep the full line (the anchor is load-bearing — it hooks
+// a canonical chain); anchorless ones carry names only, which the registry
+// already resolves, so they compress to a single counted line.
+{
+  const overlays = [
+    entry('zeta', '', '', ['k1']),
+    entry('anchored', 'root-cause/Phase-1', 'insert-after', ['x']),
+    entry('alpha', '', '', []),
+    entry('beta', '', '', ['k2', 'k3']),
+  ];
+  const res = composeFloor({ canonicalFloor: CANONICAL, overlays, budget: 4000 });
+  const explicitLines = res.text.split('\n').filter((l) => /explicit-only/.test(l));
+  check('F1 anchorless entries collapse to a single compact line',
+    explicitLines.length === 1, JSON.stringify(explicitLines));
+  check('F2 the compact line names every anchorless overlay (sorted)',
+    /explicit-only[^\n]*alpha[^\n]*beta[^\n]*zeta/.test(res.text), res.text.slice(-400));
+  check('F3 an anchored entry keeps its full per-entry line (anchor + role)',
+    /- user:anchored[^\n]*root-cause\/Phase-1[^\n]*insert-after/.test(res.text),
+    res.text.slice(-400));
+}
+{
+  // Budget edge: the compact line is atomic — when it does not fit, ALL its
+  // names land in the omitted list, counted never silently dropped.
+  const overlays = Array.from({ length: 50 }, (_, i) => entry(`loose-${String(i).padStart(2, '0')}`, '', '', []));
+  const res = composeFloor({ canonicalFloor: CANONICAL, overlays, budget: 400 });
+  check('F4 an unfittable compact line omits all its names, counted',
+    res.omitted.length === overlays.length && !/explicit-only/.test(res.text),
+    JSON.stringify({ omitted: res.omitted.length, tail: res.text.slice(-80) }));
+}
+{
+  // Mixed budget: anchored rows still get individual budget checks; a fitting
+  // compact line does not push them out.
+  const overlays = [
+    entry('kept', 'root-cause/Phase-1', 'insert-after', []),
+    ...Array.from({ length: 50 }, (_, i) => entry(`loose-${String(i).padStart(2, '0')}`, '', '', [])),
+  ];
+  const res = composeFloor({ canonicalFloor: CANONICAL, overlays, budget: 400 });
+  check('F5 anchored rows survive when the compact line does not fit',
+    /- user:kept/.test(res.text) && res.omitted.length === 50,
+    JSON.stringify({ omitted: res.omitted.length, tail: res.text.slice(-120) }));
+}
+
 // ---- E. Determinism (spec AC13) ----
 {
   const overlays = [

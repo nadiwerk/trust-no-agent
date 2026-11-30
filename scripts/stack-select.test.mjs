@@ -117,5 +117,20 @@ const check = (label, cond, detail = '') => {
     'docs/compatibility.md must document the dismissed-state contract');
 }
 
+// ---- G. The injected mandate is bounded (slim-tna A1) ----
+// The <tna-stack> text is appended to EVERY prompt that matches a route — a
+// ~460-char injection is a per-turn token tax (measured 2026-11-30). The
+// contract that stays: name the skills, the load-or-dismiss choice, and the
+// `Dismissed:` declaration. The rest is narration.
+{
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const idx = readFileSync(join(process.cwd(), '.opencode', 'plugins', 'tna-gate', 'index.js'), 'utf8');
+  const literal = idx.match(/<tna-stack>[\s\S]*?<\/tna-stack>/)?.[0] ?? '';
+  check('G1 the injected <tna-stack> mandate stays inside the context budget',
+    literal.length > 0 && literal.length <= 300,
+    `len=${literal.length} :: ${literal.slice(0, 120)}`);
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
 process.exit(failures === 0 ? 0 : 1);

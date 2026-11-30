@@ -311,19 +311,15 @@ function selfCheck() {
   process.stdout.write(lines.join('\n') + '\n');
 }
 
+// One directive per domain — the flag is a per-turn injection, so every
+// sentence the skill's own body already carries is narration paid on every
+// flag (measured 2026-11-30: 671 chars for a two-domain flag; gate-hook.test
+// section S pins the bound).
 const DOMAIN_INSTRUCTION = {
-  'expect-fail':
-    'Expect no production code and no test without a failing test first — load the `expect-fail` ' +
-    'skill before writing either. Writing tests is never `fast` (AGENTS.md §1).',
-  'root-cause':
-    'Look up the root cause before proposing any fix — load the `root-cause` skill first. A fix ' +
-    'proposed before the cause is known is a guess with a receipt attached.',
-  receipts:
-    'No "done"/"shipped"/"fixed" claim, commit, or PR without fresh verification evidence run in ' +
-    'this session — load the `receipts` skill first. The agent\'s own claim is not evidence.',
-  'pr-flow':
-    'PR lifecycle work detected — load the `pr-flow` skill (recommended domain, not an Iron-Law ' +
-    'gate): right base, problem-first body, review discipline, ordered verified merges.',
+  'expect-fail': 'load `expect-fail` — no production code or test without a failing test first',
+  'root-cause': 'load `root-cause` — find the root cause before proposing a fix',
+  receipts: 'load `receipts` — no done-claim, commit, or PR without fresh in-session verification',
+  'pr-flow': 'load `pr-flow` (recommended domain, not an Iron-Law gate) — PR lifecycle discipline',
 };
 
 let classify = null;
@@ -345,12 +341,11 @@ function buildPromptContext(prompt) {
   const mandatoryOnly = hits.every((h) => mandatoryDomains.includes(h));
   return (
     (mandatoryOnly
-      ? 'trust-no-agent mandatory-gate flagged this request against the MANDATORY domains '
-      : 'trust-no-agent gate flagged this request against a skill domain ') +
+      ? 'trust-no-agent mandatory-gate flagged this request '
+      : 'trust-no-agent gate flagged this request ') +
     '(keyword signal — verify, it is not proof of a violation):\n\n' +
     lines.join('\n') +
-    '\n\nLoad each flagged skill before the work it governs. If a flag does not apply to what ' +
-    'was actually asked, say so and proceed — do not perform the ritual.'
+    '\n\nLoad each flagged skill before the work it governs — or name the false flag and proceed.'
   );
 }
 

@@ -20,18 +20,35 @@
 const HEADER = '## USER OVERLAYS (second-class: may add steps, never relax a gate)';
 
 export function composeFloor({ canonicalFloor, overlays = [], budget = 4000 }) {
-  // Carry {name, line} pairs: the omitted list reads the entry's own name,
+  // Carry {names, line} pairs: the omitted list reads the entry's own name,
   // never a regex round-trip over the line the composer itself built.
-  const rows = [...overlays]
-    .sort((a, b) => a.extends.localeCompare(b.extends) || a.name.localeCompare(b.name))
+  //
+  // Anchored overlays keep a full line each — the anchor is load-bearing (it
+  // hooks a canonical chain). Anchorless entries collapse to ONE compact line:
+  // "no anchor (explicit-only) — load when: …" per skill duplicated what the
+  // harness's skill registry already enumerates (measured 2026-11-30: ~22
+  // lines ≈ 330 tok of pure name repetition per session start). The line is
+  // atomic for the budget check — it fits whole or its names omit wholesale,
+  // counted like every other omission.
+  const sorted = [...overlays]
+    .sort((a, b) => (a.extends || '').localeCompare(b.extends || '') || a.name.localeCompare(b.name));
+  const rows = sorted
+    .filter((o) => o.extends)
     .map((o) => ({
-      name: o.name,
+      names: [o.name],
       line: [
         `- user:${o.name}`,
-        o.extends ? `extends ${o.extends}${o.role ? ` (${o.role})` : ''}` : 'no anchor (explicit-only)',
+        `extends ${o.extends}${o.role ? ` (${o.role})` : ''}`,
         o.triggers && o.triggers.length ? `load when: ${o.triggers.join(', ')}` : null,
       ].filter(Boolean).join(' — '),
     }));
+  const looseNames = sorted.filter((o) => !o.extends).map((o) => o.name);
+  if (looseNames.length) {
+    rows.push({
+      names: looseNames,
+      line: `- user overlays (explicit-only — each loads by name): ${looseNames.join(', ')}`,
+    });
+  }
 
   let text = canonicalFloor;
   const omitted = [];
@@ -39,13 +56,13 @@ export function composeFloor({ canonicalFloor, overlays = [], budget = 4000 }) {
     let composed = `${canonicalFloor}\n\n${HEADER}\n`;
     for (const row of rows) {
       const candidate = `${composed}${row.line}\n`;
-      if (candidate.length > budget) omitted.push(row.name);
+      if (candidate.length > budget) omitted.push(...row.names);
       else composed = candidate;
     }
     // If even the header did not fit, the floor stays canonical — the core
     // discipline is never truncated to make room for an overlay.
     if (composed.length <= budget) text = composed;
-    else omitted.push(...rows.map((r) => r.name));
+    else omitted.push(...rows.flatMap((r) => r.names));
   }
   return { text, omitted };
 }

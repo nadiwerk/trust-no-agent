@@ -99,7 +99,7 @@ export default {
             // validation -> HTTP 500 on POST /prompt. Even valid installed
             // IDs fail in a session whose location differs. Name the skill in
             // the prompt text instead — same steering, no resolver risk.
-            event.prompt.text += `\n\n<tna-stack>Stack relevan untuk permintaan ini: ${extras.join(', ')}. Muat skill itu sebelum langkah terkait — atau nyatakan tidak berlaku bila deskripsinya di konteks sudah jelas tidak relevan; deskripsi boleh menggantikan muat penuh hanya saat jelas tidak berlaku. Deklarasikan lewat baris \`Dismissed: <nama-skill>\` di tool call (ledger/todo) — port enforcement mencatatnya.</tna-stack>`;
+            event.prompt.text += `\n\n<tna-stack>Stack relevan: ${extras.join(', ')}. Muat sebelum langkah terkait — atau deklarasikan \`Dismissed: <nama>\` di tool call bila deskripsinya sudah jelas tidak berlaku.</tna-stack>`;
           }
         } catch {
           /* skill selection never breaks admission */

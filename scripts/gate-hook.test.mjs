@@ -852,4 +852,23 @@ const passedDir = () => {
   rmSync(broken, { recursive: true, force: true });
 }
 
+// ---- S. The flag text is bounded (slim-tna A1) ----
+// The injected flag fires on every prompt the classifier hits — a verbose
+// block is a per-turn token tax (measured 2026-11-30: 671 chars for a
+// two-domain flag, ~170 chars/domain of two-sentence prose). The contract that
+// stays: the keyword-signal honesty line, one load directive per domain, and
+// the "name a false flag and proceed" escape. Everything else is narration the
+// skills themselves already carry.
+{
+  const { code, stdout } = run('{"hook_event_name":"UserPromptSubmit","prompt":"fix the bug, write the test, commit when done"}');
+  const ctx = (() => { try { return JSON.parse(stdout)?.hookSpecificOutput?.additionalContext ?? ''; } catch { return ''; } })();
+  check('S1 a multi-domain flag stays inside the context budget',
+    code === 0 && ctx.length > 0 && ctx.length <= 450,
+    `len=${ctx.length} ctx=${JSON.stringify(ctx.slice(0, 120))}`);
+  check('S2 the compressed flag keeps the signal-not-proof honesty line',
+    /keyword signal|not proof/i.test(ctx), ctx.slice(0, 200));
+  check('S3 the compressed flag keeps the false-flag escape',
+    /not apply|does not apply|false flag|tidak berlaku|decline|dismiss/i.test(ctx), ctx.slice(-300));
+}
+
 process.exit(failures ? 1 : 0);
