@@ -14,25 +14,45 @@
  * Harnesses with a session-start/resume hook wire stdout as injected context;
  * without one, print it by hand as the first act of a resumed session.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildReinject } from './reinject.mjs';
+import { pickLedgerPath } from './doctor-checks.mjs';
 
 const HEADER = 'RESUME BRIEF (session-start — forward pointers, then the discipline floor):';
 
-/** Newest `## YYYY-MM-DD — title` entry + its Open/Next blocks, or null. */
+/**
+ * Ledger location — the same resolution doctor uses: prefer `.trust/progress.txt`,
+ * fall back to a root `progress.txt` (adopters may relocate the ledger), null
+ * when neither exists. Absolute path of the winner, or null.
+ */
+export function ledgerPathForRoot(root) {
+  const { path } = pickLedgerPath({
+    hasTrustLedger: existsSync(join(root, '.trust', 'progress.txt')),
+    hasRootLedger: existsSync(join(root, 'progress.txt')),
+  });
+  return path ? join(root, path) : null;
+}
+
+/**
+ * Newest entry heading + its Open/Next blocks, or null. Two entry shapes are
+ * recognized — upstream `## YYYY-MM-DD — title` and adopter `### <X> - <title>`
+ * (a `###` heading carrying a " - " separator; `### Self-Review`-style inner
+ * headings have none and never split an entry).
+ */
 export function lastLedgerEntry(ledgerText) {
   const text = String(ledgerText ?? '');
-  const heads = [...text.matchAll(/^## (\d{4}-\d{2}-\d{2})([^\n]*)$/gm)];
+  const heads = [...text.matchAll(/^(?:## (\d{4}-\d{2}-\d{2})([^\n]*)|### ([^\n]+ - [^\n]+))$/gm)];
   if (!heads.length) return null;
   const last = heads[heads.length - 1];
   const body = text.slice(last.index + last[0].length);
   const block = (name) => {
-    const m = body.match(new RegExp(`\\*\\*${name}\\*\\*\\s*\\n([\\s\\S]*?)(?=\\n\\*\\*[A-Z]|\\n## |$)`));
+    const m = body.match(new RegExp(`\\*\\*${name}\\*\\*\\s*\\n([\\s\\S]*?)(?=\\n\\*\\*[A-Z]|\\n##+ |$)`));
     return m ? m[1].trim() : '';
   };
-  return { title: `## ${last[1]}${last[2]}`.trim(), open: block('Open'), next: block('Next') };
+  const title = last[3] ? `### ${last[3]}` : `## ${last[1]}${last[2]}`.trim();
+  return { title, open: block('Open'), next: block('Next') };
 }
 
 /** Compose the brief. Missing inputs degrade to named gaps, never silence. */
@@ -61,8 +81,9 @@ export function buildResumeBrief({ ledgerText = '', goalsText = '', routerText =
 if (process.argv[1] && process.argv[1].endsWith('resume-brief.mjs')) {
   const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
   const read = (p) => { try { return readFileSync(p, 'utf8'); } catch { return ''; } };
+  const ledgerPath = ledgerPathForRoot(repoRoot);
   const out = buildResumeBrief({
-    ledgerText: read(join(repoRoot, '.trust', 'progress.txt')),
+    ledgerText: ledgerPath ? read(ledgerPath) : '',
     goalsText: read(join(repoRoot, '.trust', 'goals.md')),
     routerText: read(join(repoRoot, 'WORKFLOW.md')) + '\n' + read(join(repoRoot, 'AGENTS.md')),
   });

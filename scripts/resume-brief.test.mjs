@@ -5,8 +5,10 @@
 // a missing half instead of passing off a partial brief as complete.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { lastLedgerEntry, buildResumeBrief } from './resume-brief.mjs';
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { lastLedgerEntry, buildResumeBrief, ledgerPathForRoot } from './resume-brief.mjs';
 
 const LEDGER = `## 2026-11-27 — older unit
 
@@ -61,4 +63,42 @@ test('B3 a missing floor half is named, never silent', () => {
 test('C1 doctor/workflows wiring exists — script is CLI-runnable and referenced', () => {
   const src = readFileSync(new URL('./resume-brief.mjs', import.meta.url), 'utf8');
   assert.match(src, /process\.argv/);
+});
+
+// Adopter ledger format (verified against ads-tracker progress.txt): ## date
+// partitions hold `### Ringkasan Sesi - <title>` entries, and a `### Self-Review`
+// heading lives INSIDE an entry — it must never split as an entry itself.
+const ADOPTER = `## 2026-11-22
+
+### Ringkasan Sesi - fix lama
+|- a
+
+### Ringkasan Sesi - diagnosis grain 2
+|- pekerjaan
+#### Receipt
+**Verdict** — ok
+### Self-Review (4 Dimensi)
+|- [x] r
+`;
+
+test('D1 ### "X - title" entries under ## date partitions resolve (adopter format)', () => {
+  const e = lastLedgerEntry(ADOPTER);
+  assert.ok(e, 'adopter-format ledger must not report null');
+  assert.match(e.title, /diagnosis grain 2/);
+});
+
+test('D2 ### headings without a " - " separator (Self-Review) are not entries', () => {
+  const e = lastLedgerEntry(ADOPTER);
+  assert.doesNotMatch(e.title, /Self-Review/);
+});
+
+test('D3 ledger path resolves to root progress.txt when .trust/ is absent', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rb-ledger-'));
+  mkdirSync(join(dir, '.trust'), { recursive: true });
+  assert.equal(ledgerPathForRoot(dir), null, 'no ledger anywhere -> null');
+  writeFileSync(join(dir, 'progress.txt'), 'x');
+  assert.match(ledgerPathForRoot(dir), /progress\.txt$/);
+  assert.doesNotMatch(ledgerPathForRoot(dir), /\.trust/);
+  writeFileSync(join(dir, '.trust', 'progress.txt'), 'x');
+  assert.match(ledgerPathForRoot(dir), /\.trust[\\/]progress\.txt$/);
 });
