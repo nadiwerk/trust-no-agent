@@ -55,8 +55,17 @@ export function lastLedgerEntry(ledgerText) {
   return { title, open: block('Open'), next: block('Next') };
 }
 
-/** Compose the brief. Missing inputs degrade to named gaps, never silence. */
-export function buildResumeBrief({ ledgerText = '', goalsText = '', routerText = '' } = {}) {
+/**
+ * Compose the brief. Missing inputs degrade to named gaps, never silence.
+ *
+ * `floor: 'never'` drops the reinject block for harnesses whose session hook
+ * ALREADY injects the discipline floor (gate-hook SessionStart, a wired
+ * reinject call) — measured 2026-11-30: the floor landed twice per resume,
+ * ~490 tok each. The omission gets a named marker so a deliberate skip never
+ * reads as a found-missing-half. Default 'always' keeps single-source
+ * adopters (the brief as their only floor path) fully covered.
+ */
+export function buildResumeBrief({ ledgerText = '', goalsText = '', routerText = '', floor = 'always' } = {}) {
   const parts = [HEADER];
 
   const entry = lastLedgerEntry(ledgerText);
@@ -71,8 +80,12 @@ export function buildResumeBrief({ ledgerText = '', goalsText = '', routerText =
   const goals = String(goalsText ?? '').trim();
   parts.push(goals ? `Standing goals:\n${goals}` : 'Standing goals: none (.trust/goals.md absent or empty).');
 
-  const floor = buildReinject(routerText);
-  parts.push(floor || 'RE-INJECTED ROUTER CORE — NOT FOUND: no router text handed to this brief.');
+  if (floor === 'never') {
+    parts.push('Floor: omitted by flag — the session hook already injects it.');
+  } else {
+    const block = buildReinject(routerText);
+    parts.push(block || 'RE-INJECTED ROUTER CORE — NOT FOUND: no router text handed to this brief.');
+  }
 
   return parts.join('\n\n') + '\n';
 }
@@ -86,6 +99,7 @@ if (process.argv[1] && process.argv[1].endsWith('resume-brief.mjs')) {
     ledgerText: ledgerPath ? read(ledgerPath) : '',
     goalsText: read(join(repoRoot, '.trust', 'goals.md')),
     routerText: read(join(repoRoot, 'WORKFLOW.md')) + '\n' + read(join(repoRoot, 'AGENTS.md')),
+    floor: process.argv.includes('--no-floor') ? 'never' : 'always',
   });
   process.stdout.write(out);
 }

@@ -5,6 +5,8 @@
 // a missing half instead of passing off a partial brief as complete.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -101,4 +103,33 @@ test('D3 ledger path resolves to root progress.txt when .trust/ is absent', () =
   assert.doesNotMatch(ledgerPathForRoot(dir), /\.trust/);
   writeFileSync(join(dir, '.trust', 'progress.txt'), 'x');
   assert.match(ledgerPathForRoot(dir), /\.trust[\\/]progress\.txt$/);
+});
+
+// ---- E. Floor dedup (slim-tna A2) ----
+// A harness whose session hook ALREADY injects the discipline floor (gate-hook
+// SessionStart, a wired reinject call) got the same floor a second time inside
+// every resume-brief — measured 2026-11-30: ~490 tok duplicated per resume.
+// `floor: 'never'` is the opt-out; the omitted floor gets a named marker so a
+// deliberate skip never reads as a found-missing-half. Default stays 'always'
+// — adopters where the brief is the ONLY floor path keep full coverage.
+const ROUTER = '## Iron Laws\n\nLAW ONE.\n\n## MANDATORY discipline skills\n\nexpect-fail, root-cause, receipts\n';
+
+test('E1 floor:"never" omits the reinject block and names the omission', () => {
+  const out = buildResumeBrief({ ledgerText: LEDGER, goalsText: '', routerText: ROUTER, floor: 'never' });
+  assert.doesNotMatch(out, /Iron Laws/);
+  assert.match(out, /omitted|already injected|hook carries/i);
+  assert.match(out, /latest unit/, 'the forward pointers still land');
+});
+
+test('E2 default keeps the floor (single-source adopters unaffected)', () => {
+  const out = buildResumeBrief({ ledgerText: LEDGER, goalsText: '', routerText: ROUTER });
+  assert.match(out, /Iron Laws/);
+});
+
+test('E3 the CLI honors --no-floor', () => {
+  const cli = fileURLToPath(new URL('./resume-brief.mjs', import.meta.url));
+  const r = spawnSync(process.execPath, [cli, '--no-floor'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, `exit=${r.status} stderr=${String(r.stderr).slice(0, 200)}`);
+  assert.doesNotMatch(r.stdout, /RE-INJECTED ROUTER CORE/);
+  assert.match(r.stdout, /RESUME BRIEF/);
 });
