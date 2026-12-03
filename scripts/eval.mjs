@@ -219,6 +219,21 @@ for (const [name, marker] of IRON_LAW_BODIES) {
     err(`${name}: body missing its own Iron Law ("${marker}") — router mandate without in-skill enforcement`);
 }
 
+// ---- 6d. The chat-close contract rides the always-on surfaces (HARD) ----
+// Origin: owner report 2026-12-03 — chat receipts stopped appearing. Root
+// cause: the 4-block contract lived only in §6 prose + a lazy doc, never in
+// the floor nor the receipts skill body, and transcript-less harnesses
+// (Devin) cannot enforce it mechanically. Scoped to the MANDATORY section:
+// a whole-file match would pass on §6 alone (the tautology class).
+const mandatorySection = (agentsText2.match(/### MANDATORY[\s\S]*?(?=\n## )/) || [''])[0];
+if (!/4-block/.test(mandatorySection))
+  err('AGENTS.md MANDATORY section: the receipts bullet must name the 4-block chat close (Verdict/Evidence/Open/Next) — the floor inherits the section verbatim, and it is the only always-on surface');
+{
+  const receiptsBody = skillBody('receipts');
+  if (receiptsBody && !/## The chat close/.test(receiptsBody))
+    err('receipts SKILL.md: missing "## The chat close" — the MANDATORY-loaded skill must carry the 4-block chat-receipt contract, not only the ledger shape');
+}
+
 // ---- 7. test-writing is never `fast` (HARD) ----
 // Evals: an agent classified a test-writing task as `fast` and skipped the
 // expect-fail skill, writing a tautological test. The router must therefore

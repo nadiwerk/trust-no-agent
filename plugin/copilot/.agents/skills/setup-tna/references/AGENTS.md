@@ -43,7 +43,7 @@ Three skills are **MANDATORY**, not advisory (self-trigger fails — evals 0/3; 
 
 - **`expect-fail`** — load before writing tests or behavior-changing code (Iron Law 2).
 - **`root-cause`** — load before proposing a fix for a bug, test failure, or unexpected behavior.
-- **`receipts`** — load before any "done"/"shipped"/"fixed" claim, commit, or PR (Iron Law 3).
+- **`receipts`** — load before any "done"/"shipped"/"fixed" claim, commit, or PR (Iron Law 3); close every `full`/`loop` unit in chat with the 4-block receipt — Verdict / Evidence / Open / Next, plain text never fenced (shape: `docs/chat-receipt.md`).
 
 These three are the Iron-Law gates. If a task triggers one, load it — never "respond on the merits." `scripts/doctor.mjs` + the CI eval floor guard this section's presence.
 

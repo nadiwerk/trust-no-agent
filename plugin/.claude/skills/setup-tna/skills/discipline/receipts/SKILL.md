@@ -17,9 +17,13 @@ NO "DONE" CLAIM WITHOUT FRESH VERIFICATION EVIDENCE
 
 The verification command must run in THIS message. A run from an earlier message proves nothing about the current state.
 
+## The chat close
+
+Every `full`/`loop` unit closes in chat with the 4-block receipt — Verdict / Evidence / Open / Next, separated bold-led blocks, never fenced (shape: `docs/chat-receipt.md`). A close missing a block proves nothing.
+
 ## The INCONCLUSIVE verdict
 
-A verification that ran but proved nothing is **INCONCLUSIVE** — never a pass: the command errored mid-run, the output was unreadable, the environment was wrong, or the evidence covered something other than the claim. INCONCLUSIVE is a first-class verdict alongside done and NOT done; it closes the unit honestly (report what was inconclusive and why) and forbids gating on it. Silence about an inconclusive run — reporting "done" because *something* ran — is the covered-up failure this rule exists to kill.
+A verification that ran but proved nothing is **INCONCLUSIVE** — never a pass: the command errored, the output was unreadable, or the evidence covered something other than the claim. It closes the unit honestly (report what was inconclusive and why) and forbids gating on it; silence about it — reporting "done" because *something* ran — is the covered-up failure this rule exists to kill.
 
 ## The Gate Function
 
@@ -38,7 +42,7 @@ A skipped step is not a shortcut — it is a lie told in installments
 ```
 
 ## Gate semantics
-Every receipt proves exactly what its gate measured — nothing more. "Tests pass" attests that tests ran green; it is silent about requirements, about done-ness, about whether the UI looks right. Those each need a gate of their own, and a gate of their own receipt. And hitting a limit — round cap, token budget, clock — is a stop, not a success: report it as a stop. Every receipt should be readable as two lists: what this evidence proves, and what it leaves unproven.
+Every receipt proves exactly what its gate measured — nothing more. "Tests pass" attests green tests; it is silent about requirements, done-ness, whether the UI looks right — each needs its own gate and receipt. Hitting a limit (round cap, token budget, clock) is a stop, not a success: report it as a stop. Every receipt reads as two lists: what this evidence proves, what it leaves unproven.
 
 ## Categorical gate (deterministic picker)
 
