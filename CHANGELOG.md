@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.69] - 2026-12-03
+
+### Added
+
+- **resume-brief floor dedup** — `floor: 'never'` option + `--no-floor` CLI flag: where the session hook already injects the discipline floor, the resume brief carries one named omission line instead of a second verbatim copy (~490 tokens per resume). Documented in `docs/compatibility.md`.
+- **`scripts/skill-lazyload.test.mjs`** — CI gate pinning the thin-orchestrator split: eval-required headings inline in `receipts`/`ship-log` SKILL.md, moved sections present in the lazy sub-files, size bounds enforced (receipts <11000, ship-log <9500 chars). Wired into `ci.yml`.
+- **Chat-close receipt contract on always-on surfaces** — the 4-block close (Verdict / Evidence / Open / Next) now rides the two surfaces that cannot be skipped: the `receipts` bullet in the router's MANDATORY section (reinjected verbatim into the floor) and a `## The chat close` section in `receipts/SKILL.md`. Eval check 6d pins both — scoped to the MANDATORY section so §6 prose cannot make it tautological.
+
+### Changed
+
+- **Injected-text compaction** — floor-composer collapses anchorless overlay lines into one registry summary (was ~22 duplicated lines per session), the UserPromptSubmit flag compresses 671→384 chars on a 2-domain prompt, and the `<tna-stack>` mandate fits a 300-char budget.
+- **AGENTS.md compression** — 15.8k→13.8k chars (~443 tokens/session) with every eval-pinned literal and the reinject parse contract intact; the reinjected floor inherits the compression.
+- **receipts + ship-log thin-orchestrator split** — receipts 16.9k→10.9k, ship-log 15.2k→9.1k chars (~3.0k tokens per skill-load); detail moved to lazy sub-files (`claims-tables.md`, `anti-rationalization.md`, `ledger-ops.md`) behind one-line pointers.
+- **gate-hook hot path** — the stamp triple (`COMPONENTS`, `serializeStamp`, `parseStamp`) extracted to `onboarding-stamp.mjs` (2.1 KB); gate-hook no longer lazy-imports the 122 KB onboarding module per prompt. The opencode plugin's three `event.subscribe` loops merge into one dispatcher with the same fail-open contract.
+
+### Fixed
+
+- **sync-payloads mirror discovery hole** — `discoverSkillMirrors`/`discoverScriptMirrors` iterated the mirror's file set, so a new canonical file was invisible to both check and write; discovery now iterates the canonical file set per mirror. Eighteen missing mirror files surfaced on first run and were repaired.
+- `GATE_RUNTIME` closure + payload script list gained `onboarding-stamp.mjs` (14 payload copies).
+
 ## [0.1.68] - 2026-11-30
 
 ### Added
@@ -2091,7 +2111,8 @@ is pinned by a test that was observed failing before the fix.
   git hooks, CI, and full docs (design, philosophy, installation,
   compatibility, rule-inheritance, per-skill pages).
 
-[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.68...HEAD
+[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.69...HEAD
+[0.1.69]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.68...v0.1.69
 [0.1.68]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.67...v0.1.68
 [0.1.67]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.66...v0.1.67
 [0.1.66]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.65...v0.1.66
