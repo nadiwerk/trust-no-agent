@@ -1,0 +1,58 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/scripts/gate-hook.mjs\"",
+            "timeout": 15,
+            "statusMessage": "trust-no-agent: injecting the discipline floor (Iron Laws + MANDATORY)"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/scripts/gate-hook.mjs\"",
+            "timeout": 15,
+            "statusMessage": "trust-no-agent: classifying the prompt against the MANDATORY domains"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/scripts/gate-hook.mjs\"",
+            "timeout": 15,
+            "statusMessage": "trust-no-agent: vetoing irreversible tool calls without fresh evidence"
+          },
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/scripts/orchestrator-brief.mjs\" --pretool",
+            "timeout": 15,
+            "statusMessage": "trust-no-agent: gating delegation prompts for the discipline block"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/scripts/gate-hook.mjs\"",
+            "timeout": 15,
+            "statusMessage": "trust-no-agent: recording the finished tool call as test evidence"
+          }
+        ]
+      }
+    ]
+  }
+}

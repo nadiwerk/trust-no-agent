@@ -1,0 +1,80 @@
+{
+ "CHANGELOG.md": [
+  332,
+  344,
+  346,
+  625,
+  991,
+  994,
+  995,
+  1032,
+  1035,
+  1036
+ ],
+ "docs/adoption-recipes.md": [
+  12,
+  13,
+  14,
+  15,
+  17,
+  23,
+  26,
+  31,
+  35,
+  44
+ ],
+ "docs/archive/codex-test-prompt-2026-10-26.md": [
+  4,
+  40
+ ],
+ "docs/archive/codex-testing-flow-2026-10-26.md": [
+  43,
+  109,
+  159,
+  165,
+  166
+ ],
+ "docs/audit-run-blockers-2026-10-25.md": [
+  4,
+  533,
+  567,
+  578
+ ],
+ "docs/dsh-fix-list-2026-10-25.md": [
+  295,
+  296
+ ],
+ "docs/evidence/omp-veto.md": [
+  5
+ ],
+ "docs/installation.md": [
+  658
+ ],
+ "docs/omp-fix-list-2026-10-25.md": [
+  115,
+  417,
+  418
+ ],
+ "docs/specs/slice-it.md": [
+  31
+ ],
+ "evals/scenarios.md": [
+  72
+ ],
+ "scripts/agents-global-budget.test.mjs": [
+  5,
+  6
+ ],
+ "scripts/agents-size.test.mjs": [
+  17
+ ],
+ "scripts/plugin.test.mjs": [
+  102
+ ],
+ "scripts/record-evidence.test.mjs": [
+  57
+ ],
+ "scripts/tna-parity-v2.test.mjs": [
+  70
+ ]
+}
