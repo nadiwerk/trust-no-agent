@@ -46,6 +46,9 @@ jobs:
       - name: Mandatory-gate classifier self-test
         run: node scripts/mandatory-gate.test.mjs
 
+      - name: Skill-registry scanner self-test
+        run: node scripts/skill-registry.test.mjs
+
       - name: Skill-merge structural invariants self-test
         run: node scripts/skill-merge.test.mjs
 
