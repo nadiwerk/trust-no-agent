@@ -46,6 +46,16 @@ export function fingerprint(files) {
   return createHash('sha1').update([...files].sort().join('\n')).digest('hex');
 }
 
+const GIT_HOOK_STATE = /^GIT_(?:DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|PREFIX|CONFIG_COUNT|CONFIG_KEY_\d+|CONFIG_VALUE_\d+|CONFIG_PARAMETERS)$/i;
+
+export function gitEnvWithoutHookState(env = process.env) {
+  const clean = { ...env };
+  for (const key of Object.keys(clean)) {
+    if (GIT_HOOK_STATE.test(key)) delete clean[key];
+  }
+  return clean;
+}
+
 /**
  * Pure verdict: should this staged fileset be denied once for review-first?
  * @returns {{block: boolean, matched: string[], fingerprint: string}}
@@ -71,7 +81,9 @@ function main() {
     const churnSources = Array.isArray(config?.churnSources) ? config.churnSources : [];
     if (!churnSources.length) return;
 
-    const staged = spawnSync('git', ['-C', cwd, 'diff', '--cached', '--name-only'], { encoding: 'utf8' });
+    const staged = spawnSync('git', ['-C', cwd, 'diff', '--cached', '--name-only'], {
+      encoding: 'utf8', env: gitEnvWithoutHookState(),
+    });
     if (staged.status !== 0) return; // fail-open: not a repo, no staging, git absent
     const stagedFiles = staged.stdout.split('\n').map((s) => s.trim()).filter(Boolean);
     if (!stagedFiles.length) return;

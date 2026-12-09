@@ -4,7 +4,7 @@
  * (stdin payload, git spawn, state file) is covered by the end-to-end block
  * at the bottom, which runs the real script against a fixture project.
  */
-import { matchesChurn, fingerprint, roastFirstVerdict } from './roast-first.mjs';
+import { matchesChurn, fingerprint, roastFirstVerdict, gitEnvWithoutHookState } from './roast-first.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -61,18 +61,31 @@ check('B2 different filesets differ', fingerprint(['a.ts']) !== fingerprint(['b.
 
 // ---- D. End-to-end: fixture project, real script, real git ----
 {
+  const outer = mkdtempSync(join(tmpdir(), 'roast-first-outer-'));
+  spawnSync('git', ['init'], { cwd: outer, env: gitEnvWithoutHookState() });
+  const hookEnv = { ...process.env, GIT_INDEX_FILE: join(outer, '.git', 'index') };
+  const fixtureEnv = gitEnvWithoutHookState(hookEnv);
+
   const dir = mkdtempSync(join(tmpdir(), 'roast-first-'));
-  spawnSync('git', ['init'], { cwd: dir });
+  spawnSync('git', ['init'], { cwd: dir, env: fixtureEnv });
   writeFileSync(join(dir, 'x.ts'), 'x');
   mkdirSync(join(dir, 'src', 'sync'), { recursive: true });
   writeFileSync(join(dir, 'src', 'sync', 'e.ts'), 'e');
   mkdirSync(join(dir, '.trust'), { recursive: true });
   writeFileSync(join(dir, '.trust', 'roast-first.json'), JSON.stringify({ churnSources: ['src/sync/**'] }));
-  spawnSync('git', ['add', '.'], { cwd: dir });
+  spawnSync('git', ['add', '.'], { cwd: dir, env: fixtureEnv });
+
+  const outerStaged = spawnSync('git', ['diff', '--cached', '--name-only'], {
+    cwd: outer, env: fixtureEnv, encoding: 'utf8',
+  });
+  check('D0 fixture git commands never write the outer hook index', outerStaged.stdout.trim() === '',
+    outerStaged.stdout.slice(0, 200));
+  check('D0b fixture git commands use the fixture index', existsSync(join(dir, '.git', 'index')));
 
   const run = () => spawnSync('node', [join(process.cwd(), 'scripts', 'roast-first.mjs')], {
     input: JSON.stringify({ hookEventName: 'PreToolUse', tool_name: 'exec',
       cwd: dir, tool_input: { command: 'git commit -m x' } }),
+    env: hookEnv,
     encoding: 'utf8',
   });
 
