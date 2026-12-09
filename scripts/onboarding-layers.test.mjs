@@ -353,6 +353,24 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
   });
   check('AC8f the same commit is ALLOWED after a recorded test pass (two-sided)',
     !/"decision":"deny"/.test(allow.stdout ?? ''), `out=${(allow.stdout ?? '').slice(0, 200)}`);
+  check('AC8g BeforeAgent wires the adapter for prompt events',
+    /veto-hooks[\/]gemini[\/]hook\.mjs/.test(JSON.stringify(cfg?.hooks?.BeforeAgent ?? [])),
+    JSON.stringify(cfg?.hooks ?? null).slice(0, 400));
+  const rec = hookRun({
+    hook_event_name: 'BeforeAgent', prompt: 'buat branch dan worktree untuk fitur ini', cwd: dir,
+  });
+  const recOut = JSON.parse(rec.stdout ?? '{}');
+  const injected = recOut?.hookSpecificOutput?.additionalContext ?? '';
+  check('AC8h the installed gemini prompt wiring surfaces a registry recommendation',
+    /slice-it/.test(injected) && !/SKILL\.md|\.agents[\/]skills/.test(injected),
+    `status=${rec.status} out=${(rec.stdout ?? '').slice(0, 250)}`);
+  check('AC8i the injected block is tagged as the gemini event',
+    recOut?.hookSpecificOutput?.hookEventName === 'BeforeAgent', (rec.stdout ?? '').slice(0, 200));
+  const neutral = hookRun({
+    hook_event_name: 'BeforeAgent', prompt: 'what is the weather like today', cwd: dir,
+  });
+  check('AC8j a neutral prompt stays silent on the installed wiring',
+    !(neutral.stdout ?? '').includes('slice-it'), (neutral.stdout ?? '').slice(0, 150));
   rmSync(dir, { recursive: true, force: true });
 }
 

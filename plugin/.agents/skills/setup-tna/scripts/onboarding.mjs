@@ -357,10 +357,10 @@ export function planGeminiConfig(cfg, hookPath, components = null) {
   const merged = { ...cfg, hooks: { ...(cfg?.hooks ?? {}) } };
   const marker = /veto-hooks[\\/]gemini[\\/]hook\.mjs/;
   if (components && (components.hooks === false || components.evidenceGate === false)) {
-    return { merged: unwireConfig('gemini', merged), added: [], already: [], declined: ['BeforeTool', 'AfterTool'] };
+    return { merged: unwireConfig('gemini', merged), added: [], already: [], declined: ['BeforeTool', 'AfterTool', 'BeforeAgent'] };
   }
   const added = [];
-  for (const ev of ['BeforeTool', 'AfterTool']) {
+  for (const ev of ['BeforeTool', 'AfterTool', 'BeforeAgent']) {
     const arr = Array.isArray(merged.hooks[ev]) ? merged.hooks[ev] : (merged.hooks[ev] = []);
     if (arr.some((e) => marker.test(JSON.stringify(e)))) continue;
     arr.push({ hooks: [{ type: 'command', command: hookCmd(hookPath), timeout: 20000 }] });
@@ -1112,7 +1112,7 @@ export function registrationStatus(harness) {
     return { missing, evidence };
   }
 
-  const events = harness === 'antigravity' ? ['PreToolUse', 'PostToolUse'] : ['BeforeTool', 'AfterTool'];
+  const events = harness === 'antigravity' ? ['PreToolUse', 'PostToolUse'] : ['BeforeTool', 'AfterTool', 'BeforeAgent'];
   const missing = [];
   for (const event of events) {
     const present = parsed.some((p) => eventsFor(p.config, event).some((cmd) => cmd.includes(marker)));
@@ -1141,7 +1141,7 @@ const READINESS_LAYERS = [
 const READINESS_SUPPORT = {
   devin: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: false, ledgerAppendOnly: true },
   antigravity: { floor: false, mandatoryGate: false, veto: true, evidenceRecorder: true, doneGate: false, ledgerAppendOnly: true },
-  gemini: { floor: false, mandatoryGate: false, veto: true, evidenceRecorder: true, doneGate: false, ledgerAppendOnly: true },
+  gemini: { floor: false, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: false, ledgerAppendOnly: true },
   omp: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: true, ledgerAppendOnly: true },
   pi: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: true, ledgerAppendOnly: true },
   dsh: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: true, ledgerAppendOnly: true },
@@ -1153,7 +1153,7 @@ const READINESS_SUPPORT = {
 const READINESS_EVENTS = {
   devin: { floor: 'SessionStart:reinject', mandatoryGate: 'UserPromptSubmit:gate-hook', veto: 'PreToolUse:gate-hook', evidenceRecorder: 'PostToolUse:gate-hook', ledgerAppendOnly: 'PreToolUse:gate-hook' },
   antigravity: { veto: 'PreToolUse', evidenceRecorder: 'PostToolUse', ledgerAppendOnly: 'PreToolUse' },
-  gemini: { veto: 'BeforeTool', evidenceRecorder: 'AfterTool', ledgerAppendOnly: 'BeforeTool' },
+  gemini: { mandatoryGate: 'BeforeAgent', veto: 'BeforeTool', evidenceRecorder: 'AfterTool', ledgerAppendOnly: 'BeforeTool' },
 };
 
 function readinessComponentState(key, components) {

@@ -517,6 +517,9 @@ cp -r <trust-no-agent>/skills/*/* .agents/skills/       # workspace
 #     "BeforeTool": [{ "hooks": [{ "type": "command",
 #       "command": "node ~/.tna/veto-hooks/gemini/hook.mjs", "timeout": 20000 }] }]
 #     "AfterTool":  [{ "hooks": [ ...same command... ] }]
+#     "BeforeAgent": [{ "hooks": [ ...same command... ] }]
+#   (BeforeAgent is the v1.1.0 prompt wiring: mandatory-gate classification +
+#    names-only registry skill recommendations reach the turn as additionalContext.)
 ```
 
 ### Antigravity CLI (`agy`)

@@ -27,7 +27,7 @@ const TNA = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const GATE = join(TNA, 'plugin', 'scripts', 'gate-hook.mjs');
 const CHILD_TIMEOUT_MS = 20000;
 
-const EVENT_MAP = { BeforeTool: 'PreToolUse', AfterTool: 'PostToolUse' };
+const EVENT_MAP = { BeforeTool: 'PreToolUse', AfterTool: 'PostToolUse', BeforeAgent: 'UserPromptSubmit' };
 
 // Gate-recognized names (action-gate SHELL_TOOLS / LEDGER_WRITE_TOOLS) — a
 // test run through run_shell_command must record evidence, and a write_file
@@ -57,8 +57,15 @@ export function transformPayload(payload) {
   return { payload: p };
 }
 
-/** Pure: rewrites the gate's Claude deny shape into gemini's decision contract. */
-export function translateChildOutput(stdout, code) {
+/**
+ * Pure: rewrites the gate output into the gemini contract. Two shapes pass:
+ * a PreToolUse deny becomes {"decision":"deny","reason"}, and a prompt-event
+ * additionalContext block passes through with hookEventName rewritten back to
+ * the gemini event that fired (the gate speaks UserPromptSubmit; gemini fired
+ * BeforeAgent). Everything else stays silent — empty stdout + exit 0 is the
+ * normal allow on this harness.
+ */
+export function translateChildOutput(stdout, code, eventName) {
   const text = String(stdout ?? '').trim();
   if (code === 0 && text.startsWith('{')) {
     try {
@@ -66,6 +73,18 @@ export function translateChildOutput(stdout, code) {
       if (obj?.hookSpecificOutput?.permissionDecision === 'deny') {
         const reason = String(obj.hookSpecificOutput.permissionDecisionReason ?? 'denied by policy');
         return { stdout: JSON.stringify({ decision: 'deny', reason }) + '\n', code: 0 };
+      }
+      const context = obj?.hookSpecificOutput?.additionalContext;
+      if (typeof context === 'string' && context) {
+        return {
+          stdout: JSON.stringify({
+            hookSpecificOutput: {
+              hookEventName: eventName || obj.hookSpecificOutput.hookEventName,
+              additionalContext: context,
+            },
+          }) + '\n',
+          code: 0,
+        };
       }
     } catch { /* fall through to silent allow */ }
   }
@@ -82,7 +101,7 @@ function run(rawStdin) {
     timeout: CHILD_TIMEOUT_MS, shell: false, windowsHide: true,
   });
   if (r.error) return { stdout: '', code: 0 };
-  return translateChildOutput(r.stdout ?? '', r.status ?? 0);
+  return translateChildOutput(r.stdout ?? '', r.status ?? 0, payload?.hook_event_name);
 }
 
 function main() {
