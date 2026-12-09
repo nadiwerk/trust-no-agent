@@ -57,6 +57,13 @@ export function transformPayload(payload) {
   const a = clonePayload(payload);
   const p = { ...a };
   if (typeof a.hookEventName === 'string') p.hook_event_name = a.hookEventName;
+  // PreInvocation is agy's prompt seam (fires before every model call carrying
+  // lastUserInput; live-proven 2026-12-10 on agy 1.5.16). The gate speaks
+  // UserPromptSubmit and reads `prompt`.
+  if (a.hookEventName === 'PreInvocation') {
+    p.hook_event_name = 'UserPromptSubmit';
+    if (typeof a.lastUserInput === 'string') p.prompt = a.lastUserInput;
+  }
   const call = a.toolCall && typeof a.toolCall === 'object' ? a.toolCall : null;
   if (call) {
     const name = String(call.name ?? '');
@@ -99,6 +106,18 @@ export function translateChildOutput(stdout, code, hookEventName) {
         const reason = String(obj.hookSpecificOutput.permissionDecisionReason ?? 'denied by policy');
         return { stdout: JSON.stringify({ decision: 'deny', reason }) + '\n', code: 0 };
       }
+      // Prompt-event context becomes an injectSteps systemMessage — the strict
+      // PreInvocationHookResult schema rejects unknown keys outright.
+      const context = obj?.hookSpecificOutput?.additionalContext;
+      if (hookEventName === 'PreInvocation' && typeof context === 'string' && context) {
+        return {
+          stdout: JSON.stringify({
+            injectSteps: [{ systemMessage: { systemMessage: context } }],
+            terminationBehavior: '',
+          }) + '\n',
+          code: 0,
+        };
+      }
     } catch { /* fall through to the event default */ }
   }
   // No verdict: explicit allow on PreToolUse, {} elsewhere.
@@ -111,6 +130,12 @@ function run(rawStdin, hookEventName) {
   }
   let payload = {};
   try { payload = rawStdin.trim() ? JSON.parse(rawStdin) : {}; } catch { payload = {}; }
+  // PreInvocation fires before EVERY model call in a turn (0,1,2,...). The
+  // contract's own guidance gates turn-level notices on invocationNum === 0;
+  // re-injecting the same advisory after every tool call would tax every step.
+  if (hookEventName === 'PreInvocation' && payload.invocationNum !== 0) {
+    return { stdout: '{}' + '\n', code: 0 };
+  }
   const input = JSON.stringify(transformPayload(payload).payload);
   const r = spawnSync(process.execPath, [GATE], {
     input, cwd: resolve(process.cwd()), env: process.env, encoding: 'utf8',

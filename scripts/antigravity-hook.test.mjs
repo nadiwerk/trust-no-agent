@@ -19,7 +19,7 @@
  * Exit 0 = every expectation holds. Exit 1 = adapter drift or a gap.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -151,6 +151,91 @@ try {
     `status=${garbage.status} out=${String(garbage.stdout).slice(0, 120)}`);
 } finally {
   rmSync(project, { recursive: true, force: true });
+}
+
+
+// --- G8. PreInvocation prompt wiring (v1.1.0 ticket 6) -----------------------
+// Live-proven on agy 1.5.16 (2026-12-10): PreInvocation fires before every
+// model call carrying lastUserInput; the strict output schema is
+// {"injectSteps":[{"systemMessage":{"systemMessage":...}}]} — unknown keys
+// invalidate everything; invocationNum 0 is the turn start.
+
+{
+  const p = transformPayload({
+    hookEventName: 'PreInvocation', invocationNum: 0,
+    lastUserInput: 'buat branch dan worktree untuk fitur ini', cwd: '/p',
+  }).payload;
+  check('G8a PreInvocation -> UserPromptSubmit', p.hook_event_name === 'UserPromptSubmit');
+  check('G8b lastUserInput becomes the gate prompt', p.prompt === 'buat branch dan worktree untuk fitur ini');
+}
+
+{
+  const ctx = JSON.stringify({ hookSpecificOutput: {
+    hookEventName: 'UserPromptSubmit', additionalContext: 'skill recommendations: slice-it',
+  } });
+  const t = translateChildOutput(ctx, 0, 'PreInvocation');
+  const out = JSON.parse(t.stdout || '{}');
+  const step = out.injectSteps && out.injectSteps[0];
+  check('G8c additionalContext becomes an injectSteps systemMessage',
+    step && step.systemMessage && step.systemMessage.systemMessage === 'skill recommendations: slice-it',
+    t.stdout.slice(0, 220));
+  check('G8d output carries no unknown top-level keys (strict schema)',
+    out && Object.keys(out).every((k) => ['injectSteps', 'terminationBehavior'].includes(k)),
+    JSON.stringify(out).slice(0, 200));
+  const quiet = translateChildOutput('', 0, 'PreInvocation');
+  check('G8e a silent gate produces no injection', !JSON.parse(quiet.stdout || '{}').injectSteps, quiet.stdout.slice(0, 120));
+}
+
+// --- G8 e2e: installed-payload probe through the real gate -------------------
+
+const projectG8 = mkdtempSync(join(tmpdir(), 'agy-hook-g8-'));
+try {
+  const payloadDir = join(projectG8, '.agents', 'skills', 'setup-tna', 'scripts');
+  mkdirSync(payloadDir, { recursive: true });
+  for (const f of ['skill-registry.mjs', 'skill-matcher.mjs', 'skill-recommendation.mjs']) {
+    copyFileSync(join(ROOT, 'scripts', f), join(payloadDir, f));
+  }
+  const skillDir = join(projectG8, '.agents', 'skills', 'slice-it');
+  mkdirSync(skillDir, { recursive: true });
+  writeFileSync(join(skillDir, 'SKILL.md'), [
+    '---',
+    'name: slice-it',
+    "description: Use when splitting work into tickets, creating branches, creating worktrees, starting full/loop work, 'slice this work', or planning cleanup.",
+    '---',
+    '',
+    '# fixture body never injected',
+    '',
+  ].join(String.fromCharCode(10)));
+
+  const turn = run({
+    hookEventName: 'PreInvocation', invocationNum: 0,
+    lastUserInput: 'buat branch dan worktree untuk fitur ini',
+    cwd: projectG8, conversationId: 'c1',
+  }, { cwd: projectG8 });
+  const turnOut = JSON.parse(turn.stdout || '{}');
+  const injected = turnOut?.injectSteps?.[0]?.systemMessage?.systemMessage ?? '';
+  check('G8f e2e: turn-start prompt surfaces slice-it through the agy adapter',
+    turn.status === 0 && /slice-it/.test(injected) && !/fixture body never injected/.test(injected),
+    `status=${turn.status} out=${(turn.stdout || '').slice(0, 260)}`);
+
+  const mid = run({
+    hookEventName: 'PreInvocation', invocationNum: 2,
+    lastUserInput: 'buat branch dan worktree untuk fitur ini',
+    cwd: projectG8, conversationId: 'c1',
+  }, { cwd: projectG8 });
+  check('G8g e2e: mid-turn invocations are NOT re-injected (debounce per the contract)',
+    mid.status === 0 && !JSON.parse(mid.stdout || '{}').injectSteps,
+    `out=${(mid.stdout || '').slice(0, 160)}`);
+
+  const neutral = run({
+    hookEventName: 'PreInvocation', invocationNum: 0,
+    lastUserInput: 'what is the weather like today',
+    cwd: projectG8, conversationId: 'c1',
+  }, { cwd: projectG8 });
+  check('G8h e2e: a neutral prompt stays silent', neutral.status === 0 && !(neutral.stdout || '').includes('slice-it'),
+    `out=${(neutral.stdout || '').slice(0, 150)}`);
+} finally {
+  rmSync(projectG8, { recursive: true, force: true });
 }
 
 console.log(failures === 0 ? '\nALL EXPECTATIONS HOLD' : `\n${failures} FAILURE(S)`);

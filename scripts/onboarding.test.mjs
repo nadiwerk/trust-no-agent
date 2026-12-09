@@ -2081,6 +2081,9 @@ const put = (root, name, text) => {
 {
   const cmd = 'node "C:/u/.tna/veto-hooks/antigravity/hook.mjs"';
   const tool = (command = cmd) => ({ matcher: '*', hooks: [{ type: 'command', command, timeout: 20 }] });
+  // Lifecycle events wire FLAT on agy — no matcher/hooks wrapper (contract
+  // measured live on agy 1.5.16); the scanner must read both shapes.
+  const flat = (command = cmd) => ({ type: 'command', command, timeout: 20 });
   const writeAgy = (home, cfg) => {
     const file = join(home, '.gemini', 'config', 'hooks.json');
     mkdirSync(dirname(file), { recursive: true });
@@ -2095,7 +2098,7 @@ const put = (root, name, text) => {
 
   {
     const home = tmp('onboard-r4a-home-');
-    writeAgy(home, { 'tna-veto': { PreToolUse: [tool()], PostToolUse: [tool()] } });
+    writeAgy(home, { 'tna-veto': { PreToolUse: [tool()], PostToolUse: [tool()], PreInvocation: [flat()] } });
     const r = scanAgy(home);
     check('R4a the installer-written tna-veto group satisfies antigravity registration',
       r.missing.length === 0 && r.evidence === true,
@@ -2104,7 +2107,7 @@ const put = (root, name, text) => {
   }
   {
     const home = tmp('onboard-r4b-home-');
-    writeAgy(home, { 'custom-gate': { PreToolUse: [tool()], PostToolUse: [tool()] } });
+    writeAgy(home, { 'custom-gate': { PreToolUse: [tool()], PostToolUse: [tool()], PreInvocation: [flat()] } });
     const r = scanAgy(home);
     check('R4b the same wiring under another named group satisfies registration',
       r.missing.length === 0 && r.evidence === true,
@@ -2133,8 +2136,8 @@ const put = (root, name, text) => {
     const home = tmp('onboard-r4e-home-');
     writeAgy(home, { 'tna-veto': { PreToolUse: [tool()] } });
     const r = scanAgy(home);
-    check('R4e partial antigravity wiring is evidence but leaves the absent event missing',
-      r.missing.length === 1 && r.missing.includes('PostToolUse') && r.evidence === true,
+    check('R4e partial antigravity wiring is evidence but leaves the absent events missing',
+      r.missing.length === 2 && r.missing.includes('PostToolUse') && r.missing.includes('PreInvocation') && r.evidence === true,
       `missing=${JSON.stringify(r.missing)} evidence=${r.evidence}`);
     rmSync(home, { recursive: true, force: true });
   }

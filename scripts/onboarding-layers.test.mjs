@@ -309,6 +309,32 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
   });
   check('AC7g the same commit is ALLOWED after a recorded test pass (two-sided)',
     /"decision":"allow"/.test(allow.stdout ?? ''), `out=${(allow.stdout ?? '').slice(0, 200)}`);
+  check('AC7h the tna-veto group wires PreInvocation as a flat command entry',
+    Array.isArray(cfg['tna-veto']?.PreInvocation)
+    && cfg['tna-veto'].PreInvocation.some((e) => typeof e?.command === 'string'
+      && /veto-hooks[\/]antigravity[\/]hook\.mjs/.test(e.command) && !Array.isArray(e?.hooks)),
+    JSON.stringify(cfg['tna-veto'] ?? null).slice(0, 400));
+  const rec = hookRun({
+    hookEventName: 'PreInvocation', invocationNum: 0,
+    lastUserInput: 'buat branch dan worktree untuk fitur ini', cwd: dir,
+  });
+  const recOut = JSON.parse(rec.stdout ?? '{}');
+  const injected = recOut?.injectSteps?.[0]?.systemMessage?.systemMessage ?? '';
+  check('AC7i the installed agy prompt wiring surfaces a registry recommendation',
+    /slice-it/.test(injected) && !/SKILL\.md|\.agents[\/]skills/.test(injected),
+    `status=${rec.status} out=${(rec.stdout ?? '').slice(0, 250)}`);
+  const midTurn = hookRun({
+    hookEventName: 'PreInvocation', invocationNum: 3,
+    lastUserInput: 'buat branch dan worktree untuk fitur ini', cwd: dir,
+  });
+  check('AC7j mid-turn invocations stay silent on the installed wiring',
+    !JSON.parse(midTurn.stdout ?? '{}').injectSteps, (midTurn.stdout ?? '').slice(0, 150));
+  const neutralAgy = hookRun({
+    hookEventName: 'PreInvocation', invocationNum: 0,
+    lastUserInput: 'what is the weather like today', cwd: dir,
+  });
+  check('AC7k a neutral prompt stays silent on the installed wiring',
+    !(neutralAgy.stdout ?? '').includes('slice-it'), (neutralAgy.stdout ?? '').slice(0, 150));
   rmSync(dir, { recursive: true, force: true });
 }
 

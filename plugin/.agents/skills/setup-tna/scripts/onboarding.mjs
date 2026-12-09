@@ -336,7 +336,7 @@ export function planAgyConfig(cfg, hookPath, components = null) {
   // Both entries are the evidence gate (veto + recorder): a declined
   // evidenceGate or hooks consent unwires ours and adds nothing.
   if (components && (components.hooks === false || components.evidenceGate === false)) {
-    return { merged: unwireConfig('antigravity', merged), added: [], already: [], declined: ['PreToolUse', 'PostToolUse'] };
+    return { merged: unwireConfig('antigravity', merged), added: [], already: [], declined: ['PreToolUse', 'PostToolUse', 'PreInvocation'] };
   }
   const entry = { matcher: '*', hooks: [{ type: 'command', command: hookCmd(hookPath), timeout: 20 }] };
   const group = merged['tna-veto'] && typeof merged['tna-veto'] === 'object' ? merged['tna-veto'] : null;
@@ -348,6 +348,14 @@ export function planAgyConfig(cfg, hookPath, components = null) {
     if (arr.some((e) => marker.test(JSON.stringify(e)))) continue;
     arr.push(entry);
     added.push(ev);
+  }
+  // PreInvocation is agy's prompt seam: lifecycle events use the FLAT handler
+  // shape (no matcher/hooks wrapper — measured live on agy 1.5.16, 2026-12-10;
+  // a nested entry fails parse with "command hook must specify 'command'").
+  const flat = Array.isArray(g.PreInvocation) ? g.PreInvocation : (g.PreInvocation = []);
+  if (!flat.some((e) => marker.test(JSON.stringify(e)))) {
+    flat.push({ type: 'command', command: hookCmd(hookPath), timeout: 20 });
+    added.push('PreInvocation');
   }
   if (!group) merged['tna-veto'] = g;
   return { merged, added, already: [], declined: [] };
@@ -418,7 +426,12 @@ export function unwireConfigEntries(harness, cfg, entries) {
   // and every one of them carried our marker.
   const stripMarkerCommands = (arr) =>
     arr.map((e) => {
-      if (!Array.isArray(e?.hooks)) return e;
+      // Flat lifecycle handlers (agy PreInvocation/SessionStart/...) carry the
+      // command on the element itself — there is no hooks array to merge into,
+      // so a marker match means the whole element is ours.
+      if (!Array.isArray(e?.hooks)) {
+        return (typeof e?.command === 'string' && marker.test(e.command)) ? null : e;
+      }
       const hooks = e.hooks.filter((h) => !(typeof h?.command === 'string' && marker.test(h.command)));
       if (e.hooks.length > 0 && hooks.length === 0) return null;
       return { ...e, hooks };
@@ -1112,7 +1125,7 @@ export function registrationStatus(harness) {
     return { missing, evidence };
   }
 
-  const events = harness === 'antigravity' ? ['PreToolUse', 'PostToolUse'] : ['BeforeTool', 'AfterTool', 'BeforeAgent'];
+  const events = harness === 'antigravity' ? ['PreToolUse', 'PostToolUse', 'PreInvocation'] : ['BeforeTool', 'AfterTool', 'BeforeAgent'];
   const missing = [];
   for (const event of events) {
     const present = parsed.some((p) => eventsFor(p.config, event).some((cmd) => cmd.includes(marker)));
@@ -1140,7 +1153,7 @@ const READINESS_LAYERS = [
 
 const READINESS_SUPPORT = {
   devin: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: false, ledgerAppendOnly: true },
-  antigravity: { floor: false, mandatoryGate: false, veto: true, evidenceRecorder: true, doneGate: false, ledgerAppendOnly: true },
+  antigravity: { floor: false, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: false, ledgerAppendOnly: true },
   gemini: { floor: false, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: false, ledgerAppendOnly: true },
   omp: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: true, ledgerAppendOnly: true },
   pi: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: true, ledgerAppendOnly: true },
@@ -1152,7 +1165,7 @@ const READINESS_SUPPORT = {
 
 const READINESS_EVENTS = {
   devin: { floor: 'SessionStart:reinject', mandatoryGate: 'UserPromptSubmit:gate-hook', veto: 'PreToolUse:gate-hook', evidenceRecorder: 'PostToolUse:gate-hook', ledgerAppendOnly: 'PreToolUse:gate-hook' },
-  antigravity: { veto: 'PreToolUse', evidenceRecorder: 'PostToolUse', ledgerAppendOnly: 'PreToolUse' },
+  antigravity: { mandatoryGate: 'PreInvocation', veto: 'PreToolUse', evidenceRecorder: 'PostToolUse', ledgerAppendOnly: 'PreToolUse' },
   gemini: { mandatoryGate: 'BeforeAgent', veto: 'BeforeTool', evidenceRecorder: 'AfterTool', ledgerAppendOnly: 'BeforeTool' },
 };
 
