@@ -37,8 +37,8 @@ name: root-cause
 description: Debugging — find the root cause before proposing any fix. Use when the user reports a bug, error, or failure — broken, 500, sometimes fails.
 ---
 body`);
-  mk('pstack-scout', `---
-name: pstack-scout
+  mk('external-scout', `---
+name: external-scout
 description: Scout libraries before adopting. Use when evaluating dependencies, memilih library, atau membandingkan paket.
 ---
 body`);
@@ -72,7 +72,7 @@ test('R4: Indonesian trigger words survive extraction', () => {
   const root = fixture();
   try {
     const skills = scanSkillDirs([root]);
-    const scout = skills.find((s) => s.name === 'pstack-scout');
+    const scout = skills.find((s) => s.name === 'external-scout');
     const flat = scout.triggers.join(' ');
     assert.match(flat, /memilih library/i, 'Indonesian trigger preserved');
   } finally { rmSync(root, { recursive: true, force: true }); }

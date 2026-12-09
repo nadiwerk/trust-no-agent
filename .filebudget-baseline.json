@@ -147,7 +147,7 @@
   "scripts/plugin.test.mjs": 6246,
   "scripts/receipt-enforcement.mjs": 5603,
   "scripts/receipt-enforcement.test.mjs": 7696,
-  "scripts/sync-payloads.mjs": 5330,
+  "scripts/sync-payloads.mjs": 5371,
   "scripts/tna-gate.mjs": 5679,
   "skills/meta/setup-tna/.opencode/plugins/tna-gate/action-gate.mjs": 7044,
   "skills/meta/setup-tna/.opencode/plugins/tna-gate/index.js": 5874,

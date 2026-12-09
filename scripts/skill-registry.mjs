@@ -9,7 +9,7 @@
  *   that can go stale. A newly installed skill is picked up on the next scan
  *   with zero edits.
  * - Triggers come from the "Use when…" clause convention shared across
- *   skill ecosystems (tna, pstack, personal). The clause is split into
+ *   first-party, third-party, and personal skill ecosystems. The clause is split into
  *   phrase-level triggers; matching logic lives in mandatory-gate (ticket 2).
  * - Missing/unreadable roots are skipped silently — a harness the user does
  *   not have installed must never be an error.

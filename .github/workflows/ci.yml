@@ -49,6 +49,9 @@ jobs:
       - name: Skill-registry scanner self-test
         run: node scripts/skill-registry.test.mjs
 
+      - name: Skill matcher self-test
+        run: node scripts/skill-matcher.test.mjs
+
       - name: Skill-merge structural invariants self-test
         run: node scripts/skill-merge.test.mjs
 

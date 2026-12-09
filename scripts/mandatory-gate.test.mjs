@@ -246,7 +246,6 @@ const check = (label, cond, detail = '') => {
       (s) => Array.isArray(KEYWORD_TABLES[s]) && KEYWORD_TABLES[s].length > 0));
 }
 
-
 // ---- H. Cross-workflow idioms + invocation suppression (xwf-10, 2026-12-04) ----
 // The audit measured: foreign TDD idioms (/tdd, red-green, watch-it-fail)
 // never flagged expect-fail, and a prompt already invoking a discipline
