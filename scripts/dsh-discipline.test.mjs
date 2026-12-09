@@ -21,7 +21,7 @@
  *
  * Zero dependencies. Run: node scripts/dsh-discipline.test.mjs
  */
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -89,6 +89,26 @@ function makeRepo() {
   return dir;
 }
 
+/** Install the project-local recommendation payload plus one controlled skill. */
+function installRecommendationFixture(dir) {
+  const payload = join(dir, '.agents', 'skills', 'setup-tna', 'scripts');
+  mkdirSync(payload, { recursive: true });
+  for (const f of ['skill-registry.mjs', 'skill-matcher.mjs', 'skill-recommendation.mjs']) {
+    copyFileSync(join(ROOT, 'scripts', f), join(payload, f));
+  }
+  const skill = join(dir, '.agents', 'skills', 'slice-it');
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, 'SKILL.md'), [
+    '---',
+    'name: slice-it',
+    "description: Use when splitting work into tickets, creating branches, creating worktrees, starting full/loop work, 'slice this work', or planning cleanup.",
+    '---',
+    '',
+    '# fixture body never injected',
+    '',
+  ].join(String.fromCharCode(10)));
+}
+
 const agent = { session: { id: 'session-test' }, sessionId: 'session-test' };
 
 const mod = await import(pathToFileURL(ADAPTER).href);
@@ -132,6 +152,38 @@ check('X2 the plugin registers an agent/pre-step listener', (() => {
     agent, messages: [], step: 1, turn: 1,
   }, async () => ({ kind: 'reject', reason: 'nope' }));
   check('Y4 a reject decision passes through untouched', rejected?.kind === 'reject', JSON.stringify(rejected ?? {}));
+  rmSync(dir, { recursive: true, force: true });
+}
+
+
+// ---- Y5. Registry recommendations reach the dsh opening step ----
+{
+  const dir = makeRepo();
+  installRecommendationFixture(dir);
+  const h = makeCtx(dir);
+  mod.apply(h.ctx);
+  const withPrompt = await h.fire('agent/pre-step', {
+    agent,
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'buat branch dan worktree untuk fitur ini' }] }],
+    step: 1, turn: 1,
+  }, async () => ({ kind: 'continue', messages: [] }));
+  const text = JSON.stringify(withPrompt ?? {});
+  check('Y5 dsh surfaces the registry recommendation for a branch/worktree prompt',
+    /<tna-skill-rec>/.test(text) && /slice-it/.test(text), text.slice(-700));
+  check('Y6 dsh recommendation is names-only and budgeted',
+    !/fixture body never injected|SKILL\.md/.test(text) &&
+    (text.match(/trust-no-agent skill recommendations[\s\S]*$/)?.[0] ?? '').length <= 500,
+    text.slice(-700));
+
+  const h2 = makeCtx(dir);
+  mod.apply(h2.ctx);
+  const neutral = await h2.fire('agent/pre-step', {
+    agent,
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'what is the weather today' }] }],
+    step: 1, turn: 1,
+  }, async () => ({ kind: 'continue', messages: [] }));
+  check('Y7 dsh neutral prompt carries no registry recommendation',
+    !/<tna-skill-rec>/.test(JSON.stringify(neutral ?? {})), JSON.stringify(neutral ?? {}).slice(-300));
   rmSync(dir, { recursive: true, force: true });
 }
 

@@ -164,6 +164,8 @@ columns added 2026-11-24 when their adapters gained a mechanical install path:
 | **done-gate** — completion claim with no verifying tool call flagged | Iron Law 3 is enforced, not suggested | — | — | — | `tna-receipts-gate.ts` (`session_stop`) | `tna-discipline.ts` (`agent_before_settle`) | `tna-discipline.mjs` (`agent/pre-step`) | — (no stop/settle event on this harness) | — | — |
 | **ledger append-only** — `write`/`edit` to `.trust/progress.txt` refused | the private history cannot be clobbered | `action-gate` | `action-gate` | `action-gate` | `tna-veto.ts` | `tna-veto.ts` | `tna-veto.mjs` | `action-gate` (`write` passthrough) | `action-gate` (`write_to_file`→`write`) | `action-gate` (`write_file`→`write`, `replace`→`edit`) |
 
+**Registry skill recommendations (v1.1.0).** The names-only, budgeted `<tna-skill-rec>` block is parity-checked at the prompt seam: opencode through its prompt hook; Claude/Codex/Devin through `gate-hook`; omp/pi through `tna-discipline.ts` (`before_agent_start`); dsh through `tna-discipline.mjs` (`agent/pre-step`, opening step only). Behavioral pins live in `scripts/tna-parity-v2.test.mjs`, `scripts/onboarding-layers.test.mjs` (AC6i2), `scripts/pi-discipline.test.mjs` (V4-V6), `scripts/omp-fixlist.test.mjs` (O12), and `scripts/dsh-discipline.test.mjs` (Y5-Y7). agy and Gemini still have no proven prompt-submit surface; they are hard limits owned by the v1.1.0 follow-up tickets, not silent parity.
+
 Live evidence for the layers added on 2026-10-25:
 
 - **pi** — `before_agent_start` proven by asking the live session whether its

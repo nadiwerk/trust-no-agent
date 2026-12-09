@@ -85,7 +85,7 @@ Classify says what kind of work this is; this body must never be injected wholes
   }
 }
 
-// ---- A1b. Automatic stack-skill selection (pstack/tstack/mstack per prompt)
+// ---- A1b. Automatic stack-skill selection (per-prompt routing; external names never ship)
 const ss = await import(plug('stack-select.mjs')).catch(() => null);
 check('A11 stack-select module exists', !!ss && typeof ss.stackSkillsForPrompt === 'function');
 if (ss && typeof ss.stackSkillsForPrompt === 'function') {

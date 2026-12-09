@@ -31,6 +31,14 @@
 //   'agent/pre-step'({ agent, messages, step, turn, signal }, next)
 //     -> decision { kind: 'continue' | 'reject', messages: [...] , ... }
 
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { createRequire } from 'node:module';
+
+const HOME = process.env.USERPROFILE || process.env.HOME || homedir();
+const requireModule = createRequire(import.meta.url);
+
 export const name = 'tna-discipline';
 
 export const inject = ['tools'];
@@ -201,11 +209,41 @@ export function classifyPrompt(prompt) {
  * @param {string} prompt
  * @returns {string | null}
  */
-export function buildPromptNotice(prompt) {
-  if (!prompt) return null;
-  const hits = Object.entries(classifyPrompt(prompt))
+function mandatoryHits(prompt) {
+  return Object.entries(classifyPrompt(prompt))
     .filter(([, v]) => v)
     .map(([k]) => k);
+}
+
+/**
+ * Resolve and evaluate the canonical registry-recommendation seam. The adapter
+ * deliberately does not copy matcher logic: project/user payload copies are the
+ * distribution surface, and absence degrades to silence (fail-open).
+ */
+function skillRecommendationText(prompt, cwd, exclude = []) {
+  try {
+    const clean = String(prompt ?? '');
+    if (!clean.trim()) return '';
+    const candidates = [
+      join(cwd, '.agents', 'skills', 'setup-tna', 'scripts', 'skill-recommendation.mjs'),
+      join(HOME, '.agents', 'skills', 'setup-tna', 'scripts', 'skill-recommendation.mjs'),
+      join(HOME, '.tna', 'plugin', 'scripts', 'skill-recommendation.mjs'),
+      join(HOME, '.claude', 'skills', 'setup-tna', 'scripts', 'skill-recommendation.mjs'),
+      join(HOME, '.config', 'opencode', 'skills', 'setup-tna', 'scripts', 'skill-recommendation.mjs'),
+    ];
+    const file = candidates.find((candidate) => existsSync(candidate));
+    if (!file) return '';
+    const mod = requireModule(file);
+    const rec = mod?.recommendSkillsForPrompt?.(clean, { projectDir: cwd, home: HOME, exclude });
+    return typeof rec?.text === 'string' ? rec.text : '';
+  } catch {
+    return '';
+  }
+}
+
+export function buildPromptNotice(prompt) {
+  if (!prompt) return null;
+  const hits = mandatoryHits(prompt);
   if (!hits.length) return null;
   const lines = hits.map((h) => `- **${h}** — ${DOMAIN_INSTRUCTION[h]}`);
   return (
@@ -318,8 +356,12 @@ export function apply(ctx) {
       // Only classify the opening step of a turn: a directive repeated on every
       // step would drown the context it is meant to protect.
       if (step === 1) {
-        const notice = buildPromptNotice(lastUserText(messages));
+        const prompt = lastUserText(messages);
+        const notice = buildPromptNotice(prompt);
         if (notice !== null) parts.push(notice);
+        const cwd = await resolveCwd(ctx, agent);
+        const recommendation = skillRecommendationText(prompt, cwd, mandatoryHits(prompt));
+        if (recommendation) parts.push(recommendation);
       }
 
       const claimText = lastAssistantText(messages);

@@ -250,7 +250,7 @@ export function tnaRuntimeDir() { return join(homedir(), '.tna'); }
 // every ./x.mjs reachable from gate-hook.mjs). If a new file joins the
 // closure, it joins this list — a missing file makes the gate fail-open on
 // every installed harness, silently.
-const GATE_RUNTIME = ['gate-hook', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'receipt-enforcement', 'action-gate', 'mandatory-gate', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals'];
+const GATE_RUNTIME = ['gate-hook', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'receipt-enforcement', 'action-gate', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals'];
 
 function tnaAdapterPairs(harness) {
   const tna = tnaRuntimeDir();

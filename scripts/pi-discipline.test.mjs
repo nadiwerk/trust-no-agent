@@ -21,7 +21,7 @@
  *
  * Zero dependencies. Run: node scripts/pi-discipline.test.mjs
  */
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -88,6 +88,26 @@ function makeRepo() {
   ].join('\n'));
   mkdirSync(join(dir, '.trust'), { recursive: true });
   return dir;
+}
+
+/** Install the project-local recommendation payload plus one controlled skill. */
+function installRecommendationFixture(dir) {
+  const payload = join(dir, '.agents', 'skills', 'setup-tna', 'scripts');
+  mkdirSync(payload, { recursive: true });
+  for (const f of ['skill-registry.mjs', 'skill-matcher.mjs', 'skill-recommendation.mjs']) {
+    copyFileSync(join(ROOT, 'scripts', f), join(payload, f));
+  }
+  const skill = join(dir, '.agents', 'skills', 'slice-it');
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, 'SKILL.md'), [
+    '---',
+    'name: slice-it',
+    "description: Use when splitting work into tickets, creating branches, creating worktrees, starting full/loop work, 'slice this work', or planning cleanup.",
+    '---',
+    '',
+    '# fixture body never injected',
+    '',
+  ].join(String.fromCharCode(10)));
 }
 
 const mod = await import(pathToFileURL(ADAPTER).href);
@@ -181,6 +201,35 @@ check('U1 the extension exports a default factory', typeof mod.default === 'func
   }, { cwd: dir });
   check('W3 an evidenced turn is not flagged', clean?.continue !== true, JSON.stringify(clean ?? {}).slice(0, 200));
 
+  rmSync(dir, { recursive: true, force: true });
+}
+
+// ---- V4. Registry recommendations reach the pi prompt seam ----
+{
+  const dir = makeRepo();
+  installRecommendationFixture(dir);
+  const h = makeHarness();
+  mod.default(h.pi);
+  const [result] = await h.fire('before_agent_start', {
+    systemPrompt: 'BASE',
+    prompt: 'buat branch dan worktree untuk fitur ini',
+  }, { cwd: dir });
+  const text = String(result?.systemPrompt ?? '');
+  check('V4 pi surfaces the registry recommendation for a branch/worktree prompt',
+    /<tna-skill-rec>/.test(text) && /`slice-it`/.test(text), text.slice(-700));
+  check('V5 pi recommendation is names-only and budgeted',
+    !/fixture body never injected|SKILL\.md/.test(text) &&
+    (text.match(/trust-no-agent skill recommendations[\s\S]*$/)?.[0] ?? '').length <= 500,
+    text.slice(-700));
+
+  const h2 = makeHarness();
+  mod.default(h2.pi);
+  const [neutral] = await h2.fire('before_agent_start', {
+    systemPrompt: 'BASE',
+    prompt: 'what is the weather like today',
+  }, { cwd: dir });
+  check('V6 pi neutral prompt carries no registry recommendation',
+    !/<tna-skill-rec>/.test(String(neutral?.systemPrompt ?? '')), String(neutral?.systemPrompt ?? '').slice(-300));
   rmSync(dir, { recursive: true, force: true });
 }
 

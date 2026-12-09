@@ -73,8 +73,5 @@
  ],
  "scripts/record-evidence.test.mjs": [
   57
- ],
- "scripts/tna-parity-v2.test.mjs": [
-  70
  ]
 }

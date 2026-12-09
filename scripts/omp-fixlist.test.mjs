@@ -13,7 +13,7 @@
  * Items map 1:1 to the fix-list numbers.
  * Zero dependencies. Run: node scripts/omp-fixlist.test.mjs
  */
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -50,6 +50,26 @@ function makeHarness() {
       return out;
     },
   };
+}
+
+/** Install the project-local recommendation payload plus one controlled skill. */
+function installRecommendationFixture(dir) {
+  const payload = join(dir, '.agents', 'skills', 'setup-tna', 'scripts');
+  mkdirSync(payload, { recursive: true });
+  for (const f of ['skill-registry.mjs', 'skill-matcher.mjs', 'skill-recommendation.mjs']) {
+    copyFileSync(join(ROOT, 'scripts', f), join(payload, f));
+  }
+  const skill = join(dir, '.agents', 'skills', 'slice-it');
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, 'SKILL.md'), [
+    '---',
+    'name: slice-it',
+    "description: Use when splitting work into tickets, creating branches, creating worktrees, starting full/loop work, 'slice this work', or planning cleanup.",
+    '---',
+    '',
+    '# fixture body never injected',
+    '',
+  ].join(String.fromCharCode(10)));
 }
 
 /**
@@ -271,6 +291,41 @@ function ompMerge(original, handlerResult) {
   const r = await h.call('before_agent_start', { prompt: 'hello' }, { cwd: dir });
   check('O9d the floor is resolved from ctx.cwd', /CTX-CWD-MARKER/.test(String(r?.message?.content ?? '')),
     String(r?.message?.content ?? '').slice(0, 120));
+  rmSync(dir, { recursive: true, force: true });
+}
+
+
+// ---- O12. Registry recommendations reach the omp prompt seam ----
+{
+  const mod = await import(pathToFileURL(join(ROOT, 'veto-hooks', 'omp', 'tna-discipline.ts')).href);
+  const dir = mkdtempSync(join(tmpdir(), 'tna-omp-rec-'));
+  writeFileSync(join(dir, 'AGENTS.md'), [
+    '# project router',
+    '1. No acting until shared understanding is confirmed.',
+    '2. No production behavior change without observing a failing test first.',
+    '3. No completion claims without fresh verification output.',
+    '4. No expensive, irreversible, or shared-system action without sign-off.',
+    '',
+    '### 2. MANDATORY discipline skills',
+  ].join(String.fromCharCode(10)));
+  installRecommendationFixture(dir);
+  const h = makeHarness();
+  mod.default(h.pi);
+  const r = await h.call('before_agent_start', { prompt: 'buat branch dan worktree untuk fitur ini' }, { cwd: dir });
+  const text = String(r?.message?.content ?? '');
+  check('O12a omp surfaces the registry recommendation for a branch/worktree prompt',
+    /<tna-skill-rec>/.test(text) && /`slice-it`/.test(text), text.slice(-700));
+  const at = text.indexOf('trust-no-agent skill recommendations');
+  const advisory = at >= 0 ? text.slice(at) : '';
+  check('O12b omp recommendation is names-only and budgeted',
+    advisory.length > 0 && advisory.length <= 500 && !/fixture body never injected|SKILL\.md/.test(text),
+    `len=${advisory.length} :: ${text.slice(-500)}`);
+
+  const h2 = makeHarness();
+  mod.default(h2.pi);
+  const neutral = await h2.call('before_agent_start', { prompt: 'what is the weather like today' }, { cwd: dir });
+  check('O12c omp neutral prompt carries no registry recommendation',
+    !/<tna-skill-rec>/.test(String(neutral?.message?.content ?? '')), String(neutral?.message?.content ?? '').slice(-300));
   rmSync(dir, { recursive: true, force: true });
 }
 

@@ -28,6 +28,7 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { createRequire } from 'node:module';
 
 /**
  * @typedef {(event: Record<string, unknown>, ctx: unknown) => unknown} HookHandler
@@ -35,6 +36,7 @@ import { join } from 'node:path';
  */
 
 const HOME = process.env.USERPROFILE || process.env.HOME || homedir();
+const requireModule = createRequire(import.meta.url);
 
 // Fallback router sources, in order: the installer's frozen copy beside the
 // senpi hooks, then the skill payload that ships WITH the framework (the
@@ -339,15 +341,45 @@ export function classifyPrompt(prompt) {
   return verdict;
 }
 
+function mandatoryHits(prompt) {
+  return Object.entries(classifyPrompt(prompt))
+    .filter(([, v]) => v)
+    .map(([k]) => k);
+}
+
+/**
+ * Resolve and evaluate the canonical registry-recommendation seam. The adapter
+ * deliberately does not copy matcher logic: project/user payload copies are the
+ * distribution surface, and absence degrades to silence (fail-open).
+ */
+function skillRecommendationText(prompt, cwd, exclude = []) {
+  try {
+    const clean = stripHostInstructions(prompt);
+    if (!clean.trim()) return '';
+    const candidates = [
+      join(cwd, '.agents', 'skills', 'setup-tna', 'scripts', 'skill-recommendation.mjs'),
+      join(HOME, '.agents', 'skills', 'setup-tna', 'scripts', 'skill-recommendation.mjs'),
+      join(HOME, '.tna', 'plugin', 'scripts', 'skill-recommendation.mjs'),
+      join(HOME, '.claude', 'skills', 'setup-tna', 'scripts', 'skill-recommendation.mjs'),
+      join(HOME, '.config', 'opencode', 'skills', 'setup-tna', 'scripts', 'skill-recommendation.mjs'),
+    ];
+    const file = candidates.find((candidate) => existsSync(candidate));
+    if (!file) return '';
+    const mod = requireModule(file);
+    const rec = mod?.recommendSkillsForPrompt?.(clean, { projectDir: cwd, home: HOME, exclude });
+    return typeof rec?.text === 'string' ? rec.text : '';
+  } catch {
+    return '';
+  }
+}
+
 /**
  * @param {string} prompt
  * @returns {string | null}
  */
 function buildPromptNotice(prompt) {
   if (!prompt) return null;
-  const hits = Object.entries(classifyPrompt(prompt))
-    .filter(([, v]) => v)
-    .map(([k]) => k);
+  const hits = mandatoryHits(prompt);
   if (!hits.length) return null;
   const lines = hits.map((h) => `- **${h}** — ${DOMAIN_INSTRUCTION[h]}`);
   return (
@@ -479,6 +511,12 @@ export default function factory(pi) {
       const prompt = typeof event.prompt === 'string' ? event.prompt : String(event.prompt ?? '');
       const notice = buildPromptNotice(prompt);
       if (notice) parts.push(notice);
+      const sessionCwdForRec =
+        (typeof ctx?.cwd === 'string' && ctx.cwd) ||
+        (typeof event?.cwd === 'string' && event.cwd) ||
+        process.cwd();
+      const recommendation = skillRecommendationText(prompt, sessionCwdForRec, mandatoryHits(prompt));
+      if (recommendation) parts.push(recommendation);
       if (!parts.length) return;
       trace('before_agent_start', { floor: floorInjected, flagged: Boolean(notice) });
       return {

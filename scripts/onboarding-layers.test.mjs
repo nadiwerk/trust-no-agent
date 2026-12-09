@@ -162,7 +162,7 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
   check('AC6a devin onboarding exits 0', r.status === 0, r.out.slice(-400));
   const hook = join(tna, 'veto-hooks', 'devin', 'hook.mjs');
   check('AC6b devin adapter installed under ~/.tna', existsSync(hook), r.out.slice(-300));
-  const RUNTIME = ['gate-hook', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'onboarding', 'receipt-enforcement', 'action-gate', 'mandatory-gate'];
+  const RUNTIME = ['gate-hook', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'onboarding', 'receipt-enforcement', 'action-gate', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation'];
   check('AC6c gate runtime installed beside it (the adapter resolves ../../plugin/scripts/)',
     RUNTIME.every((f) => existsSync(join(tna, 'plugin', 'scripts', `${f}.mjs`))),
     RUNTIME.filter((f) => !existsSync(join(tna, 'plugin', 'scripts', `${f}.mjs`))).join(','));
@@ -186,6 +186,12 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     input: JSON.stringify(payload), cwd: dir, encoding: 'utf8', timeout: 30000,
     env: { ...process.env, DEVIN_PROJECT_DIR: dir },
   });
+  const promptProbe = hookRun('gate-hook', {
+    hook_event_name: 'UserPromptSubmit', prompt: 'buat branch dan worktree untuk fitur ini', cwd: dir,
+  });
+  check('AC6i2 the installed devin prompt gate surfaces a registry recommendation',
+    /slice-it/.test(promptProbe.stdout ?? '') && /skill recommendations/i.test(promptProbe.stdout ?? ''),
+    `status=${promptProbe.status} out=${(promptProbe.stdout ?? '').slice(0, 300)}`);
   const deny = hookRun('gate-hook', {
     hook_event_name: 'PreToolUse', tool_name: 'exec', tool_input: { command: 'git commit -m x' }, cwd: dir,
   });
@@ -421,7 +427,7 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     const missingGateHook = join(home, '.tna', 'plugin', 'scripts', 'gate-hook.mjs');
     const missingReinject = join(home, '.tna', 'scripts', 'reinject.mjs');
     check('T02a runtime evidence makes every required missing runtime file visible',
-      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 19,
+      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 22,
       JSON.stringify(runtime ?? null).slice(0, 500));
     check('T02b missing runtime rows carry their exact destination paths',
       Boolean(runtime) && runtime.adapters.some((a) => a.state === 'missing' && a.path === missingGateHook)
