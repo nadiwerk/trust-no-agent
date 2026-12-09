@@ -52,6 +52,9 @@ jobs:
       - name: Skill matcher self-test
         run: node scripts/skill-matcher.test.mjs
 
+      - name: Skill recommendation formatter self-test
+        run: node scripts/skill-recommendation.test.mjs
+
       - name: Skill-merge structural invariants self-test
         run: node scripts/skill-merge.test.mjs
 

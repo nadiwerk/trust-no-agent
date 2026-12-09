@@ -151,7 +151,14 @@ async function loadGate() {
       new URL('./mandatory-gate.mjs', import.meta.url).href
     ));
   } catch {
-    classify = null; // no classifier → this hook's prompt half is inert, session half still works
+    classify = null; // no classifier → the mandatory half is inert; advisory scan below still runs
+  }
+  try {
+    ({ recommendSkillsForPrompt: recommendSkills, formatSkillRecommendations: formatRecommendations } = await import(
+      new URL('./skill-recommendation.mjs', import.meta.url).href
+    ));
+  } catch {
+    recommendSkills = null; // advisory recall is additive — never a load failure
   }
 }
 
@@ -319,37 +326,71 @@ function selfCheck() {
 // flag (measured 2026-11-30: 671 chars for a two-domain flag; gate-hook.test
 // section S pins the bound).
 const DOMAIN_INSTRUCTION = {
-  'expect-fail': 'load `expect-fail` — no production code or test without a failing test first',
-  'root-cause': 'load `root-cause` — find the root cause before proposing a fix',
-  receipts: 'load `receipts` — no done-claim, commit, or PR without fresh in-session verification',
-  'pr-flow': 'load `pr-flow` (recommended domain, not an Iron-Law gate) — PR lifecycle discipline',
+  'expect-fail': 'no production code or test without a failing test first',
+  'root-cause': 'find the root cause before proposing a fix',
+  receipts: 'no done-claim, commit, or PR without fresh in-session verification',
+  'pr-flow': 'PR lifecycle discipline (recommended domain, not an Iron-Law gate)',
 };
 
 let classify = null;
 let mandatoryDomains = [];
+let recommendSkills = null;
+let formatRecommendations = null;
 
-function buildPromptContext(prompt) {
-  if (!classify || !prompt) return null;
-  let verdict;
-  try {
-    verdict = classify(prompt);
-  } catch {
-    return null;
+function buildPromptContext(prompt, cwd = process.cwd()) {
+  if (!prompt) return null;
+  const sections = [];
+  let hits = [];
+  if (classify) {
+    try {
+      const verdict = classify(prompt);
+      hits = Object.entries(verdict ?? {})
+        .filter(([, v]) => v)
+        .map(([k]) => k);
+    } catch {
+      hits = [];
+    }
   }
-  const hits = Object.entries(verdict)
-    .filter(([, v]) => v)
-    .map(([k]) => k);
-  if (!hits.length) return null;
-  const lines = hits.map((h) => `- **${h}** — ${DOMAIN_INSTRUCTION[h]}`);
-  const mandatoryOnly = hits.every((h) => mandatoryDomains.includes(h));
-  return (
-    (mandatoryOnly
-      ? 'trust-no-agent mandatory-gate flagged this request '
-      : 'trust-no-agent gate flagged this request ') +
-    '(keyword signal — verify, it is not proof of a violation):\n\n' +
-    lines.join('\n') +
-    '\n\nLoad each flagged skill before the work it governs — or name the false flag and proceed.'
-  );
+
+  // Registry recall is admission-facing, but a hit on a gate-managed skill is
+  // not advisory: it is the same mandatory domain discovered through the
+  // multilingual matcher rather than the legacy keyword table. Escalate those
+  // names into the mandatory block and keep the advisory tier for the rest.
+  let registryHits = [];
+  if (recommendSkills) {
+    try {
+      registryHits = recommendSkills(prompt, { projectDir: cwd, exclude: hits, cap: 6 }).hits;
+      for (const hit of registryHits) {
+        if (DOMAIN_INSTRUCTION[hit.name] && !hits.includes(hit.name)) hits.push(hit.name);
+      }
+    } catch {
+      registryHits = [];
+    }
+  }
+
+  if (hits.length) {
+    const lines = hits.map((h) => `- **${h}** — ${DOMAIN_INSTRUCTION[h]}`);
+    const mandatoryOnly = hits.every((h) => mandatoryDomains.includes(h));
+    sections.push(
+      (mandatoryOnly
+        ? 'trust-no-agent mandatory-gate flagged this request '
+        : 'trust-no-agent gate flagged this request ') +
+      '(keyword signal — verify, it is not proof of a violation):\n\n' +
+      lines.join('\n') +
+      '\n\nLoad each flagged skill before the work it governs — or name the false flag and proceed.'
+    );
+  }
+
+  if (formatRecommendations && registryHits.length) {
+    try {
+      const advisory = registryHits.filter((hit) => !hits.includes(hit.name));
+      const text = formatRecommendations(advisory);
+      if (text) sections.push(text);
+    } catch {
+      /* advisory recall never breaks admission */
+    }
+  }
+  return sections.length ? sections.join('\n\n') : null;
 }
 
 function emit(eventName, context) {
@@ -509,7 +550,7 @@ async function main() {  // Opt-in reporting path: the harness never passes --se
       if (LOAD_ERROR) emitLoadFailure();
       const { consent, hooksOff } = consentChecked();
       if (hooksOff) process.exit(0);
-      emit(event, buildPromptContext(String(payload.prompt || '')));
+      emit(event, buildPromptContext(String(payload.prompt || ''), cwdFor(payload)));
     } else if (event === 'SessionStart') {
       await loadGate();
       if (LOAD_ERROR) emitLoadFailure();

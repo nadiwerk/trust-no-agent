@@ -1,6 +1,6 @@
 ---
 name: slice-it
-description: Use when work classified `full` or `loop` is about to start — propose the split as a ticket/branch/worktree/PR/cleanup table and wait for approval before the first file changes.
+description: Use when splitting work into tickets, creating branches, creating worktrees, starting full/loop work, 'slice this work', or planning cleanup — propose the split table before file changes.
 ---
 
 # Slice It

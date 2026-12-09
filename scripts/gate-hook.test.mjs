@@ -981,4 +981,53 @@ const passedDir = () => {
     /not apply|does not apply|false flag|tidak berlaku|decline|dismiss/i.test(ctx), ctx.slice(-300));
 }
 
+
+// ---- T. Registry-driven advisory recommendations are prompt-injected under budget ----
+// v1.1.0 ticket 3: the hook is the admission seam. It recommends skill names
+// only — the SKILL.md body never rides in the prompt — and the recommendation
+// block is capped independently of the mandatory-gate flag.
+{
+  const root = mkdtempSync(join(tmpdir(), 'gate-hook-skillrec-'));
+  const skillDir = join(root, '.agents', 'skills', 'slice-it');
+  mkdirSync(skillDir, { recursive: true });
+  writeFileSync(join(skillDir, 'SKILL.md'), `---
+name: slice-it
+description: Use for 'slice this work' or when splitting work into tickets, creating branches, creating worktrees, or starting full/loop work — propose the split table before file changes.
+---
+Classify says what kind of work this is; this body must never be injected wholesale.
+`);
+  const payload = (prompt) => JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt, cwd: root });
+  const ctxFor = (prompt) => {
+    const r = run(payload(prompt));
+    let ctx = '';
+    try { ctx = JSON.parse(r.stdout)?.hookSpecificOutput?.additionalContext ?? ''; } catch { /* shape pinned below */ }
+    return { code: r.code, stdout: r.stdout, ctx };
+  };
+
+  const hit = ctxFor('buat branch dan worktree untuk fitur ini');
+  check('T1 lifecycle prompt emits a registry skill recommendation',
+    hit.code === 0 && /skill recommendations/i.test(hit.ctx) && /slice-it/.test(hit.ctx),
+    `exit=${hit.code} ctx=${JSON.stringify(hit.ctx.slice(0, 240))}`);
+  check('T2 recommendation injects no skill body or local path',
+    !/Classify says|SKILL\.md|\.agents[\/]skills/.test(hit.ctx),
+    hit.ctx.slice(0, 300));
+  check('T3 recommendation-only output stays inside the strict budget',
+    hit.ctx.length > 0 && hit.ctx.length <= 500,
+    `len=${hit.ctx.length}`);
+
+  const negated = ctxFor('jangan buat branch atau worktree dulu');
+  check('T4 negated lifecycle request stays silent',
+    negated.code === 0 && negated.stdout.trim() === '',
+    `exit=${negated.code} stdout=${JSON.stringify(negated.stdout.slice(0, 160))}`);
+
+  const mandatory = ctxFor('write the test for this parser');
+  check('T5 a registry-matched mandatory skill escalates into the mandatory block',
+    mandatory.ctx.includes('**expect-fail**'),
+    mandatory.ctx);
+  check('T6 the escalated skill is not duplicated as advisory noise',
+    !/skill recommendations[\s\S]*`expect-fail`/.test(mandatory.ctx),
+    mandatory.ctx);
+  rmSync(root, { recursive: true, force: true });
+}
+
 process.exit(failures ? 1 : 0);

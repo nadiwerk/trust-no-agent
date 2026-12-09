@@ -15,10 +15,28 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { scanSkillDirs } from './skill-registry.mjs';
+import { scanSkillDirs, defaultSkillRoots } from './skill-registry.mjs';
+
+import { extractTriggers } from './skill-registry.mjs';
+
+test('R7: trigger extraction stops at the action em-dash', () => {
+  const tr = extractTriggers('Use when the user types /setup-tna, asks to install or onboard trust-no-agent here, or a fresh-install signature appears — runs consent, router copy, skill mapping, and a doctor proof.');
+  const flat = tr.join(' ');
+  assert.ok(!flat.includes('skill mapping'), JSON.stringify(tr));
+  assert.ok(!flat.includes('router copy'), JSON.stringify(tr));
+  assert.ok(flat.includes('fresh-install'), JSON.stringify(tr));
+});
+
+test('R8: apply-when cue uses the condition sentence, not the instruction sentence', () => {
+  const tr = extractTriggers('Apply when two or more fixes that share one premise have failed the same gate. Write the premise down and test it directly before you write another fix that assumes it.');
+  const flat = tr.join(' ');
+  assert.ok(!flat.includes('write another fix'), JSON.stringify(tr));
+  assert.ok(flat.includes('fixes') && flat.includes('premise'), JSON.stringify(tr));
+});
+
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'skreg-'));
@@ -44,6 +62,29 @@ description: Scout libraries before adopting. Use when evaluating dependencies, 
 body`);
   return root;
 }
+
+test('R9: canonical slice-it metadata exposes branch/worktree/slice triggers', () => {
+  const text = readFileSync(join(process.cwd(), 'skills', 'engineering', 'slice-it', 'SKILL.md'), 'utf8');
+  const description = text.match(/^description:\s*(.+)$/m)?.[1] ?? '';
+  const tr = extractTriggers(description);
+  const flat = tr.join(' | ');
+  assert.ok(flat.includes('slice this work'), flat);
+  assert.ok(flat.includes('splitting work into tickets'), flat);
+  assert.ok(flat.includes('creating branches'), flat);
+  assert.ok(flat.includes('creating worktrees'), flat);
+  assert.ok(description.length <= 200, `description len=${description.length}`);
+});
+
+test('R10: default roots cover project and harness skill homes used by adapters', () => {
+  const roots = defaultSkillRoots({ projectDir: 'P', home: 'H' }).map((x) => x.replaceAll(String.fromCharCode(92), '/'));
+  for (const expected of [
+    'P/.agents/skills', 'P/.claude/skills', 'P/.devin/skills', 'P/.opencode/skills',
+    'H/.agents/skills', 'H/.claude/skills', 'H/.codex/skills', 'H/.config/opencode/skills',
+    'H/AppData/Roaming/devin/skills',
+  ]) {
+    assert.ok(roots.some((x) => x.endsWith(expected)), `${expected} missing from ${roots.join(', ')}`);
+  }
+});
 
 test('R1+R2: scanner finds skills and parses frontmatter fields', () => {
   const root = fixture();

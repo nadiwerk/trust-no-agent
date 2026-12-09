@@ -78,6 +78,16 @@ const run = (args, cwd = ROOT) => {
     check('D8b --list names ordinary skill mirrors (not only setup-tna payloads)',
       named.length > 0, `named=${named.join(',')} out=${rl.out.slice(0, 400)}`);
   }
+  // D9. Prompt-time recommendation closure (v1.1.0 ticket 3): gate-hook
+  // imports skill-recommendation, which imports skill-registry + skill-matcher.
+  // Omitting either sibling from plugin/scripts makes the installed hook fail
+  // open with advisory recall silently absent.
+  const normalizedList = r.out.replaceAll(String.fromCharCode(92), '/');
+  check('D9 plugin script closure carries the recommendation modules',
+    normalizedList.includes('script mirror: plugin/scripts/skill-recommendation.mjs') &&
+    normalizedList.includes('script mirror: plugin/scripts/skill-registry.mjs'),
+    r.out.split(String.fromCharCode(10)).filter((l) => l.includes('skill-')).slice(0, 8).join(' | '));
+
   // D7. Hermeticity (observed 2026-11-03). A payload-sync test run repaired the
   // REAL repo's plugin/scripts and .opencode mirrors as a side effect: the
   // W-series `--write` ran from a sandbox fixture but the repo-level mirror set

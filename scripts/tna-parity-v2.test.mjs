@@ -49,8 +49,17 @@ if (pg) {
   // Integration: the plugin must register a V2 prompt hook and decorate text.
   const { default: pluginP } = await import(plug('index.js'));
   let promptCb;
+  const promptDir = mkdtempSync(join(tmpdir(), 'tna-parity-prompt-'));
+  const sliceDir = join(promptDir, '.agents', 'skills', 'slice-it');
+  mkdirSync(sliceDir, { recursive: true });
+  writeFileSync(join(sliceDir, 'SKILL.md'), `---
+name: slice-it
+description: Use when splitting work into tickets, creating branches, creating worktrees, starting full/loop work, or 'slice this work' — propose the split table before file changes.
+---
+Classify says what kind of work this is; this body must never be injected wholesale.
+`);
   await pluginP.setup({
-    location: { directory: mkdtempSync(join(tmpdir(), 'tna-parity-prompt-')) },
+    location: { directory: promptDir },
     storage: { get: async () => undefined, set: async () => {} },
     tool: { hook: async () => ({ dispose: async () => {} }) },
     event: { subscribe: () => (async function* () {})() },
@@ -64,6 +73,15 @@ if (pg) {
     const splitDraft = { prompt: { text: 'pecah pekerjaan ini jadi tiket', skills: [] }, metadata: {} };
     promptCb(splitDraft);
     check('A16 prompt hook names the relevant package-owned skill in text (never mutates skills — causes HTTP 500)', /slice-it/.test(splitDraft.prompt.text) && (splitDraft.prompt.skills ?? []).length === 0, JSON.stringify({ text: splitDraft.prompt.text?.slice(-160), skills: splitDraft.prompt.skills }));
+    const branchDraft = { prompt: { text: 'buat branch dan worktree untuk fitur ini' }, metadata: {} };
+    promptCb(branchDraft);
+    check('A18 prompt hook injects registry-driven lifecycle recommendation', /skill recommendations/i.test(branchDraft.prompt.text) && /slice-it/.test(branchDraft.prompt.text), branchDraft.prompt.text);
+    check('A19 registry recommendation carries no skill body or path', !/Classify says|SKILL\.md|\.agents[\/]skills/.test(branchDraft.prompt.text), branchDraft.prompt.text);
+    const advisory = branchDraft.prompt.text.match(/trust-no-agent skill recommendations[\s\S]*$/)?.[0] ?? '';
+    check('A20 registry recommendation block stays inside its strict budget', advisory.length > 0 && advisory.length <= 500, `len=${advisory.length}`);
+    const beforeRetry = branchDraft.prompt.text;
+    promptCb(branchDraft);
+    check('A21 registry recommendation is retry-safe/idempotent', branchDraft.prompt.text === beforeRetry, branchDraft.prompt.text);
   }
 }
 

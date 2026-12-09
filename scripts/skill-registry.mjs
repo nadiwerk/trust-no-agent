@@ -24,7 +24,14 @@ import { join } from 'node:path';
 export function defaultSkillRoots({ projectDir, home } = {}) {
   const h = home ?? process.env.USERPROFILE ?? process.env.HOME ?? '';
   const roots = [];
-  if (projectDir) roots.push(join(projectDir, '.agents', 'skills'));
+  if (projectDir) {
+    roots.push(
+      join(projectDir, '.agents', 'skills'),
+      join(projectDir, '.claude', 'skills'),
+      join(projectDir, '.devin', 'skills'),
+      join(projectDir, '.opencode', 'skills'),
+    );
+  }
   if (h) {
     roots.push(
       join(h, '.agents', 'skills'),
@@ -33,6 +40,8 @@ export function defaultSkillRoots({ projectDir, home } = {}) {
       join(h, '.omp', 'agent', 'skills'),
       join(h, '.pi', 'agent', 'skills'),
       join(h, '.config', 'opencode', 'skills'),
+      join(h, '.config', 'devin', 'skills'),
+      join(h, 'AppData', 'Roaming', 'devin', 'skills'),
     );
   }
   return roots;
@@ -77,17 +86,29 @@ export function parseFrontmatter(text) {
  */
 export function extractTriggers(description) {
   if (!description) return [];
-  const useWhen = description.match(/use when[:\s]+(.+?)(?:\.\s*(?:trigger|do not|never)\b|$)/i)
-    ?? description.match(/(?:gunakan|pakai)\s+(?:saat|ketika|untuk)\s+(.+?)$/i);
-  const source = useWhen ? useWhen[1] : description;
-  return source
+  const text = String(description);
+  const cue = text.match(/(?:use(?:\s+only)?\s+(?:when|for|if)|apply\s+when)[:\s]+(.+?)(?:\.\s|$)/i)
+    ?? text.match(/(?:gunakan|pakai)\s+(?:saat|ketika|untuk)\s+(.+?)(?:\.\s|$)/i);
+  const firstSentence = text.split(/(?<=[.!?])\s+/)[0] ?? text;
+  // The em-dash convention separates WHEN to use the skill from WHAT it does.
+  // Only the condition side is trigger vocabulary; action nouns after the dash
+  // are precision noise (setup-tna's "router copy / skill mapping" lesson).
+  const clause = (cue ? cue[1] : firstSentence).split('—')[0];
+  // Protect quantity idioms before treating "or" as a trigger separator:
+  // "two or more fixes" is one condition, not the fragments "two" / "more fixes".
+  const protectedClause = clause.replace(/\b(one|two|three|several|many|multiple) or more\b/gi, '$1_OR_MORE');
+  return protectedClause
     .split(/,|;|\bor\b|\batau\b|\band\b|\bdan\b/i)
     .map((s) => {
-      let x = s;
+      let x = s.trim().replace(/\b(\w+)_OR_MORE\b/g, '$1 or more');
       for (let i = 0; i < 3; i++) {
         x = x.replace(/^[\s"']*(?:the user|user|they|asks? to|asked to|wants? to|to)\s+/i, '');
       }
-      return x.replace(/[."'\s]+$/, '').replace(/^(for|if|when)\s+/i, '').trim();
+      x = x.replace(/^(?:for|if|when)\s+/i, '').trim();
+      const balancedQuote = /^["'][^"']+["']$/.test(x);
+      x = x.replace(/[.\s]+$/, '');
+      if (!balancedQuote) x = x.replace(/["']+$/, '');
+      return x.trim();
     })
     .filter((s) => s.length >= 4 && s.length <= 80);
 }

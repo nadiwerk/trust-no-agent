@@ -126,7 +126,7 @@ const check = (label, cond, detail = '') => {
   const { readFileSync } = await import('node:fs');
   const { join } = await import('node:path');
   const idx = readFileSync(join(process.cwd(), '.opencode', 'plugins', 'tna-gate', 'index.js'), 'utf8');
-  const literal = idx.match(/<tna-stack>[\s\S]*?<\/tna-stack>/)?.[0] ?? '';
+  const literal = idx.match(/<tna-stack>Stack relevan:[\s\S]*?<\/tna-stack>/)?.[0] ?? '';
   check('G1 the injected <tna-stack> mandate stays inside the context budget',
     literal.length > 0 && literal.length <= 300,
     `len=${literal.length} :: ${literal.slice(0, 120)}`);

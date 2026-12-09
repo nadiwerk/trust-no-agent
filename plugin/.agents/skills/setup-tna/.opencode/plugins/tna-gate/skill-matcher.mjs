@@ -125,6 +125,9 @@ const MATCH_SYNONYM_GROUPS = [
   ['package', 'paket'],
   ['library', 'pustaka'],
   ['choose', 'select', 'memilih', 'pilih'],
+  ['split', 'splitting', 'slice', 'slicing', 'pecah', 'memecah', 'bagi', 'membagi'],
+  ['ticket', 'tiket'],
+  ['branch', 'cabang'],
 ];
 
 const MATCH_SYNONYMS = new Map();

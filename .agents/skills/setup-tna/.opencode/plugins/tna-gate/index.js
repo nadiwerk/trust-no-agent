@@ -30,7 +30,8 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { decoratePrompt } from './prompt-gate.mjs';
+import { decoratePrompt, promptGateVerdict } from './prompt-gate.mjs';
+import { recommendSkillsForPrompt } from './skill-recommendation.mjs';
 import { receiptVerdict } from './receipt-check.mjs';
 import { matchesAnyCommand } from './action-gate.mjs';
 import { restorePlan } from './restore-guard.mjs';
@@ -83,16 +84,18 @@ export default {
     try {
       promptRegistration = await ctx.session?.hook?.('prompt', (event) => {
         if (!event?.prompt || typeof event.prompt.text !== 'string') return;
-        const decorated = decoratePrompt(event.prompt.text);
+        const originalText = event.prompt.text;
+        const gateDomain = promptGateVerdict(originalText).domain;
+        const decorated = decoratePrompt(originalText);
         if (decorated !== event.prompt.text) event.prompt.text = decorated;
         // Four-stack mandate made operational: select the matching skill at
         // admission, so every relevant activity carries its stack guard.
         try {
           const extras = mergeStackSkills(
-            stackSkillsForPrompt(event.prompt.text),
-            localStackFn ? localStackFn(event.prompt.text) : null,
+            stackSkillsForPrompt(originalText),
+            localStackFn ? localStackFn(originalText) : null,
           );
-          if (extras.length) {
+          if (extras.length && !event.prompt.text.includes('<tna-stack>')) {
             // NOTE (measured live 2026-11-17): mutating event.prompt.skills
             // makes the service resolve each injected skill and throw
             // Session.SkillNotFoundError, whose error object fails schema
@@ -100,6 +103,13 @@ export default {
             // IDs fail in a session whose location differs. Name the skill in
             // the prompt text instead — same steering, no resolver risk.
             event.prompt.text += `\n\n<tna-stack>Stack relevan: ${extras.join(', ')}. Muat sebelum langkah terkait — atau deklarasikan \`Dismissed: <nama>\` di tool call bila deskripsinya sudah jelas tidak berlaku.</tna-stack>`;
+          }
+          if (!event.prompt.text.includes('<tna-skill-rec>')) {
+            const rec = recommendSkillsForPrompt(originalText, {
+              projectDir: directory,
+              exclude: [...extras, gateDomain].filter(Boolean),
+            });
+            if (rec.text) event.prompt.text += `\n\n${rec.text}`;
           }
         } catch {
           /* skill selection never breaks admission */
