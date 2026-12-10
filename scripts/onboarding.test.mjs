@@ -23,9 +23,13 @@ import { parseOverlayFrontmatter } from './overlay-registry.mjs';
 // Hermetic git config: harnesses can inject core.hooksPath (and friends)
 // through GIT_CONFIG_COUNT/KEY/VALUE env vars — measured live 2026-12-06 with
 // the Zeron layer on this machine turning I1/I3/I4 red while every assertion
-// still held in a clean env. Strip them once so every spawned child below
-// tests file-scope config, never the parent shell's injection.
-for (const k of Object.keys(process.env)) if (/^GIT_CONFIG/.test(k)) delete process.env[k];
+// still held in a clean env. Git hook contexts inject a second family —
+// GIT_DIR/GIT_OBJECT_DIRECTORY/GIT_ALTERNATE_OBJECT_DIRECTORIES — measured
+// live 2026-12-10 in the v1.1.0 pre-push run: fixture git config calls hit
+// the pushing repo's real gitdir through the leak (I3/I4 red). Strip every
+// GIT_* once so each spawned child below discovers its repository from its
+// own cwd, never from the parent process's injection.
+for (const k of Object.keys(process.env)) if (/^GIT_/.test(k)) delete process.env[k];
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 let failures = 0;

@@ -22,6 +22,18 @@ import { spawnSync } from 'node:child_process';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CI_FILE = join(ROOT, '.github', 'workflows', 'ci.yml');
 
+// Hermetic git environment: when a git hook (pre-push) invokes this suite,
+// git exports GIT_DIR/GIT_OBJECT_DIRECTORY/GIT_ALTERNATE_OBJECT_DIRECTORIES
+// and friends into the hook process — and every spawned step inherits them.
+// Measured live 2026-12-10 during the v1.1.0 release push: fixture repos in
+// onboarding.test.mjs read AND WROTE the pushing repo's real config through
+// the leaked GIT_DIR (I3/I4 red, core.hooksPath polluted), while the same
+// bytes passed in a clean shell. CI runners never carry these variables, so
+// stripping them is strictly closer to parity — every git invocation inside
+// the steps must discover its repository from its cwd, never from the
+// ambient hook context.
+for (const k of Object.keys(process.env)) if (/^GIT_/.test(k)) delete process.env[k];
+
 /**
  * Extract {name, run} steps from the `validate:` job of a ci.yml text.
  * YAML-lite parsing — the steps block is line-oriented; `uses:` steps and
