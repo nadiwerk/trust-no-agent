@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-10
+
+Ten-ticket release closing the v1.1.0 finding set. Every ticket is fail-first
+pinned and CI-verified; local commits only — publication is the owner's call.
+
+### Added
+
+- **Skill registry + multilingual matcher (tickets 1-2)** — scripts/skill-registry.mjs inventories installed skills; scripts/skill-matcher.mjs classifies prompts (EN/ID, plural/suffix/punctuation tolerant, negation-aware) and drives the budgeted names-only `<tna-skill-rec>` recommendation block at every prompt seam.
+- **Prompt-seam wiring for gemini and antigravity (tickets 5-6)** — gemini `BeforeAgent` (payload `prompt`, output `hookSpecificOutput.additionalContext`) and agy `PreInvocation` (strict `injectSteps[].systemMessage` schema, invocationNum-0 debounce) both route through the gate adapter; installer writes and symmetrically removes the entries. Every harness with a prompt surface now carries recommendations.
+- **Devin done-gate (ticket 7)** — done-gate-devin.mjs Stop state machine: SessionStart resets, PostToolUse records write debt, Stop blocks once per unmet verify/UI/ledger/receipt gate with anti-loop caps; wired through planDevinConfig under `evidenceGate` consent.
+- **Non-git evidence resolution (ticket 8)** — cd-chain targets now resolve for the non-git gated family (`gh pr merge`, `gh release create`, `npm|pnpm|yarn publish`), and evidence denies name the directory they graded. The 2026-12-08 worktree false-deny chain is closed.
+- **User-level shared skill dirs (ticket 10)** — skillsDirsFor manages `~/.agents/skills` (pi/omp/devin), `~/.omp/agent/skills`, and `~/.codex/skills` under ownership-registry multi-owner semantics; refresh reaches them, user-touched copies are never overwritten.
+
+### Fixed
+
+- **Doctor shim detection (ticket 9, G2)** — zeron dispatcher-shim hooks are graded by their delegation target instead of byte-compared, ending the false "differs from the repo's tracked copy" warning whose suggested repair would have broken delegation.
+- **Doctor byte currency (ticket 9, G3)** — payload freshness now hashes the whole shipped tree instead of four fixed files; skill prose staleness that hid behind a current version label is surfaced (first live run: 62 stale files across two machine payloads).
+
+### Changed
+
+- Adapter parity (tickets 3-4) — registry recommendations ship through omp/pi/dsh at their real seams under a strict output budget; the legacy static recall layer stays as documented paydown, not silently dropped.
+
+
 ## [0.1.71] - 2026-12-06
 
 ### Added
@@ -2159,6 +2182,7 @@ is pinned by a test that was observed failing before the fix.
   compatibility, rule-inheritance, per-skill pages).
 
 [Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.71...HEAD
+[1.1.0]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.71...v1.1.0
 [0.1.71]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.70...v0.1.71
 [0.1.70]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.69...v0.1.70
 [0.1.69]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.68...v0.1.69
