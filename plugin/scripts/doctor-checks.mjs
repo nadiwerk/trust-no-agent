@@ -30,6 +30,10 @@
  *
  * @returns {{level: 'pass'|'warn'|'fail', message: string}}
  */
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+
 import { resolve as resolvePath } from 'node:path';
 
 // The router filenames a project may carry, canonical order. One declaration
@@ -39,6 +43,34 @@ import { resolve as resolvePath } from 'node:path';
 export const ROUTER_CANDIDATES = ['AGENTS.md', 'WORKFLOW.md', 'CLAUDE.md', 'GEMINI.md'];
 
 export const resolveHooksDir = (cwd, hooksPath) => resolvePath(cwd, hooksPath);
+
+/**
+ * C2 shim detection (ticket 9 v1.1.0, G2) — zeron-managed machines install
+ * dispatcher shims (1182B uniform, written by commit_credit.rs) that delegate
+ * to the repository's own hook and add co-author credit. They are never
+ * byte-copies BY DESIGN, so byte-comparing them against the tracked copy is a
+ * false positive whose suggested repair would break the delegation. The
+ * correct audit: recognize the dispatcher signature, then grade the
+ * delegation TARGET against the tracked copy instead.
+ *
+ * Returns null when nothing is wrong (byte-identical non-shim), matching the
+ * caller's continue-on-null shape; otherwise a level/message verdict.
+ */
+export const SHIM_SIGNATURE = /commit_credit\.rs|Zeron: run this repository's own hook/;
+
+export function shimHookVerdict({ installedText, trackedText, targetText, targetExists }) {
+  if (!SHIM_SIGNATURE.test(installedText)) {
+    if (installedText === trackedText) return null;
+    return { level: 'warn', message: "differs from the repo's tracked copy" };
+  }
+  if (!targetExists) {
+    return { level: 'warn', message: 'is a dispatcher shim whose delegation target is missing — enforcement silently absent. Reinstall the tracked hook into the shim target' };
+  }
+  if (targetText !== trackedText) {
+    return { level: 'warn', message: "is a dispatcher shim whose delegation target differs from the repo's tracked copy" };
+  }
+  return { level: 'pass', message: 'is a dispatcher shim delegating to the current tracked copy' };
+}
 
 export function hookVerdict({ mode, hooksPath, hasPre, hasMsg, customHookExists }) {
   if (mode === 'repo') {
@@ -286,6 +318,43 @@ export function adapterVerdict({ harness = 'unknown', adapters = [] } = {}) {
 function payloadRootOf(installed) {
   const m = /^(.*?setup-tna)[\\/]/.exec(String(installed).replace(/\\/g, '/'));
   return m ? m[1] : String(installed);
+}
+
+/**
+ * Byte currency across the WHOLE payload (ticket 9 v1.1.0, G3) — the
+ * pre-ticket-9 check compared four fixed enforcement files, so skill prose
+ * could sit a release behind while doctor reported the version label as
+ * current (measured 2026-12-08: root-cause 6463B installed vs 6619B
+ * canonical, doctor green). Currency is a byte property, not a version
+ * property: walk the shipped tree, and for every file that exists in both,
+ * grade current/drift by hash. Files present only in shipped are NOT drift
+ * — a partial install is a different finding than a stale one; files
+ * present only in the install are local additions, equally not drift.
+ *
+ * Cost bound: the shipped tree is ~115 files / 1.3MB — hashing it per
+ * installed root is noise next to the rest of the doctor suite.
+ */
+export function collectPayloadPairs({ shippedRoot, installedRoot }) {
+  const pairs = [];
+  const sha = (p) => {
+    try { return createHash('sha256').update(readFileSync(p)).digest('hex'); } catch { return ''; }
+  };
+  const walk = (dir, rel) => {
+    let entries = [];
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const r = rel ? rel + '/' + e.name : e.name;
+      if (e.isDirectory()) { walk(join(dir, e.name), r); continue; }
+      if (!e.isFile()) continue;
+      const installed = join(installedRoot, ...r.split('/'));
+      if (!existsSync(installed)) continue;
+      const a = sha(installed);
+      const b = sha(join(dir, e.name));
+      pairs.push({ installed, state: a === b ? 'current' : 'drift', installedHash: a.slice(0, 12), shippedHash: b.slice(0, 12) });
+    }
+  };
+  walk(shippedRoot, '');
+  return pairs;
 }
 
 export function payloadDriftVerdict({ pairs = [] } = {}) {

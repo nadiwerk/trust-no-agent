@@ -12,7 +12,7 @@
  */
 import { checkStarve, checkStale } from './corrective-tier.mjs';
 import { ledgerVerdict } from './ledger-audit.mjs';
-import { hookVerdict, pickLedgerPath, blindSpotWarning, gateVerdict, manifestVerdict, gateFindingVerdict, extractHookTargets, hookTargetVerdict, floorVerdict, resolveFloor, adapterVerdict, overlayVerdict, grandfatherVerdict, rollupLedgerFindings, resolveHooksDir } from './doctor-checks.mjs';
+import { hookVerdict, pickLedgerPath, blindSpotWarning, gateVerdict, manifestVerdict, gateFindingVerdict, extractHookTargets, hookTargetVerdict, floorVerdict, resolveFloor, adapterVerdict, overlayVerdict, grandfatherVerdict, rollupLedgerFindings, resolveHooksDir, shimHookVerdict, SHIM_SIGNATURE, collectPayloadPairs } from './doctor-checks.mjs';
 import { existsSync, readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1005,6 +1005,79 @@ These important skills must be loaded when appropriate.
     rmSync(fx.dir, { recursive: true, force: true });
   }
 }
+
+// ---- SH: zeron dispatcher-shim hooks (ticket 9 v1.1.0, G2/G3) ----
+// Measured 2026-12-08: zeron-managed machines install 1182B dispatcher shims
+// that delegate to the repo hooks and add co-author credit — never byte-copies
+// by design. Doctor byte-compared them to the tracked copies and warned
+// "differs from the repo's tracked copy", a false positive whose suggested
+// repair (overwrite with the tracked copy) would BREAK zeron's delegation.
+{
+  const SHIM = `# Zeron: run this repository's own hook, then credit Zeron in the commit.
+# Written by the Zeron engine (commit_credit.rs); safe to delete.
+name=$(basename "$0")`;
+  const TRACKED = `#!/bin/sh
+# the repo pre-commit
+exec node scripts/tna-ci.mjs`;
+
+  // SH1 a shim whose delegation target matches the tracked copy is a pass, not a warn
+  {
+    const v = shimHookVerdict({ installedText: SHIM, trackedText: TRACKED, targetText: TRACKED, targetExists: true });
+    check('SH1 shim with matching delegation target passes', v.level === 'pass', JSON.stringify(v));
+  }
+  // SH2 a shim whose delegation target is missing warns about the TARGET, not the bytes
+  {
+    const v = shimHookVerdict({ installedText: SHIM, trackedText: TRACKED, targetText: null, targetExists: false });
+    check('SH2 shim with missing delegation target warns about the target', v.level === 'warn' && /delegat/i.test(v.message) && !/differs from the repo/.test(v.message), JSON.stringify(v));
+  }
+  // SH3 a shim whose delegation target has drifted warns about target drift
+  {
+    const v = shimHookVerdict({ installedText: SHIM, trackedText: TRACKED, targetText: `#!/bin/sh
+# old version`, targetExists: true });
+    check('SH3 shim with drifted delegation target warns', v.level === 'warn' && /target/.test(v.message), JSON.stringify(v));
+  }
+  // SH4 a non-shim installed hook keeps the legacy byte-compare semantics
+  {
+    const drift = shimHookVerdict({ installedText: `#!/bin/sh
+# hand-edited`, trackedText: TRACKED, targetText: null, targetExists: false });
+    check('SH4 non-shim drift still warns byte-wise', drift.level === 'warn' && /differs from the repo/.test(drift.message), JSON.stringify(drift));
+    const same = shimHookVerdict({ installedText: TRACKED, trackedText: TRACKED, targetText: null, targetExists: false });
+    check('SH4b non-shim byte-match produces no verdict', same === null, JSON.stringify(same));
+  }
+  // SH5 the signature constant actually matches the live shim shape (commit_credit.rs is the engine marker)
+  check('SH5 shim signature matches the engine marker', SHIM_SIGNATURE.test(SHIM) && !SHIM_SIGNATURE.test(TRACKED));
+}
+
+
+// ---- BC: byte currency across the whole payload (ticket 9 v1.1.0, G3) ----
+// Measured 2026-12-08: doctor reported "plugin current (v0.1.71)" on the
+// version label while byte comparison proved the installed payload carried
+// pre-rebirth skill prose (root-cause 6463B installed vs 6619B canonical).
+// The four-file fixed rel list never looked at prose. The collector must
+// walk the shipped tree and compare every file present in both.
+{
+  const fx = mkdtempSync(join(tmpdir(), 'tna-bc-'));
+  const shipped = join(fx, 'shipped');
+  const installed = join(fx, 'installed');
+  for (const base of [shipped, installed]) {
+    mkdirSync(join(base, 'skills', 'engineering', 'root-cause'), { recursive: true });
+    mkdirSync(join(base, 'scripts'), { recursive: true });
+  }
+  writeFileSync(join(shipped, 'skills', 'engineering', 'root-cause', 'SKILL.md'), 'canonical prose v2');
+  writeFileSync(join(installed, 'skills', 'engineering', 'root-cause', 'SKILL.md'), 'stale prose v1');
+  writeFileSync(join(shipped, 'scripts', 'onboarding.mjs'), 'same-bytes');
+  writeFileSync(join(installed, 'scripts', 'onboarding.mjs'), 'same-bytes');
+  // a file present only in shipped (not yet installed) must not count as drift
+  writeFileSync(join(shipped, 'scripts', 'new-file.mjs'), 'new');
+  const pairs = collectPayloadPairs({ shippedRoot: shipped, installedRoot: installed });
+  const drift = pairs.filter((x) => x.state === 'drift');
+  const current = pairs.filter((x) => x.state === 'current');
+  check('BC1 prose drift is surfaced byte-wise', drift.length === 1 && /root-cause/.test(drift[0].installed.split(String.fromCharCode(92)).join('/')), JSON.stringify(pairs));
+  check('BC2 byte-identical files are current', current.length === 1 && /onboarding/.test(current[0].installed.split(String.fromCharCode(92)).join('/')), JSON.stringify(pairs));
+  check('BC3 files missing from the install are not graded drift', !pairs.some((x) => /new-file/.test(x.installed)), JSON.stringify(pairs));
+  rmSync(fx, { recursive: true, force: true });
+}
+
 
 if (failures) { console.error(`nFAIL: ${failures} expectation(s) broken.`); process.exit(1); }
 console.log('\nOK: doctor checks behave as specified (C5/C5b + K/M + O/P/Q + C13 + C14 + C15 + T02 + T05).');

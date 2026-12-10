@@ -37,7 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { checkStarve, checkStale, DEFAULT_GRACE_DAYS } from './corrective-tier.mjs';
-import { hookVerdict, pickLedgerPath, blindSpotWarning, gateVerdict, manifestVerdict, overlayVerdict, grandfatherVerdict, adapterVerdict, payloadDriftVerdict, installedPluginVerdict, extractHookTargets, hookTargetVerdict, floorVerdict, resolveFloor, ROUTER_CANDIDATES, resolveHooksDir } from './doctor-checks.mjs';
+import { hookVerdict, pickLedgerPath, blindSpotWarning, gateVerdict, manifestVerdict, overlayVerdict, grandfatherVerdict, adapterVerdict, payloadDriftVerdict, installedPluginVerdict, shimHookVerdict, collectPayloadPairs, extractHookTargets, hookTargetVerdict, floorVerdict, resolveFloor, ROUTER_CANDIDATES, resolveHooksDir } from './doctor-checks.mjs';
 import { loadPins, matchPin, pinExpired } from './known-failures.mjs';
 import { parseStamp } from './onboarding.mjs';
 // The hook module is imported LAZILY (see the G hook-load section below): a
@@ -118,6 +118,34 @@ if (repoMode) {
   fail('no router file at the project root — merge the framework router into the file your harness reads (AGENTS.md, CLAUDE.md, GEMINI.md, or your own)');
 }
 
+/**
+ * Where a dispatcher shim delegates: the hooksPath the REPO/user configured
+ * (which the shim reads back out of git config), falling back to the git
+ * common hooks dir. Mirrors the shim's own resolution in commit_credit.rs.
+ * Returns null when resolution fails (the verdict then grades target-missing).
+ */
+function hooksTargetDirForShim(cwd, shimDir) {
+  // Read the config FILE, not `git config --get`: zeron injects its own
+  // shim path through GIT_CONFIG_KEY_n environment variables, and an
+  // env-sensitive read resolves the hooksPath back to the shim dir itself
+  // — the exact misresolution the shim's --file read exists to avoid
+  // (measured live 2026-05-15: repo config said scripts/hooks, env said the
+  // shim dir, first wiring fell through to an empty common hooks dir and
+  // false-warned target-missing).
+  let common = '';
+  try {
+    common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd, encoding: 'utf8' }).trim();
+  } catch { return null; }
+  try {
+    const configured = execFileSync('git', ['config', '--file', join(common, 'config'), '--get', 'core.hooksPath'], { cwd, encoding: 'utf8' }).trim();
+    if (configured) {
+      const resolved = resolveHooksDir(cwd, configured);
+      if (resolved !== shimDir) return resolved;
+    }
+  } catch { /* unset in the file */ }
+  return join(common, 'hooks');
+}
+
 // ---- C2. git hooks ----
 // Mode is derived, not configured: a directory carrying the framework's own
 // categorized skill tree IS the framework checkout (repo mode, strict C2); any
@@ -170,7 +198,27 @@ try {
       }
       const a = readFileSync(join(hp, h), 'utf8');
       const b = readFileSync(join(tracked, h), 'utf8');
-      if (a !== b) warn(`${h} differs from the repo's tracked copy — refresh it`);
+      // Shim-aware grading (ticket 9, G2): zeron dispatcher shims are never
+      // byte-copies by design — they delegate to the repo-configured hooks
+      // dir (or the git common hooks dir) and add co-author credit. Grading
+      // their bytes against the tracked copy false-positive-warned on every
+      // zeron machine, and the suggested repair would have broken delegation.
+      let targetText = null;
+      let targetExists = false;
+      const targetDir = hooksTargetDirForShim(cwd, hp);
+      if (targetDir && existsSync(join(targetDir, h))) {
+        targetExists = true;
+        try { targetText = readFileSync(join(targetDir, h), 'utf8'); } catch { /* unreadable */ }
+      }
+      const v = shimHookVerdict({ installedText: a, trackedText: b, targetText, targetExists });
+      if (v && v.level === 'warn') {
+        // Non-shim drift keeps the legacy repair hint; shim verdicts carry
+        // their own repair because 'refresh it' against the shim itself
+        // would overwrite the dispatcher and break delegation (the G2 bug).
+        const shim = v.message.startsWith('is a dispatcher shim');
+        warn(`${h} ${v.message}${shim ? '' : ' — refresh it'}`);
+      }
+      else if (v && v.level === 'pass') pass(`${h} ${v.message}`);
     }
   }
 }
@@ -672,16 +720,14 @@ let readinessLines = [];
   const sha = (p) => {
     try { return createHash('sha256').update(readFileSync(p)).digest('hex'); } catch { return ''; }
   };
+  // Whole-tree byte currency (ticket 9, G3): the fixed four-file rel list
+  // never looked at skill prose, so a payload could sit a release behind on
+  // the version label's green face (measured 2026-12-08: root-cause 6463B
+  // installed vs 6619B canonical, doctor said current). Currency is a byte
+  // property — walk the shipped tree and grade every file present in both.
   for (const root of installedRoots) {
     if (!existsSync(root)) continue;
-    for (const rel of ['veto-hooks/omp/tna-veto.ts', 'veto-hooks/omp/tna-discipline.ts', 'veto-hooks/pi/tna-veto.ts', 'scripts/onboarding.mjs']) {
-      const installed = join(root, ...rel.split('/'));
-      const shipped = join(shippedRoot, ...rel.split('/'));
-      if (!existsSync(installed) || !existsSync(shipped)) continue;
-      const a = sha(installed);
-      const b = sha(shipped);
-      payloadPairs.push({ installed, state: a === b ? 'current' : 'drift', installedHash: a.slice(0, 12), shippedHash: b.slice(0, 12) });
-    }
+    payloadPairs.push(...collectPayloadPairs({ shippedRoot, installedRoot: root }));
   }
   const pv = payloadDriftVerdict({ pairs: payloadPairs });
   if (pv.level === 'warn') warn(pv.message);
