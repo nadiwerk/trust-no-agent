@@ -82,6 +82,15 @@ Change the enforcement layer from advisory text to mechanical at the action boun
 - Final state-file schema (field names, veto-fire log rotation).
 - Bulk vs flat threshold for fake-compliance findings in doctor (follow the BULK_THRESHOLD pattern or flat).
 
+## Evidence-home rule (v1.1.0, ticket 8 / G5)
+
+Evidence is graded per directory: the veto reads `<target>/.trust/tna-gate-state.json`, where `<target>` is the directory the gated action lands in — the cd-chain/`git -C` resolution of `gitTargetDir`, extended in v1.1.0 to the non-git gated family (`gh pr merge`, `gh release create`, `npm|pnpm|yarn publish`). Consequences, both measured:
+
+- **Earn evidence where the action lands.** A test pass recorded in checkout A never opens an action graded in directory B — the cwd state is the only state on record.
+- **Worktree sessions:** a zeron/git worktree has its own `.trust` — evidence earned in the main checkout is invisible to actions taken from the worktree, and vice versa. This is deliberate: a green run proves the tree it ran in. For repo-level actions (`gh release create`) run them with a cd-chain naming the directory whose evidence should grade them: `cd <repo> && gh release create ...`.
+- Since v1.1.0 the deny reason names the evidence home it graded, so a mis-homed deny is diagnosable in-session instead of repeating (the 2026-12-08 chain denied `gh release create` three times with correct evidence in the target repo).
+- Documented residual: `rm`-family spellings beyond the literal patterns resolve no cd-chain target (evidence home stays the cwd), and `gh --repo owner/other` naming a DIFFERENT remote than the local checkout is not identity-checked — local evidence then grades a remote it may not belong to; do not use `--repo` cross-repo from an evidence-bearing session.
+
 ## Adversarial self-review
 
 - Ambiguity: "fresh evidence" → CLARIFIED in Constraints + AC1/AC6 (test-pass in the same session/state, not an old run).

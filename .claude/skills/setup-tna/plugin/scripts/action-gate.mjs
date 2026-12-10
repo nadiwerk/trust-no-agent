@@ -334,7 +334,23 @@ export function gitTargetDir(command, cwd = '') {
       if (dest && !dest.startsWith('-') && !dest.startsWith('$')) dir = resolve(dir, dest);
       continue;
     }
-    if (prog !== 'git') continue;
+    if (prog !== 'git') {
+      // Non-git gated family (ticket 8, G5): publish/merge/release/delete
+      // actions resolve the directory the shell stands in WHEN THEY RUN, so
+      // `cd <repo> && gh release create` grades evidence in <repo>, not in
+      // the session cwd — the false deny measured live 2026-12-08. Only
+      // segments the irreversible classifier itself gates count: `gh pr view`
+      // or `npm test` move nothing. Matching reuses the pattern literals, so
+      // resolution coverage can never lag classification coverage. rm-family
+      // spellings beyond the literal resolve nothing here (documented
+      // residual): the evidence home for those stays the cwd.
+      const segLower = segment.toLowerCase();
+      const hit = IRREVERSIBLE_PATTERNS.some(
+        (pat) => !pat.startsWith('git ') && prog === pat.split(' ')[0] && segLower.includes(pat),
+      );
+      if (hit && dir !== start) gatedTarget = dir;
+      continue;
+    }
     let target = dir;
     let sub = '';
     for (let j = i + 1; j < words.length; ) {

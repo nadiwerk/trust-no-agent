@@ -125,7 +125,20 @@ export function decideBefore({ dir, tool = '', args = {}, env = process.env } = 
       }
     }
   }
-  return v.gated ? { allow: false, reason: v.reason } : { allow: true, reason: v.reason };
+  if (!v.gated) return { allow: true, reason: v.reason };
+  // Evidence denies name the home they graded (ticket 8, G5): the 2026-12-08
+  // false-deny chain — correct evidence in the target repo, action in a
+  // worktree — was undiagnosable in-session because the reason never said
+  // WHERE evidence was read. Ledger vetoes and other evidence-independent
+  // denials carry no pointer: evidence could never open them, so naming a
+  // home there would be noise.
+  if (/without fresh test evidence/.test(v.reason)) {
+    return {
+      allow: false,
+      reason: `${v.reason} — evidence graded in ${dir} (.trust/tna-gate-state.json); earn it where the action lands`,
+    };
+  }
+  return { allow: false, reason: v.reason };
 }
 
 /**

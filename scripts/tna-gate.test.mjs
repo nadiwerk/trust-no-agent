@@ -280,4 +280,27 @@ const freshDir = () => mkdtempSync(join(tmpdir(), 'tna-gate-'));
   check('I6 an explicit nonzero exit code beats the attestation', readState(dir).testPassFresh === false, JSON.stringify(readState(dir)));
 }
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
+
+// ---- J. Evidence-home visibility in the deny (ticket 8, G5 second half) ----
+// The 2026-12-08 false-deny chain was undiagnosable in-session because the
+// deny never said WHERE evidence was being read from. The resolution fix
+// makes cd-chain targets correct; this half makes the remaining denials
+// actionable: the evidence home is named in the reason.
+{
+  const dir = freshDir();
+  const v = decideBefore({ dir, tool: 'bash', args: { command: 'gh release create v9.9.9' } });
+  check('J1 an evidence deny names the directory evidence is graded in',
+    v.allow === false && v.reason.includes(dir),
+    `reason=${v.reason}`);
+  check('J2 the pointer names the evidence file contract',
+    /\.trust/.test(v.reason) && /tna-gate-state/.test(v.reason),
+    `reason=${v.reason}`);
+  // Non-evidence denials carry no home: a ledger overwrite is vetoed
+  // regardless of evidence, so the pointer would be noise there.
+  const lw = decideBefore({ dir, tool: 'write', args: { file_path: join(dir, '.trust', 'progress.txt') } });
+  check('J3 a ledger veto does not pretend evidence could open it',
+    lw.allow === false && !/tna-gate-state/.test(lw.reason),
+    `reason=${lw.reason}`);
+}
+
 process.exit(failures === 0 ? 0 : 1);

@@ -564,4 +564,35 @@ const check = (label, cond, detail = '') => {
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
+// ---- NG. Non-git gated actions resolve their cd-chain target (ticket 8, G5) ----
+// Measured live 2026-12-08: `gh release create` in a worktree session was
+// denied three times with correct fresh evidence in the target repo — the
+// resolver walked the cd-chain but only ever REPORTED git segments, so the
+// non-git family fell back to the session cwd and evidence earned in the
+// target stayed invisible. Bare-in-cwd commands keep null (the cwd fallback
+// is correct for them); non-gated invocations resolve nothing either.
+{
+  const { gitTargetDir } = await import('./action-gate.mjs');
+  const { resolve } = await import('node:path');
+  const cwd = '/work/agent';
+  const abs = process.platform === 'win32' ? 'C:/repo' : '/repo';
+  const cases = [
+    { cmd: 'cd ' + abs + ' && gh release create v1.1.0', want: resolve(abs), label: 'cd-chain gh release create resolves the target repo' },
+    { cmd: 'cd ' + abs + ' && gh pr merge 42', want: resolve(abs), label: 'cd-chain gh pr merge resolves the target repo' },
+    { cmd: 'cd ' + abs + ' && npm publish', want: resolve(abs), label: 'cd-chain npm publish resolves the package dir' },
+    { cmd: 'cd ' + abs + ' && pnpm publish', want: resolve(abs), label: 'cd-chain pnpm publish resolves' },
+    { cmd: 'cd ' + abs + ' && yarn npm publish', want: resolve(abs), label: 'cd-chain yarn berry publish resolves' },
+    { cmd: 'gh release create v1.1.0', want: null, label: 'bare gh release create keeps cwd semantics' },
+    { cmd: 'cd ' + abs + ' && gh pr view 42', want: null, label: 'a non-gated gh invocation resolves nothing' },
+    { cmd: 'cd ' + abs + ' && npm test', want: null, label: 'npm test is not a gated publish' },
+    { cmd: 'cd ' + abs + ' && echo "gh release create v1"', want: null, label: 'a quoted mention behind echo is data, never the action' },
+    { cmd: 'cd ' + abs + ' && git status && gh release create v1', want: resolve(abs), label: 'mixed chains still report the non-git gated target' },
+  ];
+  for (const { cmd, want, label } of cases) {
+    const got = gitTargetDir(cmd, cwd);
+    check(`NG1 non-git resolution: ${label}`, got === want, `want=${want} got=${got}`);
+  }
+}
+
+
 process.exit(failures === 0 ? 0 : 1);
