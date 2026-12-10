@@ -39,9 +39,12 @@ const check = (label, cond, detail = '') => {
   else { failures++; console.log(`FAIL - ${label}${detail ? ` :: ${detail}` : ''}`); }
 };
 
-/** Run the hook with a stdin payload; return { code, stdout }. */
-const run = (stdin) => {
-  const r = spawnSync(process.execPath, [HOOK], { input: stdin, encoding: 'utf8' });
+/** Run the hook with a stdin payload; return { code, stdout }.
+ * `env` overrides the inherited environment so a case can isolate HOME — the
+ * skill registry scans user-level roots, and an inherited HOME makes the
+ * outcome depend on what the machine happens to have installed. */
+const run = (stdin, env) => {
+  const r = spawnSync(process.execPath, [HOOK], { input: stdin, encoding: 'utf8', ...(env ? { env } : {}) });
   return { code: r.status, stdout: r.stdout ?? '' };
 };
 
@@ -996,9 +999,21 @@ description: Use for 'slice this work' or when splitting work into tickets, crea
 ---
 Classify says what kind of work this is; this body must never be injected wholesale.
 `);
+  const expectFailDir = join(root, '.agents', 'skills', 'expect-fail');
+  mkdirSync(expectFailDir, { recursive: true });
+  writeFileSync(join(expectFailDir, 'SKILL.md'), `---
+name: expect-fail
+description: "Test-driven development — write the failing expectation first, then make it pass. Use when the user asks to write tests, verify behavior, or prove something is correct."
+---
+The failing expectation goes first; this body must never be injected wholesale.
+`);
   const payload = (prompt) => JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt, cwd: root });
+  // Isolate HOME/USERPROFILE at the fixture root: the registry also scans
+  // user-level skill roots, and an inherited HOME would let a machine's own
+  // installs decide T5's outcome instead of the fixtures this case declares.
+  const hookEnv = { ...process.env, HOME: root, USERPROFILE: root };
   const ctxFor = (prompt) => {
-    const r = run(payload(prompt));
+    const r = run(payload(prompt), hookEnv);
     let ctx = '';
     try { ctx = JSON.parse(r.stdout)?.hookSpecificOutput?.additionalContext ?? ''; } catch { /* shape pinned below */ }
     return { code: r.code, stdout: r.stdout, ctx };

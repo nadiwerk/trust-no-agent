@@ -135,7 +135,7 @@
   "scripts/dsh-fixlist.test.mjs": 5659,
   "scripts/eval.mjs": 18653,
   "scripts/gate-hook.mjs": 8657,
-  "scripts/gate-hook.test.mjs": 14938,
+  "scripts/gate-hook.test.mjs": 15193,
   "scripts/harness-general.test.mjs": 5973,
   "scripts/ledger-audit.mjs": 11228,
   "scripts/ledger-audit.test.mjs": 14295,
