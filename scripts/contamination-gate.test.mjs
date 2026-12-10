@@ -149,16 +149,73 @@ if (typeof scanContent !== 'function') {
   check('H clean fixture has zero violations', r.violations.length === 0, JSON.stringify(r.violations));
 }
 
-// ---- I. baseline ratchet: pinned positions suppressed, new positions fail ----
+// ---- I. baseline ratchet: pinned content suppressed, unpinned content fails ----
 {
-  const violations = [
-    { file: 'a.md', line: 10, pattern: 'poteto-mode' },
-    { file: 'a.md', line: 99, pattern: 'pstack' },
-  ];
-  const baseline = { 'a.md': [10] };
+  const violations = scanContent('line with poteto-mode\nline with pstack\n', 'a.md');
+  const baseline = { 'a.md': [violations[0].hash] };
   const { known, fresh } = applyBaseline(violations, baseline);
-  check('I1 pinned position suppressed as known', known.length === 1 && known[0].line === 10, JSON.stringify(known));
-  check('I2 unpinned position is fresh', fresh.length === 1 && fresh[0].line === 99, JSON.stringify(fresh));
+  check('I1 pinned content suppressed as known', known.length === 1 && known[0].line === 1, JSON.stringify(known));
+  check('I2 unpinned content is fresh', fresh.length === 1 && fresh[0].line === 2, JSON.stringify(fresh));
+  const legacy = applyBaseline(violations, { 'a.md': [1, 2] });
+  check('I3 legacy numeric pins never suppress — the fragile format is dead',
+    legacy.fresh.length === 2, JSON.stringify(legacy));
+}
+
+// ---- J. content-anchored pins survive line shifts (the release-breakage class) ----
+// Measured incident 2026-12-10: the 23-line ## [1.1.0] entry inserted at the
+// top of CHANGELOG.md shifted every pinned position +23, so the release commit
+// failed its own gate — 10 fresh findings that were the same previously-known
+// lines, only moved. A pin that names a line NUMBER breaks on every edit above
+// it; a pin that names the line CONTENT cannot. The baseline must anchor on
+// what the line says, not where it sits.
+{
+  const dir = mkdtempSync(join(tmpdir(), 'cg-shift-'));
+  const git = (args) => execFileSync('git', args, { cwd: dir, stdio: 'pipe' });
+  git(['init', '-q']);
+  git(['config', 'user.email', 't@t']);
+  git(['config', 'user.name', 't']);
+  writeFileSync(join(dir, 'notes.md'), 'header line\nmention of pstack here\ntrailer\n');
+  git(['add', '.']);
+  git(['commit', '-qm', 'seed']);
+  const before = scanTree(dir);
+  const contaminated = before.violations.filter((v) => v.file === 'notes.md');
+  check('J0 fixture produces exactly one violation at line 2',
+    contaminated.length === 1 && contaminated[0].line === 2, JSON.stringify(contaminated));
+  // Pin the violation the way --write-baseline does, then shift the file.
+  const baseline = {};
+  for (const v of contaminated) (baseline[v.file] ??= []).push(v.hash);
+  writeFileSync(join(dir, 'notes.md'), 'release entry line 1\nrelease entry line 2\nrelease entry line 3\nheader line\nmention of pstack here\ntrailer\n');
+  git(['add', '.']);
+  git(['commit', '-qm', 'insert release entry above']);
+  const after = scanTree(dir);
+  const shifted = after.violations.filter((v) => v.file === 'notes.md');
+  check('J1 the same content moved down to line 5',
+    shifted.length === 1 && shifted[0].line === 5, JSON.stringify(shifted));
+  const { known, fresh } = applyBaseline(shifted, baseline);
+  check('J2 content-anchored pin still suppresses after the shift',
+    known.length === 1 && fresh.length === 0,
+    `known=${JSON.stringify(known)} fresh=${JSON.stringify(fresh)}`);
+  // An edited line is a different pin — silence here would hide rephrased
+  // contamination behind a stale anchor.
+  writeFileSync(join(dir, 'notes.md'), 'header line\nmention of pstack here, rephrased\ntrailer\n');
+  git(['add', '.']);
+  git(['commit', '-qm', 'rephrase the contaminated line']);
+  const rephrased = scanTree(dir).violations.filter((v) => v.file === 'notes.md');
+  const again = applyBaseline(rephrased, baseline);
+  check('J3 editing the line invalidates its pin — rephrased content is fresh',
+    again.fresh.length === 1, `fresh=${JSON.stringify(again.fresh)}`);
+}
+
+// ---- K. hash stability: the anchor is the content, not the position ----
+{
+  const v1 = scanContent('mention of pstack here', 'x.md')[0];
+  const v2 = scanContent('a\nmention of pstack here', 'x.md')[0];
+  check('K1 same content at different lines carries the same hash',
+    v1 && v2 && v1.hash === v2.hash && v1.line !== v2.line,
+    JSON.stringify({ v1, v2 }));
+  const v3 = scanContent('mention of pstack here!', 'x.md')[0];
+  check('K2 different content carries a different hash',
+    v1 && v3 && v1.hash !== v3.hash, JSON.stringify({ v1, v3 }));
 }
 
 console.log(`\n${failures === 0 ? 'OK — all expectations hold' : `${failures} failure(s)`}`);

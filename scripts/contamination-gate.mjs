@@ -23,6 +23,7 @@
  * Exit 1 when fresh violations exist. Pure parts exported for the test.
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,6 +84,19 @@ export const WHITELIST = new Set([
 
 const norm = (p) => String(p).replace(/\\/g, '/').replace(/^\.\//, '');
 
+/**
+ * The content anchor of a pin. A baseline that stores line NUMBERS breaks on
+ * every insertion above the pin — measured 2026-12-10: the 23-line [1.1.0]
+ * CHANGELOG entry shifted all ten pins +23 and the release commit failed its
+ * own gate. Hashing the line's content instead means only editing the line
+ * itself invalidates the pin, which is exactly the re-review trigger a pin
+ * should be. 16 hex chars of sha256: collision resistance is irrelevant here,
+ * the adversary is drift, not attackers.
+ */
+export function hashLine(line) {
+  return createHash('sha256').update(String(line)).digest('hex').slice(0, 16);
+}
+
 /** @returns {{file:string,line:number,pattern:string,text:string}[]} */
 export function scanContent(text, relpath) {
   const rel = norm(relpath);
@@ -92,7 +106,7 @@ export function scanContent(text, relpath) {
   for (let i = 0; i < lines.length; i++) {
     for (const [re, label] of DENY) {
       if (re.test(lines[i])) {
-        out.push({ file: rel, line: i + 1, pattern: label, text: lines[i].trim().slice(0, 120) });
+        out.push({ file: rel, line: i + 1, pattern: label, text: lines[i].trim().slice(0, 120), hash: hashLine(lines[i]) });
         break;
       }
     }
@@ -144,17 +158,29 @@ export function scanTree(root, ref = 'HEAD') {
 }
 
 /**
- * Partition violations by baseline pins ({relpath: [line,...]}). Pinned
- * positions are known; everything else is fresh and fails the gate.
+ * Partition violations by baseline pins ({relpath: [hash,...]}). Pinned
+ * content is known; everything else is fresh and fails the gate. Legacy
+ * numeric (positional) pins never match — they are the fragile format this
+ * gate migrated away from, and silently honoring them would re-import the
+ * release-shift bug. The CLI reports them so the migration is loud.
  */
 export function applyBaseline(violations, baseline = {}) {
   const known = [];
   const fresh = [];
   for (const v of violations) {
-    const pins = baseline[v.file] ?? [];
-    (pins.includes(v.line) ? known : fresh).push(v);
+    const pins = (baseline[v.file] ?? []).filter((p) => typeof p === 'string');
+    (pins.includes(v.hash) ? known : fresh).push(v);
   }
   return { known, fresh };
+}
+
+/** Count legacy numeric pins — the CLI surfaces them so they cannot rot silently. */
+export function legacyPinCount(baseline = {}) {
+  let n = 0;
+  for (const lines of Object.values(baseline)) {
+    for (const p of Array.isArray(lines) ? lines : []) if (typeof p === 'number') n++;
+  }
+  return n;
 }
 
 // ---- CLI ----
@@ -166,11 +192,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const { violations } = scanTree(process.cwd(), ref);
     const pins = {};
     for (const v of violations) {
-      (pins[v.file] ??= []).push(v.line);
+      if (!(pins[v.file] ??= []).includes(v.hash)) pins[v.file].push(v.hash);
     }
-    for (const k of Object.keys(pins)) pins[k].sort((a, b) => a - b);
+    for (const k of Object.keys(pins)) pins[k].sort();
     writeFileSync(baselinePath, JSON.stringify(pins, null, 1) + '\n');
-    console.log(`baseline written: ${Object.keys(pins).length} file(s), ${violations.length} pinned position(s) — positions only, never names`);
+    console.log(`baseline written: ${Object.keys(pins).length} file(s), ${violations.length} pinned hash(es) — content anchors, never names or positions`);
     process.exit(0);
   }
   let baseline = {};
@@ -180,10 +206,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const { violations, filesScanned } = scanTree(process.cwd(), ref);
   const { known, fresh } = applyBaseline(violations, baseline);
   for (const v of fresh) console.log(`FRESH  ${v.file}:${v.line} [${v.pattern}] ${v.text}`);
+  const legacy = legacyPinCount(baseline);
+  if (legacy) console.log(`LEGACY-PINS ${legacy} numeric positional pin(s) ignored — rewrite with --write-baseline (positional pins are the release-shift bug)`);
   const stale = [];
-  const seen = new Set(violations.map((v) => `${v.file}:${v.line}`));
+  const seen = new Set(violations.map((v) => `${v.file}:${v.hash}`));
   for (const [f, lines] of Object.entries(baseline)) {
-    for (const l of lines) if (!seen.has(`${f}:${l}`)) stale.push(`${f}:${l}`);
+    for (const l of Array.isArray(lines) ? lines : []) if (typeof l === 'string' && !seen.has(`${f}:${l}`)) stale.push(`${f}:${l.slice(0, 8)}`);
   }
   if (stale.length) console.log(`STALE-PINS ${stale.length} — baseline positions now clean, ratchet them out: ${stale.slice(0, 5).join(', ')}`);
   console.log(`scanned ${filesScanned} committed file(s) at ${ref}: ${fresh.length} fresh, ${known.length} known-suppressed`);

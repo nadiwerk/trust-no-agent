@@ -1,74 +1,72 @@
 {
  "CHANGELOG.md": [
-  355,
-  367,
-  369,
-  648,
-  1014,
-  1017,
-  1018,
-  1055,
-  1058,
-  1059
+  "53086b48566f236e",
+  "56b5b27e80fe7244",
+  "6bb76d491045f3b3",
+  "711868ee5c33082d",
+  "bf10f2aafc8e5b41",
+  "d002710e01a777b7",
+  "d925c1c9189636e0",
+  "e74d600103c3b992"
  ],
  "docs/adoption-recipes.md": [
-  12,
-  13,
-  14,
-  15,
-  17,
-  23,
-  26,
-  31,
-  35,
-  44
+  "048691e995142b5c",
+  "093e9f35d17564f6",
+  "12c162fdac73f5e9",
+  "168caed2a794a5d0",
+  "209c3f22f62e1c4d",
+  "305080b1b55784c9",
+  "56ea4b18cefc0510",
+  "86e93cd72a70e4f8",
+  "96182e554b57d034",
+  "aeaad8f9f07a8e55"
  ],
  "docs/archive/codex-test-prompt-2026-10-26.md": [
-  4,
-  40
+  "6842999dc07a7efe",
+  "e414013357cc3c09"
  ],
  "docs/archive/codex-testing-flow-2026-10-26.md": [
-  43,
-  109,
-  159,
-  165,
-  166
+  "0ef878d82d599713",
+  "139872c6f2b4ee42",
+  "3457a1cc19c55572",
+  "8e743118c694d28a",
+  "d897ef8188fa609e"
  ],
  "docs/audit-run-blockers-2026-10-25.md": [
-  4,
-  533,
-  567,
-  578
+  "3dcb58b19f74f618",
+  "3f4ccf264aaefaa4",
+  "af66751f2cbb0c18",
+  "ea97bc6301ffcdfc"
  ],
  "docs/dsh-fix-list-2026-10-25.md": [
-  295,
-  296
+  "22f4ecce36393b64",
+  "e1881736e6704c9b"
  ],
  "docs/evidence/omp-veto.md": [
-  5
+  "5325f3f3f0e4e884"
  ],
  "docs/omp-fix-list-2026-10-25.md": [
-  115,
-  417,
-  418
+  "15c3753fe491d8ad",
+  "7678d80db7dcf9be",
+  "a2febdab308d4fc9"
  ],
  "docs/specs/slice-it.md": [
-  31
+  "cd4ac122209b7030"
  ],
  "evals/scenarios.md": [
-  72
+  "16d27a3b044b4db1"
  ],
  "scripts/agents-global-budget.test.mjs": [
-  5,
-  6
+  "5c153df1c0ed3b5a",
+  "83b0a2498ea6c3ba"
  ],
  "scripts/agents-size.test.mjs": [
-  17
+  "f65e1f5bcb0d596d"
  ],
  "scripts/plugin.test.mjs": [
-  102
+  "28851b3852d3bec1"
  ],
  "scripts/record-evidence.test.mjs": [
-  57
+  "ef4fe12155709733"
  ]
 }
