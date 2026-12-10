@@ -976,8 +976,8 @@ These important skills must be loaded when appropriate.
     check('T05f doctor distinguishes adapter self-test evidence from live host proof',
       /adapter self-test:/.test(text) && /live host proof:\s*(open|unproven)/i.test(text),
       `out=${text.slice(-700)}`);
-    check('T05g unsupported done-gate plus absent live proof caps the doctor verdict',
-      /done-gate:\s*unsupported/.test(text) && noFullVerdict(text) && /PARTIAL:\s*readiness/i.test(text),
+    check('T05g wired-but-not-live-proven layers still cap the doctor verdict',
+      /done-gate:\s*active/.test(text) && noFullVerdict(text) && /PARTIAL:\s*readiness/i.test(text),
       `out=${text.slice(-700)}`);
     rmSync(fx.dir, { recursive: true, force: true });
   }

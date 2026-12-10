@@ -100,6 +100,7 @@ const PAYLOAD_MAP = [
   // installed veto that never fires (2026-11-24 audit). scripts/reinject.mjs
   // is devin's floor target.
   ['plugin/scripts/gate-hook.mjs', join(ROOT, 'scripts', 'gate-hook.mjs')],
+  ['plugin/scripts/done-gate-devin.mjs', join(ROOT, 'scripts', 'done-gate-devin.mjs')],
   ['plugin/scripts/reinject.mjs', join(ROOT, 'scripts', 'reinject.mjs')],
   ['plugin/scripts/resume-brief.mjs', join(ROOT, 'scripts', 'resume-brief.mjs')],
   ['plugin/scripts/overlay-registry.mjs', join(ROOT, 'scripts', 'overlay-registry.mjs')],

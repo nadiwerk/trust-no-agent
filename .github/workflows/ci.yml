@@ -226,6 +226,9 @@ jobs:
       - name: Gemini CLI adapter self-test
         run: node scripts/gemini-hook.test.mjs
 
+      - name: Devin done-gate self-test
+        run: node scripts/done-gate-devin.test.mjs
+
       - name: Plugin mirror drift guard
         run: node scripts/plugin.test.mjs
       - name: Codex plugin payload guard

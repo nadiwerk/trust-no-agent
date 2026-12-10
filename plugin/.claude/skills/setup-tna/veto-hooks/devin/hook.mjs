@@ -123,6 +123,10 @@ export function translateChildOutput(stdout, code) {
 
 export const TARGETS = Object.freeze({
   'gate-hook': { argv: [process.execPath, join(TNA, 'plugin', 'scripts', 'gate-hook.mjs')], stdin: 'payload' },
+  // done-gate ships devin-native payloads (no claude-name translation: the
+  // script reads exec/write/edit shapes directly) and its block decision is
+  // already devin's own contract, so no output rewrite applies either.
+  'done-gate': { argv: [process.execPath, join(TNA, 'plugin', 'scripts', 'done-gate-devin.mjs')], stdin: 'payload' },
   'reinject': { argv: [process.execPath, join(TNA, 'scripts', 'reinject.mjs')], stdin: 'none', wrapContext: true, routerArgs: true },
   'orchestrator-brief': {
     argv: [process.execPath, join(PROJECT, 'scripts', 'orchestrator-brief.mjs'), '--pretool'], stdin: 'payload',

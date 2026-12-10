@@ -250,7 +250,7 @@ export function tnaRuntimeDir() { return join(homedir(), '.tna'); }
 // every ./x.mjs reachable from gate-hook.mjs). If a new file joins the
 // closure, it joins this list — a missing file makes the gate fail-open on
 // every installed harness, silently.
-const GATE_RUNTIME = ['gate-hook', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'receipt-enforcement', 'action-gate', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals'];
+const GATE_RUNTIME = ['gate-hook', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'receipt-enforcement', 'action-gate', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals'];
 
 function tnaAdapterPairs(harness) {
   const tna = tnaRuntimeDir();
@@ -304,6 +304,12 @@ export function planDevinConfig(cfg, hookPath, components = null) {
     ['UserPromptSubmit', 'gate-hook', { hooks: [{ type: 'command', command: `${cmd} gate-hook`, timeout: 15, statusMessage: 'trust-no-agent: flagging MANDATORY domains' }] }, null],
     ['PreToolUse', 'gate-hook', { matcher: '', hooks: [{ type: 'command', command: `${cmd} gate-hook`, timeout: 15, statusMessage: 'trust-no-agent: vetoing irreversible calls without fresh evidence' }] }, 'evidenceGate'],
     ['PostToolUse', 'gate-hook', { matcher: '', hooks: [{ type: 'command', command: `${cmd} gate-hook`, timeout: 15, statusMessage: 'trust-no-agent: recording action evidence' }] }, 'evidenceGate'],
+    // The done-gate is a state machine across events (devin Stop carries no
+    // transcript): SessionStart resets the watch, PostToolUse observes writes
+    // and verify runs, Stop evaluates and may block the unverified close.
+    ['SessionStart', 'done-gate', { hooks: [{ type: 'command', command: `${cmd} done-gate`, timeout: 10, statusMessage: 'trust-no-agent: arming the receipts gate' }] }, 'evidenceGate'],
+    ['PostToolUse', 'done-gate', { matcher: '', hooks: [{ type: 'command', command: `${cmd} done-gate`, timeout: 10, statusMessage: 'trust-no-agent: watching writes and verify runs' }] }, 'evidenceGate'],
+    ['Stop', 'done-gate', { hooks: [{ type: 'command', command: `${cmd} done-gate`, timeout: 10, statusMessage: 'trust-no-agent: gating unverified work' }] }, 'evidenceGate'],
   ];
   const added = [], already = [], declined = [];
   for (const [event, target, group, consentKey] of WANTS) {
@@ -1114,6 +1120,9 @@ export function registrationStatus(harness) {
       ['UserPromptSubmit', 'gate-hook'],
       ['PreToolUse', 'gate-hook'],
       ['PostToolUse', 'gate-hook'],
+      ['SessionStart', 'done-gate'],
+      ['PostToolUse', 'done-gate'],
+      ['Stop', 'done-gate'],
     ];
     const missing = [];
     for (const [event, target] of required) {
@@ -1152,7 +1161,7 @@ const READINESS_LAYERS = [
 ];
 
 const READINESS_SUPPORT = {
-  devin: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: false, ledgerAppendOnly: true },
+  devin: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: true, ledgerAppendOnly: true },
   antigravity: { floor: false, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: false, ledgerAppendOnly: true },
   gemini: { floor: false, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: false, ledgerAppendOnly: true },
   omp: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: true, ledgerAppendOnly: true },
@@ -1164,7 +1173,7 @@ const READINESS_SUPPORT = {
 };
 
 const READINESS_EVENTS = {
-  devin: { floor: 'SessionStart:reinject', mandatoryGate: 'UserPromptSubmit:gate-hook', veto: 'PreToolUse:gate-hook', evidenceRecorder: 'PostToolUse:gate-hook', ledgerAppendOnly: 'PreToolUse:gate-hook' },
+  devin: { floor: 'SessionStart:reinject', mandatoryGate: 'UserPromptSubmit:gate-hook', veto: 'PreToolUse:gate-hook', evidenceRecorder: 'PostToolUse:gate-hook', doneGate: 'Stop:done-gate', ledgerAppendOnly: 'PreToolUse:gate-hook' },
   antigravity: { mandatoryGate: 'PreInvocation', veto: 'PreToolUse', evidenceRecorder: 'PostToolUse', ledgerAppendOnly: 'PreToolUse' },
   gemini: { mandatoryGate: 'BeforeAgent', veto: 'BeforeTool', evidenceRecorder: 'AfterTool', ledgerAppendOnly: 'BeforeTool' },
 };

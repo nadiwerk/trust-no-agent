@@ -1681,8 +1681,8 @@ const put = (root, name, text) => {
     check('T05c a complete install names every required layer in its receipt',
       r.status === 0 && /Readiness \(required layers\)/.test(text) && namesEveryLayer(text),
       `status=${r.status} out=${text.slice(-800)}`);
-    check('T05d the strongest honest verdict still names unsupported and unproven surfaces',
-      /done-gate:\s*unsupported/.test(text)
+    check('T05d the strongest honest verdict never overclaims: wired yes, live-proven never',
+      /done-gate:\s*active/.test(text)
       && /adapter self-test:/.test(text)
       && /live host proof:\s*(open|unproven)/i.test(text)
       && /Overall:\s*partial readiness/i.test(text)
@@ -1982,7 +1982,7 @@ const put = (root, name, text) => {
   try {
     const r = registrationStatus('devin', home);
     check('R2d foreign hook.mjs wiring leaves every event missing in registration',
-      r.missing.length === 4, `missing=${JSON.stringify(r.missing)}`);
+      r.missing.length === 7, `missing=${JSON.stringify(r.missing)}`);
   } finally {
     process.env.USERPROFILE = prev.USERPROFILE; process.env.HOME = prev.HOME; process.env.APPDATA = prev.APPDATA;
   }
@@ -2072,6 +2072,71 @@ const put = (root, name, text) => {
   check('R3d own dispatcher path dedupes case-insensitively',
     already.includes('PreToolUse:gate-hook') && !added.includes('PreToolUse:gate-hook'),
     `added=${JSON.stringify(added)} already=${JSON.stringify(already)}`);
+}
+
+// ---- R5. devin done-gate wiring: three entries, idempotent, consent-aware (ticket 7) ----
+{
+  const hookPath = 'C:/u/.tna/veto-hooks/devin/hook.mjs';
+  const plan1 = planDevinConfig({}, hookPath, { floor: true, hooks: true, evidenceGate: true });
+  for (const id of ['SessionStart:done-gate', 'PostToolUse:done-gate', 'Stop:done-gate']) {
+    check(`R5a fresh plan wires ${id}`, plan1.added.includes(id), `added=${JSON.stringify(plan1.added)}`);
+  }
+  const stopEntries = plan1.merged.hooks.Stop ?? [];
+  const stopCmds = JSON.stringify(stopEntries);
+  check('R5b the Stop entry invokes the done-gate target through our dispatcher',
+    stopEntries.some((g) => Array.isArray(g?.hooks) && g.hooks.some((h) =>
+      /veto-hooks[\\/]devin[\\/]hook\.mjs"?\s+done-gate\b/.test(String(h?.command ?? '')))),
+    stopCmds.slice(0, 250));
+  const plan2 = planDevinConfig(plan1.merged, hookPath, { floor: true, hooks: true, evidenceGate: true });
+  check('R5c replanning is idempotent (already, never duplicated)',
+    ['SessionStart:done-gate', 'PostToolUse:done-gate', 'Stop:done-gate'].every((id) => plan2.already.includes(id))
+    && (plan2.merged.hooks.Stop ?? []).length === stopEntries.length,
+    `already=${JSON.stringify(plan2.already)} stoplen=${(plan2.merged.hooks.Stop ?? []).length}`);
+  const plan3 = planDevinConfig(plan1.merged, hookPath, { floor: true, hooks: true, evidenceGate: false });
+  check('R5d declined evidenceGate unwires the done-gate entries and names them declined',
+    ['SessionStart:done-gate', 'PostToolUse:done-gate', 'Stop:done-gate'].every((id) => plan3.declined.includes(id))
+    && !JSON.stringify(plan3.merged.hooks.Stop ?? []).includes('done-gate')
+    && !JSON.stringify(plan3.merged.hooks.PostToolUse ?? []).includes('done-gate'),
+    `declined=${JSON.stringify(plan3.declined)}`);
+}
+{
+  // registration: the devin contract now includes the done-gate entries — a
+  // pre-ticket-7 install is honestly incomplete and the doctor can say so.
+  const home = tmp('onboard-r5-home-');
+  const appData = join(home, 'appdata');
+  const cmd = 'node "C:/u/.tna/veto-hooks/devin/hook.mjs"';
+  const group = (target) => ({ hooks: [{ type: 'command', command: `${cmd} ${target}` }] });
+  const writeCfg = (hooks) => {
+    mkdirSync(join(appData, 'devin'), { recursive: true });
+    writeFileSync(join(appData, 'devin', 'config.json'), JSON.stringify({ hooks }));
+  };
+  const scanDevin = () => {
+    const prev = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME, APPDATA: process.env.APPDATA };
+    process.env.USERPROFILE = home; process.env.HOME = home; process.env.APPDATA = appData;
+    try { return registrationStatus('devin', home); }
+    finally { process.env.USERPROFILE = prev.USERPROFILE; process.env.HOME = prev.HOME; process.env.APPDATA = prev.APPDATA; }
+  };
+  writeCfg({
+    SessionStart: [group('reinject'), group('done-gate')],
+    UserPromptSubmit: [group('gate-hook')],
+    PreToolUse: [group('gate-hook')],
+    PostToolUse: [group('gate-hook'), group('done-gate')],
+    Stop: [group('done-gate')],
+  });
+  const full = scanDevin();
+  check('R5e complete devin wiring satisfies registration', full.missing.length === 0 && full.evidence === true,
+    `missing=${JSON.stringify(full.missing)}`);
+  writeCfg({
+    SessionStart: [group('reinject')],
+    UserPromptSubmit: [group('gate-hook')],
+    PreToolUse: [group('gate-hook')],
+    PostToolUse: [group('gate-hook')],
+  });
+  const partial = scanDevin();
+  check('R5f a pre-ticket-7 install reports the three done-gate entries missing',
+    ['SessionStart:done-gate', 'PostToolUse:done-gate', 'Stop:done-gate'].every((id) => partial.missing.includes(id)),
+    `missing=${JSON.stringify(partial.missing)}`);
+  rmSync(home, { recursive: true, force: true });
 }
 
 // ---- R4. Antigravity registration reads named hook groups (upstream scanner mismatch) ----
