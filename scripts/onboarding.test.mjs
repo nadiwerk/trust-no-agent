@@ -2208,5 +2208,30 @@ const put = (root, name, text) => {
   }
 }
 
+
+// ---- U: user-level shared skill dirs in the install path (ticket 10 v1.1.0, G4) ----
+// Measured 2026-12-08: the shared user-level ~/.agents/skills (read by omp/pi/devin
+// per the installer docstring) was in NO install/refresh path — the code comment
+// admitted it "only ever synced by hand" — and ~/.codex/skills + ~/.omp/agent/skills
+// were unmanaged entirely. User-level copies went silently stale after every edit.
+{
+  const { skillsDirsFor } = await import('./onboarding.mjs');
+  const { homedir } = await import('node:os');
+  const home = homedir();
+  const cwd = join(HERE, '..');
+  const userAgents = join(home, '.agents', 'skills');
+  const projectAgents = join(cwd, '.agents', 'skills');
+  const has = (h, d) => skillsDirsFor(h, cwd).some((x) => x === d);
+
+  check('U1 omp targets the shared user-level ~/.agents/skills', has('omp', userAgents), JSON.stringify(skillsDirsFor('omp', cwd)));
+  check('U1b omp targets ~/.omp/agent/skills', has('omp', join(home, '.omp', 'agent', 'skills')), JSON.stringify(skillsDirsFor('omp', cwd)));
+  check('U2 pi targets the shared user-level ~/.agents/skills', has('pi', userAgents), JSON.stringify(skillsDirsFor('pi', cwd)));
+  check('U2b devin targets the shared user-level ~/.agents/skills', has('devin', userAgents), JSON.stringify(skillsDirsFor('devin', cwd)));
+  check('U3 codex targets ~/.codex/skills (verifiably read on this machine)', has('codex', join(home, '.codex', 'skills')), JSON.stringify(skillsDirsFor('codex', cwd)));
+  check('U4 claude still targets nothing (plugin payload carries its skills)', skillsDirsFor('claude', cwd).length === 0, JSON.stringify(skillsDirsFor('claude', cwd)));
+  check('U5 project-local .agents/skills is unchanged for project harnesses', has('omp', projectAgents) && has('pi', projectAgents) && has('devin', projectAgents), 'project target lost');
+  check('U6 opencode keeps its 2026-12-07 user dir', has('opencode', join(home, '.config', 'opencode', 'skills')), JSON.stringify(skillsDirsFor('opencode', cwd)));
+}
+
 console.log(failures === 0 ? '\nAll onboarding seam expectations hold.' : `\nFAIL: ${failures} expectation(s) broken.`);
 process.exit(failures === 0 ? 0 : 1);

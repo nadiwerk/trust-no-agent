@@ -545,9 +545,14 @@ export function adaptersFor(harness, cwd, { createFallback = true } = {}) {
  * MANDATORY skills that were never installed. Quoting a skill nobody installed
  * is the inert half-install the full-function matrix exists to catch.
  */
-function skillsDirsFor(harness, cwd) {
+export function skillsDirsFor(harness, cwd) {
   const home = homedir();
   if (harness === 'dsh') return [join(home, '.dsh', 'skills')];
+  // codex ships skills inside the plugin payload AND verifiably reads
+  // ~/.codex/skills on a real machine (measured 2026-12-08) — the
+  // plugin-payload-only assumption left the user-level copy unmanaged,
+  // silently stale after every skill edit (ticket 10, G4).
+  if (harness === 'codex') return [join(home, '.codex', 'skills')];
   if (PROJECT_SKILL_HARNESSES.has(harness)) {
     const dirs = [join(cwd, '.agents', 'skills')];
     // opencode reads a user-level skills dir for every project — without it in
@@ -555,6 +560,14 @@ function skillsDirsFor(harness, cwd) {
     // 2026-12-07: 7 stale skills, zero registry keys). The copy is shared, so
     // the ownership registry's multi-owner semantics decide refreshes.
     if (harness === 'opencode') dirs.push(join(home, '.config', 'opencode', 'skills'));
+    // The shared user-level ~/.agents/skills (read by omp/pi/devin) was in no
+    // install path at all — this function's own predecessor comment admitted
+    // it 'only ever synced by hand' (measured 2026-12-08, ticket 10/G4). Same
+    // multi-owner semantics as the opencode dir: the ownership registry decides
+    // refreshes, a user-touched copy is never overwritten.
+    if (harness === 'pi' || harness === 'omp' || harness === 'devin') dirs.push(join(home, '.agents', 'skills'));
+    // ~/.omp/agent/skills is omp's own user-level dir, equally unmanaged before.
+    if (harness === 'omp') dirs.push(join(home, '.omp', 'agent', 'skills'));
     return dirs;
   }
   return [];
@@ -567,7 +580,7 @@ function skillsDirsFor(harness, cwd) {
  * the one-line note the install prints (null when there is nothing to say).
  */
 function skillsNoteFor(harness) {
-  if (harness === 'claude' || harness === 'codex') {
+  if (harness === 'claude') {
     return `Skills: none copied — this harness's skills ship inside the plugin payload; verify the plugin is installed (doctor PL).`;
   }
   return null;

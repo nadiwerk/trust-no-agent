@@ -1004,6 +1004,19 @@ These important skills must be loaded when appropriate.
       `install=${ins.status} doctor=${r.status} out=${text.slice(-900)}`);
     rmSync(fx.dir, { recursive: true, force: true });
   }
+
+  // U-e2e (ticket 10, G4): a real devin-flavored install must land the canonical
+  // skills in the SHARED user-level ~/.agents/skills of the fixtured home, not
+  // only in the project — the pre-ticket-10 install left that copy to sync by hand.
+  {
+    const fx = mkProject('doctor-u-e2e-');
+    const ins = install(fx, { floor: true, hooks: false, overlays: false, evidenceGate: false });
+    const userLevel = join(fx.env.HOME, '.agents', 'skills', 'expect-fail', 'SKILL.md');
+    check('U-e2e a real install copies canonical skills into the shared user-level ~/.agents/skills',
+      ins.status === 0 && existsSync(userLevel),
+      `install=${ins.status} path=${userLevel}`);
+    rmSync(fx.dir, { recursive: true, force: true });
+  }
 }
 
 // ---- SH: zeron dispatcher-shim hooks (ticket 9 v1.1.0, G2/G3) ----
