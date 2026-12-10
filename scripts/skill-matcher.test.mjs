@@ -115,6 +115,15 @@ const check = (label, cond, detail = '') => {
     check('R11b swarm as an ordinary noun is not the quoted swarm command',
       !namesFor('the swarm of bees moved').includes('swarm'),
       JSON.stringify(namesFor('the swarm of bees moved')));
+    check('R12 Indonesian base-form synonym tulis matches an English trigger',
+      namesFor('tulis test untuk parser ini').includes('expect-fail'),
+      JSON.stringify(namesFor('tulis test untuk parser ini')));
+    check('R12b Indonesian me- synonym menulis matches an English trigger',
+      namesFor('menulis test untuk parser ini').includes('expect-fail'),
+      JSON.stringify(namesFor('menulis test untuk parser ini')));
+    check('R13 Indonesian kan-form synonyms still match after the raw-first lookup',
+      namesFor('tuliskan test untuk parser ini').includes('expect-fail'),
+      JSON.stringify(namesFor('tuliskan test untuk parser ini')));
   }
 }
 

@@ -144,7 +144,15 @@ function stemMatchToken(raw) {
 }
 
 function conceptMatchToken(raw) {
-  const stem = stemMatchToken(raw);
+  const x = String(raw ?? '').toLowerCase();
+  // Raw form first: the English plural-stripping heuristic cannot tell a
+  // plural from an Indonesian base word that happens to end in 's' — 'tulis'
+  // (write) stemmed to 'tuli' (deaf) and the synonym lookup missed the most
+  // canonical Indonesian phrasing of its own domain. A raw-form hit in the
+  // synonym table is exact knowledge; stemming is the fallback, never the
+  // other way around.
+  if (MATCH_SYNONYMS.has(x)) return MATCH_SYNONYMS.get(x);
+  const stem = stemMatchToken(x);
   return MATCH_SYNONYMS.get(stem) ?? stem;
 }
 
