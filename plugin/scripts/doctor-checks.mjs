@@ -72,12 +72,40 @@ export function shimHookVerdict({ installedText, trackedText, targetText, target
   return { level: 'pass', message: 'is a dispatcher shim delegating to the current tracked copy' };
 }
 
-export function hookVerdict({ mode, hooksPath, hasPre, hasMsg, customHookExists }) {
+/**
+ * Repository git-hook coverage as recorded by onboarding. This is deliberately
+ * separate from harness adapter health: an adopter can have active harness
+ * enforcement while the repository hook layer is explicitly absent.
+ */
+export function repositoryHookCoverageVerdict({ coverage = null, repositoryHooksActive = false } = {}) {
+  if (!coverage || typeof coverage.state !== 'string' || coverage.state === '') {
+    return {
+      level: repositoryHooksActive ? 'pass' : 'warn',
+      message: `repository git-hook enforcement: ${repositoryHooksActive ? 'active' : 'unverified'} — no onboarding coverage record`,
+    };
+  }
+  const suffix = coverage.reason ? ` — ${coverage.reason}` : '';
+  if (coverage.state === 'active') {
+    if (repositoryHooksActive) return { level: 'pass', message: `repository git-hook enforcement: active${suffix}` };
+    return { level: 'warn', message: `repository git-hook enforcement: active recorded, but no complete hook currently resolves — stamp and filesystem disagree${suffix}` };
+  }
+  if (coverage.state === 'absent' || coverage.state === 'declined') {
+    return { level: 'pass', message: `repository git-hook enforcement: ${coverage.state}${suffix}` };
+  }
+  if (coverage.state === 'unsupported') {
+    return { level: 'warn', message: `repository git-hook enforcement: unsupported${suffix}` };
+  }
+  return { level: 'warn', message: `repository git-hook enforcement: unknown state ${JSON.stringify(coverage.state)}${suffix}` };
+}
+
+export function hookVerdict({ mode, hooksPath, hasPre, hasMsg, preRunnable = hasPre, msgRunnable = hasMsg, customHookExists }) {
   if (mode === 'repo') {
     if (!hooksPath)
       return { level: 'fail', message: 'core.hooksPath not set — enforcement inactive. Run: git config core.hooksPath scripts/hooks' };
     if (!hasPre || !hasMsg)
       return { level: 'fail', message: `hooks dir "${hooksPath}" lacks ${hasPre ? '' : 'pre-commit '}${hasMsg ? '' : 'commit-msg'}` };
+    if (!preRunnable || !msgRunnable)
+      return { level: 'fail', message: `hooks dir "${hooksPath}" has non-executable ${preRunnable ? '' : 'pre-commit '}${msgRunnable ? '' : 'commit-msg'}`.trim() };
     return { level: 'pass', message: `git hooks active (core.hooksPath=${hooksPath})` };
   }
   // adopter mode. A SET hooksPath is still a claim about enforcement, so it is
@@ -85,7 +113,11 @@ export function hookVerdict({ mode, hooksPath, hasPre, hasMsg, customHookExists 
   // empty dir is the false green this whole review pass exists to remove
   // (roast finding 2026-09-19).
   if (hooksPath) {
-    if (hasPre || hasMsg) return { level: 'pass', message: `git hooks active (core.hooksPath=${hooksPath})` };
+    if (preRunnable || msgRunnable) return { level: 'pass', message: `git hooks active (core.hooksPath=${hooksPath})` };
+    if (hasPre || hasMsg) return {
+      level: 'warn',
+      message: `core.hooksPath is set to "${hooksPath}" but its pre-commit/commit-msg hook files are not executable — the path claims enforcement it does not provide`,
+    };
     return {
       level: 'warn',
       message: `core.hooksPath is set to "${hooksPath}" but that dir holds no pre-commit/commit-msg hook — the path claims enforcement it does not provide`,
@@ -272,12 +304,12 @@ export function adapterVerdict({ harness = 'unknown', adapters = [] } = {}) {
   if (!adapters.length) {
     return {
       level: 'pass',
-      message: 'adapter check not applicable — no harness detected here (opencode/Claude Code/Codex install their hooks through the plugin payload; omp/pi/dsh use copied adapters)',
+      message: 'copied-adapter check not applicable — no omp/pi/dsh harness detected here (opencode/Claude Code/Codex install their hooks through the plugin payload instead)',
     };
   }
   const defects = adapters.filter((a) => a.state !== 'current');
   if (!defects.length) {
-    return { level: 'pass', message: `${adapters.length} adapter(s) current for ${harness} (bytes match the shipped copy)` };
+    return { level: 'pass', message: `harness-level enforcement active — ${adapters.length} adapter(s) current for ${harness} (bytes match the shipped copy)` };
   }
   const lines = defects.map((a) => {
     if (a.state === 'missing') return `${a.path} is missing (run node scripts/onboarding.mjs --refresh)`;
@@ -292,7 +324,7 @@ export function adapterVerdict({ harness = 'unknown', adapters = [] } = {}) {
   });
   return {
     level: 'warn',
-    message: `${defects.length} adapter defect(s) for ${harness} (of ${adapters.length} checked): ${lines.join('; ')}`,
+    message: `harness-level enforcement defect — ${defects.length} adapter defect(s) for ${harness} (of ${adapters.length} checked): ${lines.join('; ')}`,
   };
 }
 

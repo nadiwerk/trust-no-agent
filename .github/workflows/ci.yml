@@ -337,6 +337,9 @@ jobs:
       - name: Onboarding refresh
         run: node scripts/onboarding-refresh.test.mjs
 
+      - name: Onboarding install-state honesty
+        run: node scripts/onboarding-install-state.test.mjs
+
       - name: Evidence recorder door
         run: node scripts/record-evidence.test.mjs
 

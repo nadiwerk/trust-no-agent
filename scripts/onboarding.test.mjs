@@ -11,7 +11,7 @@
  * serializeStamp/parseStamp (the consent record). Fixtures are temp
  * directories and hand-written literals (independent source of truth).
  */
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, existsSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, existsSync, readdirSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -789,6 +789,8 @@ const put = (root, name, text) => {
     mkdirSync(join(dir, 'scripts', 'hooks'), { recursive: true });
     writeFileSync(join(dir, 'scripts', 'hooks', 'pre-commit'), '#!/usr/bin/env bash\n');
     writeFileSync(join(dir, 'scripts', 'hooks', 'commit-msg'), '#!/usr/bin/env bash\n');
+    chmodSync(join(dir, 'scripts', 'hooks', 'pre-commit'), 0o755);
+    chmodSync(join(dir, 'scripts', 'hooks', 'commit-msg'), 0o755);
     const r = runIn(dir, JSON.stringify({ components: { floor: true, hooks: true, overlays: true, evidenceGate: true }, mapSkills: [] }));
     check('I1 hooks consent=true wires core.hooksPath (the component turns ON mechanically)',
       r.status === 0 && hooksPathOf(dir) === 'scripts/hooks', `status=${r.status} hooksPath=${hooksPathOf(dir)}`);

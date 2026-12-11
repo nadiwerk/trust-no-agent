@@ -64,6 +64,7 @@ function walkFiles(dir, prefix = '') {
 // the paths a payload must carry; the ROOTS are discovered.
 const PAYLOAD_MAP = [
   ['SKILL.md', join(CANON_SKILL, 'SKILL.md')],
+  ['VERSION', join(CANON_SKILL, 'VERSION')],
   ['agents/openai.yaml', join(CANON_SKILL, 'agents', 'openai.yaml')],
   ['references/AGENTS.md', join(ROOT, 'AGENTS.md')],
   ['references/WORKFLOW.md', join(ROOT, 'WORKFLOW.md')],

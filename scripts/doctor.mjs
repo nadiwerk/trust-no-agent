@@ -31,13 +31,13 @@
  *      that dropped a gate section fails here even while every file C1
  *      checks still exists.
  */
-import { existsSync, readdirSync, statSync, readFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, readdirSync, statSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { checkStarve, checkStale, DEFAULT_GRACE_DAYS } from './corrective-tier.mjs';
-import { hookVerdict, pickLedgerPath, blindSpotWarning, gateVerdict, manifestVerdict, overlayVerdict, grandfatherVerdict, adapterVerdict, payloadDriftVerdict, installedPluginVerdict, shimHookVerdict, collectPayloadPairs, extractHookTargets, hookTargetVerdict, floorVerdict, resolveFloor, ROUTER_CANDIDATES, resolveHooksDir } from './doctor-checks.mjs';
+import { hookVerdict, repositoryHookCoverageVerdict, pickLedgerPath, blindSpotWarning, gateVerdict, manifestVerdict, overlayVerdict, grandfatherVerdict, adapterVerdict, payloadDriftVerdict, installedPluginVerdict, shimHookVerdict, collectPayloadPairs, extractHookTargets, hookTargetVerdict, floorVerdict, resolveFloor, ROUTER_CANDIDATES, resolveHooksDir } from './doctor-checks.mjs';
 import { loadPins, matchPin, pinExpired } from './known-failures.mjs';
 import { parseStamp } from './onboarding.mjs';
 // The hook module is imported LAZILY (see the G hook-load section below): a
@@ -180,11 +180,37 @@ try {
       customHookExists = readdirSync(hd).some((f) => !f.endsWith('.sample'));
   } catch { /* not a git repo */ }
 
-  const res = hookVerdict({ mode: repoMode ? 'repo' : 'adopter', hooksPath, hasPre, hasMsg, customHookExists });
+  // Repository-hook coverage is a separate fact from harness adapter health.
+  // Onboarding v1.1.1+ records it machine-readably; legacy stamps degrade to
+  // an explicit unverified state instead of implying coverage.
+  let repositoryHookCoverage = null;
+  try {
+    repositoryHookCoverage = parseStamp(readFileSync(join(cwd, '.trust', 'onboarding.json'), 'utf8'))?.did?.repositoryHooks ?? null;
+  } catch { /* no stamp — the helper reports the legacy unverified state */ }
+
+  const hookRunnable = (name) => {
+    if (process.platform === 'win32') return true;
+    try { accessSync(join(hp, name), constants.X_OK); return true; } catch { return false; }
+  };
+  const preRunnable = hasPre && hookRunnable('pre-commit');
+  const msgRunnable = hasMsg && hookRunnable('commit-msg');
+  const res = hookVerdict({ mode: repoMode ? 'repo' : 'adopter', hooksPath, hasPre, hasMsg, preRunnable, msgRunnable, customHookExists });
   hooksWired = res.level === 'pass';
+  const explicitCoverageState = ['absent', 'declined', 'unsupported'].includes(repositoryHookCoverage?.state);
+  const redundantNoHookWarning = res.level === 'warn'
+    && explicitCoverageState
+    && res.message.startsWith('no git hook found');
   if (res.level === 'fail') fail(res.message);
-  else if (res.level === 'warn') warn(res.message);
-  else pass(res.message);
+  else if (res.level === 'warn' && !redundantNoHookWarning) warn(res.message);
+  else if (res.level !== 'warn') pass(res.message);
+
+  // "Some hook exists" is weaker than an active configured repository-hook
+  // layer. A custom .git/hooks script must not masquerade as core.hooksPath
+  // enforcement; active means a configured hooks dir carrying both hook files.
+  const repositoryHooksActive = Boolean(hooksPath && preRunnable && msgRunnable);
+  const coverageVerdict = repositoryHookCoverageVerdict({ coverage: repositoryHookCoverage, repositoryHooksActive });
+  if (coverageVerdict.level === 'warn') warn(coverageVerdict.message);
+  else pass(coverageVerdict.message);
 
   // Repo mode: compare against the tracked copies so a stale hook is caught.
   if (repoMode && hooksPath && hasPre) {

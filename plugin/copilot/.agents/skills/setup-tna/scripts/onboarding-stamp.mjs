@@ -11,6 +11,28 @@
 const COMPONENTS = ['floor', 'hooks', 'overlays', 'evidenceGate'];
 export { COMPONENTS };
 
+const REPOSITORY_HOOK_STATES = new Set(['active', 'absent', 'unsupported', 'declined']);
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * Normalize the machine-readable repository-hook coverage record at the stamp
+ * boundary. The stamp is local input: free text must never carry terminal
+ * control characters into doctor output, and states outside the closed schema
+ * degrade to explicit unknown rather than round-tripping as trusted facts.
+ */
+export function normalizeRepositoryHookCoverage(value) {
+  const input = value && typeof value === 'object' ? value : {};
+  const state = REPOSITORY_HOOK_STATES.has(input.state) ? input.state : 'unknown';
+  const reason = typeof input.reason === 'string'
+    ? input.reason.replace(CONTROL_CHARS, '').slice(0, 160)
+    : '';
+  return {
+    state,
+    reason: reason || (state === 'unknown' ? 'malformed repository-hook coverage record' : 'no reason recorded'),
+    hooksPathSet: input.hooksPathSet === true,
+  };
+}
+
 /** Serialize the consent stamp. Stable key order; 2-space JSON. */
 export function serializeStamp({ components = {}, harness = '', routerVersion = '', did = {}, consentedAt, workflowChoice }) {
   return JSON.stringify({
@@ -36,6 +58,10 @@ export function parseStamp(text) {
   // serializer-produced stamp always carries all four; anything else is
   // malformed — no consent, never partial.
   if (!COMPONENTS.every((c) => typeof obj.components[c] === 'boolean')) return null;
+  const did = obj.did && typeof obj.did === 'object' ? { ...obj.did } : {};
+  if (Object.prototype.hasOwnProperty.call(did, 'repositoryHooks')) {
+    did.repositoryHooks = normalizeRepositoryHookCoverage(did.repositoryHooks);
+  }
   return {
     schema: obj.schema ?? 1,
     workflowChoice: typeof obj.workflowChoice === 'string' ? obj.workflowChoice : undefined,
@@ -43,6 +69,6 @@ export function parseStamp(text) {
     routerVersion: obj.routerVersion ?? '',
     harness: obj.harness ?? '',
     components: Object.fromEntries(COMPONENTS.map((c) => [c, obj.components[c] === true])),
-    did: obj.did && typeof obj.did === 'object' ? obj.did : {},
+    did,
   };
 }

@@ -15,7 +15,7 @@
  * stamp parses as NO consent (null) — never partial consent; the doctor's
  * grandfather verdict handles the pre-stamp world.
  */
-import { readdirSync, existsSync, readFileSync, mkdirSync, writeFileSync, rmSync, rmdirSync } from 'node:fs';
+import { accessSync, constants, readdirSync, existsSync, readFileSync, mkdirSync, writeFileSync, rmSync, rmdirSync } from 'node:fs';
 import { join, dirname, basename, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
@@ -1389,12 +1389,97 @@ function wireDshProfiles(cwd, tx = null) {
   return touched;
 }
 
-/** Read the router version from the repo CHANGELOG (the one version writer). */
+/**
+ * Read the router version from the source checkout CHANGELOG when present,
+ * falling back to the payload's own machine-readable version carriers. A
+ * packaged setup-tna tree has no CHANGELOG beside it; requiring one is what
+ * stamped payload installs as routerVersion "".
+ */
 export function readRouterVersion() {
   try {
     const m = /^## \[(\d+\.\d+\.\d+)\]/m.exec(readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8'));
-    return m ? m[1] : '';
-  } catch { return ''; }
+    if (m) return m[1];
+  } catch { /* packaged payload — fall through */ }
+  try {
+    const version = readFileSync(join(ROOT, 'VERSION'), 'utf8').trim();
+    if (/^\d+\.\d+\.\d+$/.test(version)) return version;
+  } catch { /* no plain payload version carrier */ }
+  for (const rel of ['plugin.json', join('.claude-plugin', 'plugin.json')]) {
+    try {
+      const version = String(JSON.parse(readFileSync(join(ROOT, rel), 'utf8')).version || '').trim();
+      if (/^\d+\.\d+\.\d+$/.test(version)) return version;
+    } catch { /* no manifest carrier at this path */ }
+  }
+  return '';
+}
+
+/** Write doctor C6's install-version marker only when a real version is known. */
+function writeVersionMarker(tx, cwd, routerVersion) {
+  if (!/^\d+\.\d+\.\d+$/.test(String(routerVersion || ''))) return false;
+  writeInstallFile(tx, join(cwd, '.trust', 'tna-version'), routerVersion);
+  return true;
+}
+
+/** Current executable repository-hook truth, independent of the stamp. */
+function currentRepositoryHooksActive(cwd) {
+  let hooksPath = '';
+  try {
+    hooksPath = execFileSync('git', ['config', '--get', 'core.hooksPath'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch { return false; }
+  if (!hooksPath) return false;
+  const hooksDir = resolve(cwd, hooksPath);
+  return ['pre-commit', 'commit-msg'].every((name) => {
+    const hook = join(hooksDir, name);
+    if (!existsSync(hook)) return false;
+    if (process.platform === 'win32') return true;
+    try { accessSync(hook, constants.X_OK); return true; } catch { return false; }
+  });
+}
+
+/**
+ * Wire, or explicitly classify, the repository git-hook layer. The boolean
+ * hooksPathSet alone could not distinguish declined/absent/unsupported, so
+ * this object is the machine-readable stamp contract for AC7/AC8.
+ */
+function wireRepositoryHookLayer({ cwd, components, tx }) {
+  if (!components.hooks) {
+    return { state: 'declined', reason: 'hooks component declined', hooksPathSet: false };
+  }
+  const hooksDir = join(cwd, 'scripts', 'hooks');
+  const preCommit = join(hooksDir, 'pre-commit');
+  const commitMsg = join(hooksDir, 'commit-msg');
+  const hasPreCommit = existsSync(preCommit);
+  const hasCommitMsg = existsSync(commitMsg);
+  let inGitRepo = false;
+  try {
+    inGitRepo = execFileSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() === 'true';
+  } catch { /* not a git repository */ }
+  if (!inGitRepo) {
+    return { state: 'unsupported', reason: 'not a git repository — core.hooksPath cannot be wired', hooksPathSet: false };
+  }
+  if (!hasPreCommit || !hasCommitMsg) {
+    const partial = hasPreCommit || hasCommitMsg;
+    const reason = partial
+      ? 'scripts/hooks is incomplete — requires pre-commit and commit-msg'
+      : 'scripts/hooks is not present in this tree';
+    console.log(`repository git-hook enforcement absent: ${reason} (harness adapters/skills still install).`);
+    return { state: 'absent', reason, hooksPathSet: false };
+  }
+  const executable = process.platform === 'win32' || [preCommit, commitMsg].every((hook) => {
+    try { accessSync(hook, constants.X_OK); return true; } catch { return false; }
+  });
+  if (!executable) {
+    const reason = 'scripts/hooks is not executable — Git cannot run the hook layer';
+    console.log(`repository git-hook enforcement absent: ${reason} (harness adapters/skills still install).`);
+    return { state: 'absent', reason, hooksPathSet: false };
+  }
+  try {
+    tx.gitConfig(cwd, 'core.hooksPath', 'scripts/hooks');
+    return { state: 'active', reason: 'core.hooksPath=scripts/hooks', hooksPathSet: true };
+  } catch (e) {
+    console.error(`hooks wiring failed — set it manually: git config core.hooksPath scripts/hooks (${e && e.message ? e.message : 'unknown error'})`);
+    return { state: 'unsupported', reason: 'core.hooksPath could not be wired', hooksPathSet: false };
+  }
 }
 
 function printBriefing() {
@@ -1587,8 +1672,23 @@ async function mapPhase(cwd, { yes, onlySkills, tx = null } = {}) {
   return { discovered: discovered.length, plan, written };
 }
 
-function printReceipt({ components, routerVersion, harness, stamped, mapResult, hooksPathSet, consentSource, layers, readinessLines = [] }) {
+function harnessEnforcementState(rows, components) {
+  if (!components.hooks) return 'declined';
+  const provable = rows.filter((row) => row.state !== 'unsupported' && row.state !== 'declined');
+  if (!provable.length) return 'unsupported';
+  if (provable.every((row) => row.state === 'active')) return 'active';
+  if (provable.some((row) => row.state === 'active')) return 'partial';
+  return 'unverified';
+}
+
+function printReceipt({ components, routerVersion, harness, stamped, mapResult, hooksPathSet, repositoryHooks = null, consentSource, layers, readinessLines = [], readinessRows = [] }) {
   const yes = (k) => (components[k] ? 'consented' : 'declined (mechanically OFF)');
+  const repoHooks = repositoryHooks || {
+    state: hooksPathSet === true ? 'active' : components.hooks ? 'absent' : 'declined',
+    reason: hooksPathSet === true ? 'core.hooksPath=scripts/hooks' : components.hooks ? 'repository hook layer was not wired' : 'hooks component declined',
+    hooksPathSet: hooksPathSet === true,
+  };
+  const harnessState = harnessEnforcementState(readinessRows, components);
   console.log('');
   console.log('Receipt');
   console.log(`  Consented: floor=${yes('floor')} hooks=${yes('hooks')} overlays=${yes('overlays')} evidence-gate=${yes('evidenceGate')} (router ${routerVersion || 'unknown'}, harness ${harness})`);
@@ -1596,12 +1696,14 @@ function printReceipt({ components, routerVersion, harness, stamped, mapResult, 
   // a harness could report success while carrying only the veto (origin
   // 2026-10-25 — the discipline adapters had no install path).
   if (layers !== undefined) console.log(`  Layers: ${layers}`);
+  console.log(`  Harness-level enforcement: ${harnessState}`);
+  console.log(`  Repository git-hook enforcement: ${repoHooks.state} — ${repoHooks.reason}`);
   for (const line of readinessLines) console.log(line);
   console.log(`  Mapped: ${stamped ? 'stamp written to .trust/onboarding.json' : 'no stamp written (aborted)'}${mapResult ? ` - ${mapResult.discovered} discovered, ${mapResult.written.length} written (${mapResult.written.join(', ') || 'none'}), ${mapResult.plan.skipped.length} skipped, ${mapResult.plan.noted.length} already registered` : ''}`);
   if (consentSource) console.log('  Consent source: ' + consentSource);
-  console.log(hooksPathSet === true
-    ? '  Pending: none — hooks wired (core.hooksPath=scripts/hooks).'
-    : '  Pending: hooks wiring was declined or unavailable — harness adapters/skills are installed, repository git hooks stay as they were.');
+  console.log(repoHooks.state === 'active'
+    ? '  Pending: none — repository git hooks wired (core.hooksPath=scripts/hooks).'
+    : `  Pending: repository git-hook enforcement is ${repoHooks.state} (${repoHooks.reason}); harness adapters/skills are installed, repository git hooks stay as they were.`);
   console.log('  Next: ask your agent to read AGENTS.md and recite the four Iron Laws; then run /setup-tna in your chat session (or node scripts/onboarding.mjs --map-only) when new skills appear.');
 }
 
@@ -1971,20 +2073,8 @@ async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = ''
     // failure because the harness adapters and skills are the mechanical layer
     // there. Never point git at an absent hooks directory: git would silently
     // run no hooks, disabling pre-existing enforcement.
-    let hooksPathSet = false;
-    if (components.hooks) {
-      const hooksDir = join(cwd, 'scripts', 'hooks');
-      if (!existsSync(join(hooksDir, 'commit-msg')) && !existsSync(join(hooksDir, 'pre-commit'))) {
-        console.log('hooks wiring skipped: scripts/hooks is not present in this tree (harness adapters/skills still install).');
-      } else {
-        try {
-          tx.gitConfig(cwd, 'core.hooksPath', 'scripts/hooks');
-          hooksPathSet = true;
-        } catch (e) {
-          console.error(`hooks wiring failed — set it manually: git config core.hooksPath scripts/hooks (${e && e.message ? e.message : 'unknown error'})`);
-        }
-      }
-    }
+    const repositoryHooks = wireRepositoryHookLayer({ cwd, components, tx });
+    const hooksPathSet = repositoryHooks.hooksPathSet;
     // Veto plugin copy (veto-plugin-onboarding spec AC1-AC3): when hooks are
     // consented AND the harness is OpenCode, copy the veto plugin into the
     // project so the mid-session veto actually runs there. Never clobber a
@@ -2024,8 +2114,10 @@ async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = ''
     if (families.length > 1) console.log(`Harnesses detected in this tree: ${families.join(', ')} — adapters installed for each.`);
     const vetoHookCopiedOmp = copiedAdapters.some((p) => p.includes(`${basename(join(homedir(), '.omp'))}`));
     const vetoHookCopiedPi = copiedAdapters.some((p) => p.endsWith(join('.pi', 'extensions', 'tna-veto.ts')));
-    const did = { vetoPluginCopied, vetoHookCopiedOmp, vetoHookCopiedPi, copiedAdapters, refreshedAdapters, driftedAdapters, adapterHashes, skillsCopied, skillsSkipped, wiredConfigs, dshProfilesWired: families.includes('dsh') && components.hooks, overlays: mapResult ? mapResult.written : [], hooksPathSet, gitignoreAction, gitignoreHadTrailingNewline };
-    writeInstallFile(tx, join(cwd, '.trust', 'onboarding.json'), serializeStamp({ components, harness, routerVersion: readRouterVersion(), did, workflowChoice }));
+    const routerVersion = readRouterVersion();
+    const versionMarkerWritten = writeVersionMarker(tx, cwd, routerVersion);
+    const did = { vetoPluginCopied, vetoHookCopiedOmp, vetoHookCopiedPi, copiedAdapters, refreshedAdapters, driftedAdapters, adapterHashes, skillsCopied, skillsSkipped, wiredConfigs, dshProfilesWired: families.includes('dsh') && components.hooks, overlays: mapResult ? mapResult.written : [], hooksPathSet, repositoryHooks, versionMarkerWritten, gitignoreAction, gitignoreHadTrailingNewline };
+    writeInstallFile(tx, join(cwd, '.trust', 'onboarding.json'), serializeStamp({ components, harness, routerVersion, did, workflowChoice }));
     const layersLine = components.hooks
       ? (harness === 'dsh'
         ? 'veto + discipline (mandatory-gate, done-gate) registered in every dsh profile; floor comes from dsh reading AGENTS.md'
@@ -2048,7 +2140,7 @@ async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = ''
     if (components.floor) console.log(`  Skills: ${skillsCopied.length} installed, ${skillsSkipped.length} already present (left untouched).`);
     const readinessRows = inspectLayerReadiness({ cwd, harness, components });
     const readinessLines = formatLayerReadiness(readinessRows, { adapterSelfTest: components.hooks ? 'not run by installer' : 'not run — hooks declined' });
-    printReceipt({ components, routerVersion: readRouterVersion(), harness, stamped: true, mapResult, hooksPathSet, consentSource, layers: layersLine, readinessLines });
+    printReceipt({ components, routerVersion, harness, stamped: true, mapResult, hooksPathSet, repositoryHooks, consentSource, layers: layersLine, readinessLines, readinessRows });
     return 0;
   } catch (e) {
     const rollbackErrors = tx.rollback();
@@ -2097,6 +2189,8 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
   }
   registerSharedOwnership({ cwd, families: [...families], components, layers, tx });
   const routerVersion = readRouterVersion();
+  mkdirInstall(tx, join(cwd, '.trust'));
+  const versionMarkerWritten = writeVersionMarker(tx, cwd, routerVersion);
   const did = {
     ...existing.did,
     copiedAdapters: [...new Set([...(existing.did.copiedAdapters || []), ...layers.copiedAdapters])],
@@ -2107,12 +2201,20 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
     skillsSkipped: layers.skillsSkipped,
     wiredConfigs: [...(existing.did.wiredConfigs || []), ...layers.wiredConfigs],
     dshProfilesWired: families.has('dsh') ? true : existing.did.dshProfilesWired,
+    versionMarkerWritten: existing.did.versionMarkerWritten === true || versionMarkerWritten,
   };
-  writeInstallFile(tx, join(cwd, '.trust', 'onboarding.json'), serializeStamp({ components: existing.components, harness: existing.harness, routerVersion, consentedAt: existing.consentedAt, workflowChoice: existing.workflowChoice, did }));
   // The version marker doctor C6 reads — a refresh that skipped this left the
-  // doctor warning "stale" about an install it had just refreshed.
-  mkdirInstall(tx, join(cwd, '.trust'));
-  writeInstallFile(tx, join(cwd, '.trust', 'tna-version'), routerVersion);
+  // doctor warning "stale" about an install it had just refreshed. Never write
+  // an empty marker: an unknown payload version is absence of evidence, not a
+  // release identity.
+  writeInstallFile(tx, join(cwd, '.trust', 'onboarding.json'), serializeStamp({ components: existing.components, harness: existing.harness, routerVersion, consentedAt: existing.consentedAt, workflowChoice: existing.workflowChoice, did }));
+  const refreshReadinessRows = inspectLayerReadiness({ cwd, harness: existing.harness, components: existing.components });
+  const refreshHarnessState = harnessEnforcementState(refreshReadinessRows, existing.components);
+  const recordedRepositoryState = existing.did?.repositoryHooks?.state || (existing.did?.hooksPathSet ? 'active' : 'unverified');
+  const recordedRepositoryReason = existing.did?.repositoryHooks?.reason ? ` — ${existing.did.repositoryHooks.reason}` : '';
+  const repositoryLine = recordedRepositoryState === 'active' && !currentRepositoryHooksActive(cwd)
+    ? 'active recorded, but no complete hook currently resolves — stamp and filesystem disagree'
+    : recordedRepositoryState;
   return [
     '',
     'Receipt',
@@ -2120,6 +2222,8 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
     `  Refreshed: ${layers.refreshedAdapters.length} adapter(s) updated to the shipped copy; ${layers.copiedAdapters.length} newly installed.`,
     ...(layers.driftedAdapters.length ? [`  Drift: ${layers.driftedAdapters.length} adapter(s) still differ (write failed?) — re-run --refresh.`] : []),
     `  Skills: ${layers.skillsCopied.length} installed, ${layers.skillsSkipped.length} already present (left untouched).`,
+    `  Harness-level enforcement: ${refreshHarnessState}${layers.driftedAdapters.length ? ' — adapter drift remains' : ''}`,
+    `  Repository git-hook enforcement: ${repositoryLine}${recordedRepositoryReason}`,
     '  Next: node scripts/doctor.mjs to confirm every adapter is current.',
   ].join('\n');
 }
@@ -2197,7 +2301,7 @@ async function main() {
     const validConfigPath = (harness, normalized) => harness === 'dsh'
       ? normalized.includes('/.dsh/profiles/') && normalized.endsWith('/cordis.patch.yml')
       : expectedConfigFiles(harness).includes(normalized);
-    const removed = { overlays: [], hooksPath: false };
+    const removed = { overlays: [], hooksPath: false, versionMarker: false };
     for (const rawName of stamp.did.overlays || []) {
       // The stamp is an on-disk file treated as untrusted here: an overlay name
       // must survive a normalizeName round-trip EXACTLY (the same whitelist the
@@ -2423,6 +2527,10 @@ async function main() {
     if (stamp.did.hooksPathSet) {
       try { execFileSync('git', ['config', '--unset', 'core.hooksPath'], { cwd, stdio: 'pipe' }); removed.hooksPath = true; } catch { /* not set / not a repo */ }
     }
+    if (stamp.did.versionMarkerWritten) {
+      rmSync(join(cwd, '.trust', 'tna-version'), { force: true });
+      removed.versionMarker = true;
+    }
     if (ownershipDirty) {
       if (Object.keys(ownership.resources).length) {
         writeFileSync(ownershipState.path, serializeOwnershipRegistry(ownership));
@@ -2433,7 +2541,7 @@ async function main() {
     rmSync(stampPath, { force: true });
     console.log('Receipt');
     console.log(`  Consented: none — consent withdrawn (stamp removed).`);
-    console.log(`  Mapped: ${removed.overlays.length ? `removed overlays: ${removed.overlays.join(', ')}` : 'no overlays were created'}${removed.hooksPath ? '; core.hooksPath unset' : ''}`);
+    console.log(`  Mapped: ${removed.overlays.length ? `removed overlays: ${removed.overlays.join(', ')}` : 'no overlays were created'}${removed.hooksPath ? '; core.hooksPath unset' : ''}${removed.versionMarker ? '; .trust/tna-version removed' : ''}`);
     console.log('  Pending: none.');
     console.log('  Next: pre-existing files were left untouched; re-run node scripts/onboarding.mjs to onboard again.');
     process.exit(0);
