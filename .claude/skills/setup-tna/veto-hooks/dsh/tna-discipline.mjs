@@ -216,21 +216,22 @@ function mandatoryHits(prompt) {
 }
 
 /**
- * Resolve and evaluate the canonical registry-recommendation seam. The adapter
- * deliberately does not copy matcher logic: project/user payload copies are the
- * distribution surface, and absence degrades to silence (fail-open).
+ * Resolve the trusted user-level recommendation runtime. Project paths are scan
+ * data only, never module candidates; absence degrades to silence (fail-open).
  */
 function skillRecommendationText(prompt, cwd, exclude = []) {
   try {
     const clean = String(prompt ?? '');
     if (!clean.trim()) return '';
     const candidates = [
-      join(cwd, '.agents', 'skills', 'setup-tna', 'scripts', 'skill-recommendation.mjs'),
-      join(HOME, '.agents', 'skills', 'setup-tna', 'scripts', 'skill-recommendation.mjs'),
-      join(HOME, '.tna', 'plugin', 'scripts', 'skill-recommendation.mjs'),
-      join(HOME, '.claude', 'skills', 'setup-tna', 'scripts', 'skill-recommendation.mjs'),
-      join(HOME, '.config', 'opencode', 'skills', 'setup-tna', 'scripts', 'skill-recommendation.mjs'),
-    ];
+      ['.agents', 'skills', 'setup-tna', 'scripts'],
+      ['.dsh', 'skills', 'setup-tna', 'scripts'],
+      ['.omp', 'agent', 'skills', 'setup-tna', 'scripts'],
+      ['.pi', 'agent', 'skills', 'setup-tna', 'scripts'],
+      ['.tna', 'plugin', 'scripts'],
+      ['.claude', 'skills', 'setup-tna', 'scripts'],
+      ['.config', 'opencode', 'skills', 'setup-tna', 'scripts'],
+    ].map((parts) => join(HOME, ...parts, 'skill-recommendation.mjs'));
     const file = candidates.find((candidate) => existsSync(candidate));
     if (!file) return '';
     const mod = requireModule(file);

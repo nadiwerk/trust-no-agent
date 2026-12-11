@@ -21,13 +21,17 @@
  *
  * Zero dependencies. Run: node scripts/pi-discipline.test.mjs
  */
-import { copyFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { installTrustedHome } from './test-support/trusted-home.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
+
+installTrustedHome();
+
 const ADAPTER = join(ROOT, 'veto-hooks', 'pi', 'tna-discipline.ts');
 
 let failures = 0;
@@ -90,13 +94,8 @@ function makeRepo() {
   return dir;
 }
 
-/** Install the project-local recommendation payload plus one controlled skill. */
+/** Install one controlled project skill; the executable runtime is user-level. */
 function installRecommendationFixture(dir) {
-  const payload = join(dir, '.agents', 'skills', 'setup-tna', 'scripts');
-  mkdirSync(payload, { recursive: true });
-  for (const f of ['skill-registry.mjs', 'skill-matcher.mjs', 'skill-recommendation.mjs']) {
-    copyFileSync(join(ROOT, 'scripts', f), join(payload, f));
-  }
   const skill = join(dir, '.agents', 'skills', 'slice-it');
   mkdirSync(skill, { recursive: true });
   writeFileSync(join(skill, 'SKILL.md'), [
