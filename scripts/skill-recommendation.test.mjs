@@ -21,7 +21,7 @@ test('T1 seam exists with pure formatter and prompt entry point', () => {
   assert.ok(Number.isFinite(mod.RECOMMENDATION_BUDGET), 'budget constant exported');
 });
 
-test('T2 formatter recommends names with compact evidence, never skill bodies or paths', () => {
+test('T2 formatter recommends names only, never evidence, skill bodies, or paths', () => {
   if (!mod?.formatSkillRecommendations) return;
   const text = mod.formatSkillRecommendations([
     { name: 'slice-it', matched: ['creating branches'] },
@@ -30,7 +30,7 @@ test('T2 formatter recommends names with compact evidence, never skill bodies or
   assert.match(text, /skill recommendations/i);
   assert.match(text, /slice-it/);
   assert.match(text, /<tna-skill-rec>/, 'retry-safe marker wrapper present');
-  assert.match(text, /creating branches/);
+  assert.doesNotMatch(text, /creating branches|creating a pull request/);
   assert.doesNotMatch(text, /SKILL\.md|C:|\.agents[\/]skills|Classify says/i);
   assert.ok(text.length <= mod.RECOMMENDATION_BUDGET, `len=${text.length}`);
 });

@@ -55,6 +55,9 @@ jobs:
       - name: Skill recommendation formatter self-test
         run: node scripts/skill-recommendation.test.mjs
 
+      - name: Skill recommendation security regression self-test
+        run: node scripts/skill-recommendation-security.test.mjs
+
       - name: Skill-merge structural invariants self-test
         run: node scripts/skill-merge.test.mjs
 

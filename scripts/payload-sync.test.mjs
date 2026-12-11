@@ -85,8 +85,12 @@ const run = (args, cwd = ROOT) => {
   const normalizedList = r.out.replaceAll(String.fromCharCode(92), '/');
   check('D9 plugin script closure carries the recommendation modules',
     normalizedList.includes('script mirror: plugin/scripts/skill-recommendation.mjs') &&
-    normalizedList.includes('script mirror: plugin/scripts/skill-registry.mjs'),
-    r.out.split(String.fromCharCode(10)).filter((l) => l.includes('skill-')).slice(0, 8).join(' | '));
+    normalizedList.includes('script mirror: plugin/scripts/skill-registry.mjs') &&
+    normalizedList.includes('script mirror: plugin/scripts/skill-matcher.mjs') &&
+    normalizedList.includes('script mirror: .opencode/plugins/tna-gate/skill-recommendation.mjs') &&
+    normalizedList.includes('script mirror: .opencode/plugins/tna-gate/skill-registry.mjs') &&
+    normalizedList.includes('script mirror: .opencode/plugins/tna-gate/skill-matcher.mjs'),
+    r.out.split(String.fromCharCode(10)).filter((l) => l.includes('skill-')).slice(0, 12).join(' | '));
 
   // D7. Hermeticity (observed 2026-11-03). A payload-sync test run repaired the
   // REAL repo's plugin/scripts and .opencode mirrors as a side effect: the

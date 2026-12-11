@@ -19,6 +19,8 @@
 
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { isSafeSkillName } from './skill-matcher.mjs';
+export { SAFE_SKILL_NAME_RE, isSafeSkillName } from './skill-matcher.mjs';
 
 /** Well-known skill roots on this device class, in precedence order. */
 export function defaultSkillRoots({ projectDir, home } = {}) {
@@ -122,7 +124,7 @@ export function scanSkillDirs(roots) {
       let text;
       try { text = readFileSync(p, 'utf8'); } catch { continue; }
       const fm = parseFrontmatter(text);
-      if (!fm || seen.has(fm.name)) continue;
+      if (!fm || !isSafeSkillName(fm.name) || seen.has(fm.name)) continue;
       seen.set(fm.name, {
         name: fm.name,
         dir: join(p, '..'),

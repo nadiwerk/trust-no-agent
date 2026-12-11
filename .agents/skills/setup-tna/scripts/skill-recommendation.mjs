@@ -7,7 +7,7 @@
  * skill bodies.
  */
 import { defaultSkillRoots, scanSkillDirs } from './skill-registry.mjs';
-import { matchSkillTriggers } from './skill-matcher.mjs';
+import { isSafeSkillName, matchSkillTriggers } from './skill-matcher.mjs';
 
 export const RECOMMENDATION_CAP = 3;
 export const RECOMMENDATION_BUDGET = 500;
@@ -15,16 +15,11 @@ export const RECOMMENDATION_BUDGET = 500;
 const HEADER = 'trust-no-agent skill recommendations (registry signal — verify, not proof; names only):';
 const FOOTER = 'Load only a named skill if it applies; otherwise dismiss it visibly and proceed.';
 
-function clip(text, max) {
-  const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
-  return clean.length <= max ? clean : clean.slice(0, Math.max(0, max - 3)).trimEnd() + '...';
-}
-
 function renderLines(items) {
   return [
     '<tna-skill-rec>',
     HEADER,
-    ...items.map((hit) => `- \`${hit.name}\` — matched "${clip(hit.matched?.[0] ?? 'trigger', 56)}"`),
+    ...items.map((hit) => `- \`${hit.name}\``),
     FOOTER,
   ].join('\n');
 }
@@ -38,7 +33,7 @@ export function formatSkillRecommendations(hits, { cap = RECOMMENDATION_CAP, bud
   const seen = new Set();
   const unique = [];
   for (const hit of Array.isArray(hits) ? hits : []) {
-    if (!hit || typeof hit.name !== 'string' || !hit.name || seen.has(hit.name)) continue;
+    if (!hit || !isSafeSkillName(hit.name) || seen.has(hit.name)) continue;
     seen.add(hit.name);
     unique.push(hit);
   }

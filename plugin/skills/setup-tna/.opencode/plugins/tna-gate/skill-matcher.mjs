@@ -8,6 +8,12 @@
  * v1.1.0 ticket 2 so each source file stays under the repository token budget.
  */
 
+export const SAFE_SKILL_NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+export function isSafeSkillName(name) {
+  return typeof name === 'string' && SAFE_SKILL_NAME_RE.test(name);
+}
+
 /**
  * Negation markers, EN + ID. A keyword preceded by one of these (within the
  * token window below) is a DECLINED mention, not a domain match: "no commit
@@ -223,7 +229,7 @@ function slashIsNegated(lower, slash) {
 
 function prepareRegistry(skills) {
   return (Array.isArray(skills) ? skills : [])
-    .filter((s) => s && typeof s.name === 'string' && s.name)
+    .filter((s) => isSafeSkillName(s?.name))
     .map((skill) => ({
       name: skill.name,
       triggers: (Array.isArray(skill.triggers) ? skill.triggers : []).map((original) => ({
