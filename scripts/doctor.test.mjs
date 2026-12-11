@@ -963,7 +963,7 @@ These important skills must be loaded when appropriate.
   const textOf = (r) => String(r.stdout ?? '') + String(r.stderr ?? '');
   const everyLayerNamed = (text) => ['floor', 'mandatory-gate', 'veto', 'evidence-recorder', 'done-gate', 'ledger-append-only']
     .every((name) => new RegExp(`${name}:`).test(text));
-  const noFullVerdict = (text) => !/full-readiness|fully ready|OK:\s*installation healthy/i.test(text);
+  const noFullVerdict = (text) => !/full-readiness|fully ready|OK:\s*installation healthy|installation readiness full/i.test(text);
 
   {
     const fx = mkProject('doctor-t05-complete-');
@@ -974,10 +974,10 @@ These important skills must be loaded when appropriate.
       ins.status === 0 && /Readiness \(required layers\)/.test(text) && everyLayerNamed(text),
       `install=${ins.status} doctor=${r.status} out=${text.slice(-900)}`);
     check('T05f doctor distinguishes adapter self-test evidence from live host proof',
-      /adapter self-test:/.test(text) && /live host proof:\s*(open|unproven)/i.test(text),
+      /adapter self-test:/.test(text) && /live host proof:\s*(unattested|operator-attested)/i.test(text),
       `out=${text.slice(-700)}`);
-    check('T05g wired-but-not-live-proven layers still cap the doctor verdict',
-      /done-gate:\s*active/.test(text) && noFullVerdict(text) && /PARTIAL:\s*readiness/i.test(text),
+    check('T05g a correct install reaches full installation readiness while live proof stays separate',
+      /done-gate:\s*active/.test(text) && /installation readiness:\s*full/.test(text) && /OK:\s*installation readiness full; live host proof unattested/i.test(text),
       `out=${text.slice(-700)}`);
     rmSync(fx.dir, { recursive: true, force: true });
   }

@@ -128,6 +128,8 @@ const PAYLOAD_MAP = [
   ['plugin/scripts/goals.mjs', join(ROOT, 'scripts', 'goals.mjs')],
   ['plugin/scripts/onboarding.mjs', join(ROOT, 'scripts', 'onboarding.mjs')],
   ['plugin/scripts/onboarding-stamp.mjs', join(ROOT, 'scripts', 'onboarding-stamp.mjs')],
+  ['plugin/scripts/live-host-proof.mjs', join(ROOT, 'scripts', 'live-host-proof.mjs')],
+  ['plugin/scripts/plugin-readiness.mjs', join(ROOT, 'scripts', 'plugin-readiness.mjs')],
   ['plugin/scripts/receipt-enforcement.mjs', join(ROOT, 'scripts', 'receipt-enforcement.mjs')],
   ['plugin/scripts/action-gate.mjs', join(ROOT, 'scripts', 'action-gate.mjs')],
   ['plugin/scripts/mandatory-gate.mjs', join(ROOT, 'scripts', 'mandatory-gate.mjs')],
@@ -137,6 +139,8 @@ const PAYLOAD_MAP = [
   ['scripts/reinject.mjs', join(ROOT, 'scripts', 'reinject.mjs')],
   ['scripts/resume-brief.mjs', join(ROOT, 'scripts', 'resume-brief.mjs')],
   ['scripts/onboarding-stamp.mjs', join(ROOT, 'scripts', 'onboarding-stamp.mjs')],
+  ['scripts/live-host-proof.mjs', join(ROOT, 'scripts', 'live-host-proof.mjs')],
+  ['scripts/plugin-readiness.mjs', join(ROOT, 'scripts', 'plugin-readiness.mjs')],
 ];
 
 // OpenCode's install surface is the project plugin directory itself. It must

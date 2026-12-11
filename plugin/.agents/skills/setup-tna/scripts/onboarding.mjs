@@ -23,6 +23,8 @@ import { createInterface } from 'node:readline';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { COMPONENTS, serializeStamp, parseStamp } from './onboarding-stamp.mjs';
+import { writeLiveHostProof, readLiveHostProof, formatLiveHostProof, terminalSafeText } from './live-host-proof.mjs';
+import { pluginHarnessLayerState } from './plugin-readiness.mjs';
 export { serializeStamp, parseStamp };
 
 const STOPWORDS = new Set(['skill', 'the', 'and', 'for', 'with', 'from', 'into', 'that', 'this', 'how', 'what', 'when', 'your', 'you']);
@@ -250,7 +252,7 @@ export function tnaRuntimeDir() { return join(homedir(), '.tna'); }
 // every ./x.mjs reachable from gate-hook.mjs). If a new file joins the
 // closure, it joins this list — a missing file makes the gate fail-open on
 // every installed harness, silently.
-const GATE_RUNTIME = ['gate-hook', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'receipt-enforcement', 'action-gate', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals'];
+const GATE_RUNTIME = ['gate-hook', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'live-host-proof', 'plugin-readiness', 'receipt-enforcement', 'action-gate', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals'];
 
 function tnaAdapterPairs(harness) {
   const tna = tnaRuntimeDir();
@@ -1157,6 +1159,7 @@ export function registrationStatus(harness) {
   return { missing, evidence };
 }
 
+
 // ---- Layered readiness (first-install trust-layer AC11) ----
 // Consent and file presence are not readiness. This table is the shared honest
 // vocabulary used by the installer receipt and doctor: a layer is active only
@@ -1180,8 +1183,8 @@ const READINESS_SUPPORT = {
   omp: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: true, ledgerAppendOnly: true },
   pi: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: true, ledgerAppendOnly: true },
   dsh: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: true, ledgerAppendOnly: true },
-  opencode: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: false, ledgerAppendOnly: true },
-  claude: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: false, ledgerAppendOnly: true },
+  opencode: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: true, ledgerAppendOnly: true },
+  claude: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: true, ledgerAppendOnly: true },
   codex: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: false, ledgerAppendOnly: true },
 };
 
@@ -1248,32 +1251,73 @@ export function inspectLayerReadiness({ cwd, harness, components = null, groups 
       else state = userHarnessLayerState(key, harness, scan);
     } else if (harness === 'omp' || harness === 'pi' || harness === 'dsh') {
       state = copiedHarnessLayerState(key, harness, scan);
+    } else if (harness === 'opencode' || harness === 'claude' || harness === 'codex') {
+      const pluginState = pluginHarnessLayerState(key, harness, cwd, ROOT);
+      state = pluginState.state;
+      if (pluginState.reason) return { key, label, state, reason: pluginState.reason };
     }
     return { key, label, state };
   });
 }
 
 export function readinessBlockers(rows) {
-  return rows.filter((r) => r.state !== 'active').map((r) => `${r.label}=${r.state}`);
+  // Installation readiness is blocked by defects or missing proof of an
+  // installation surface — never by a harness limitation already named as
+  // unsupported, nor by a deliberate user decline. Those states stay visible
+  // in the rows without making every correct install partial by construction.
+  const defective = new Set(['missing', 'unverified', 'drift', 'unregistered', 'source-missing']);
+  return rows.filter((r) => defective.has(r.state)).map((r) => `${r.label}=${r.state}`);
+}
+
+export function installationReadinessVerdict(rows) {
+  const blockers = readinessBlockers(rows);
+  if (blockers.length) {
+    return {
+      state: 'partial',
+      detail: `partial — ${blockers.join(', ')}`,
+      summary: `partial — ${blockers.join(', ')}`,
+      blockers,
+    };
+  }
+  if (rows.some((row) => row.state === 'active')) {
+    return {
+      state: 'full',
+      detail: 'full — every supported, consented layer is active',
+      summary: 'full',
+      blockers,
+    };
+  }
+  if (rows.some((row) => row.state === 'declined')) {
+    return {
+      state: 'declined',
+      detail: 'declined — no supported, consented layer is active',
+      summary: 'declined — no supported, consented layer is active',
+      blockers,
+    };
+  }
+  return {
+    state: 'unsupported',
+    detail: 'unsupported — this harness has no supported mechanical enforcement surface',
+    summary: 'unsupported — this harness has no supported mechanical enforcement surface',
+    blockers,
+  };
 }
 
 /**
- * Format the layer table. `adapterSelfTest` must say exactly what probe ran;
- * when none ran, say so. Live host proof is always open: neither the
- * installer nor doctor is the host consuming the hook.
+ * Format the layer table. Installation readiness is the static/adapter-level
+ * verdict; live-host proof is a separate dimension and is either unattested
+ * or operator-attested — never silently treated as independent verification.
  */
-export function formatLayerReadiness(rows, { adapterSelfTest = 'not run' } = {}) {
+export function formatLayerReadiness(rows, { adapterSelfTest = 'not run', liveHostProof = null } = {}) {
   const lines = ['  Readiness (required layers):'];
-  for (const row of rows) lines.push(`    ${row.label}: ${row.state}`);
+  for (const row of rows) lines.push(`    ${row.label}: ${row.state}${row.reason && row.state !== 'active' ? ` — ${terminalSafeText(row.reason)}` : ''}`);
   lines.push(`    adapter self-test: ${adapterSelfTest} — adapter-level evidence only, not live host proof`);
-  lines.push('    live host proof: open — no live host session was exercised here');
-  // Neither the installer nor doctor is the host consuming the hook, so live
-  // host proof is always open and the verdict is partial by construction —
-  // stated explicitly, not produced by a branch whose else can never run
-  // (roast r1 F11). A future harness-owned proof surface re-adds the
-  // parameter and both verdicts when it can actually attest proof.
-  const parts = [...readinessBlockers(rows), 'live-host-proof=open'];
-  lines.push(`    Overall: partial readiness — ${parts.join(', ')}`);
+  const proof = liveHostProof || { state: 'unattested', reason: 'no live harness-session proof is recorded' };
+  const proofText = formatLiveHostProof(proof);
+  lines.push(`    live host proof: ${proofText}`);
+  const installation = installationReadinessVerdict(rows);
+  lines.push(`    installation readiness: ${installation.detail}`);
+  lines.push(`    Overall: installation readiness ${installation.summary}; live host proof ${proof.state}`);
   return lines;
 }
 
@@ -2139,7 +2183,8 @@ async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = ''
     if (driftedAdapters.length) console.log(`  Drift: ${driftedAdapters.length} adapter(s) differ from the shipped copy and were left untouched — re-run with --refresh.`);
     if (components.floor) console.log(`  Skills: ${skillsCopied.length} installed, ${skillsSkipped.length} already present (left untouched).`);
     const readinessRows = inspectLayerReadiness({ cwd, harness, components });
-    const readinessLines = formatLayerReadiness(readinessRows, { adapterSelfTest: components.hooks ? 'not run by installer' : 'not run — hooks declined' });
+    const liveHostProof = readLiveHostProof(cwd, { harness, expectedVersion: routerVersion });
+    const readinessLines = formatLayerReadiness(readinessRows, { adapterSelfTest: components.hooks ? 'not run by installer' : 'not run — hooks declined', liveHostProof });
     printReceipt({ components, routerVersion, harness, stamped: true, mapResult, hooksPathSet, repositoryHooks, consentSource, layers: layersLine, readinessLines, readinessRows });
     return 0;
   } catch (e) {
@@ -2210,6 +2255,8 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
   writeInstallFile(tx, join(cwd, '.trust', 'onboarding.json'), serializeStamp({ components: existing.components, harness: existing.harness, routerVersion, consentedAt: existing.consentedAt, workflowChoice: existing.workflowChoice, did }));
   const refreshReadinessRows = inspectLayerReadiness({ cwd, harness: existing.harness, components: existing.components });
   const refreshHarnessState = harnessEnforcementState(refreshReadinessRows, existing.components);
+  const refreshLiveHostProof = readLiveHostProof(cwd, { harness: existing.harness, expectedVersion: routerVersion });
+  const refreshReadinessLines = formatLayerReadiness(refreshReadinessRows, { adapterSelfTest: 'not run by refresh', liveHostProof: refreshLiveHostProof });
   const recordedRepositoryState = existing.did?.repositoryHooks?.state || (existing.did?.hooksPathSet ? 'active' : 'unverified');
   const recordedRepositoryReason = existing.did?.repositoryHooks?.reason ? ` — ${existing.did.repositoryHooks.reason}` : '';
   const repositoryLine = recordedRepositoryState === 'active' && !currentRepositoryHooksActive(cwd)
@@ -2224,6 +2271,7 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
     `  Skills: ${layers.skillsCopied.length} installed, ${layers.skillsSkipped.length} already present (left untouched).`,
     `  Harness-level enforcement: ${refreshHarnessState}${layers.driftedAdapters.length ? ' — adapter drift remains' : ''}`,
     `  Repository git-hook enforcement: ${repositoryLine}${recordedRepositoryReason}`,
+    ...refreshReadinessLines,
     '  Next: node scripts/doctor.mjs to confirm every adapter is current.',
   ].join('\n');
 }
@@ -2249,6 +2297,32 @@ function runRefreshInstall(args) {
 async function main() {
   const args = process.argv.slice(2);
   const cwd = process.cwd();
+
+  // --attest-live-host: record the operator's post-install, real-harness
+  // two-sided proof as an attestation artifact. This command validates the
+  // evidence file and writes machine-readable provenance; it cannot and does
+  // not claim to independently verify the historical harness session.
+  if (args.includes('--attest-live-host')) {
+    const valueAfter = (flag) => {
+      const i = args.indexOf(flag);
+      return i >= 0 && i + 1 < args.length ? args[i + 1] : '';
+    };
+    let stamp = null;
+    try { stamp = parseStamp(readFileSync(join(cwd, '.trust', 'onboarding.json'), 'utf8')); } catch { /* no stamp */ }
+    const harness = valueAfter('--harness') || stamp?.harness || detectHarness(cwd);
+    const evidence = valueAfter('--evidence');
+    try {
+      const proof = writeLiveHostProof(cwd, { harness, evidence, routerVersion: readRouterVersion() });
+      console.log(`Live host proof: operator attestation recorded for ${proof.harness} (router ${proof.routerVersion || 'unknown'}).`);
+      console.log(`  Evidence: ${proof.evidence}`);
+      console.log('  Scope: operator attestation, not independent verification — doctor will label it exactly that way.');
+      process.exit(0);
+    } catch (e) {
+      console.error(`Live host proof attestation failed: ${e && e.message ? e.message : e}`);
+      console.error('Run the two-sided deny-then-allow proof in a real harness session first, save the evidence inside this project, then retry. See docs/installation.md#live-host-proof-attestation.');
+      process.exit(1);
+    }
+  }
 
   // --undo: reverse exactly what onboarding did (ticket 06).
   if (args.includes('--undo')) {

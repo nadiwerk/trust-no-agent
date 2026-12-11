@@ -179,12 +179,12 @@ function stampOf(dir) {
   const fx = fixtureRepo('tna-install-state-opencode-', { harnessMarker: '.opencode' });
   const r = run(process.execPath, [ONB, '--from-chat', ALL], fx);
   check('AC8l onboarding succeeds for an opencode fixture', r.status === 0, r.out.slice(-700));
-  check('AC8m the receipt does not claim active harness-level enforcement while readiness is unverified',
-    !/Harness-level enforcement:\s*active\s*$/im.test(r.out) && /Harness-level enforcement:\s*(unverified|partial)/i.test(r.out),
+  check('AC8m the receipt claims active harness-level enforcement only when readiness is mechanically active',
+    /Harness-level enforcement:\s*active\s*$/im.test(r.out) && /installation readiness:\s*full/i.test(r.out),
     r.out.slice(-1200));
   const refresh = run(process.execPath, [ONB, '--refresh'], fx);
-  check('AC8o refresh does not claim active harness-level enforcement while readiness is unverified',
-    refresh.status === 0 && !/Harness-level enforcement:\s*active\s*$/im.test(refresh.out) && /Harness-level enforcement:\s*(unverified|partial)/i.test(refresh.out),
+  check('AC8o refresh claims active harness-level enforcement only when readiness is mechanically active',
+    refresh.status === 0 && /Harness-level enforcement:\s*active\s*$/im.test(refresh.out) && /installation readiness:\s*full/i.test(refresh.out),
     `status=${refresh.status} ${refresh.out.slice(-1000)}`);
   fx.cleanup();
 }

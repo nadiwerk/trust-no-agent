@@ -44,7 +44,8 @@ import { parseStamp } from './onboarding.mjs';
 // static import here meant the doctor died on the same load throw that made the
 // hook silent, i.e. exactly when its report mattered (2026-11-03).
 import { createHash } from 'node:crypto';
-import { detectHarness, adaptersFor, dshProfileDirs, detectInstalledAdapters, inspectLayerReadiness, formatLayerReadiness, readinessBlockers } from './onboarding.mjs';
+import { detectHarness, adaptersFor, dshProfileDirs, detectInstalledAdapters, inspectLayerReadiness, formatLayerReadiness, installationReadinessVerdict } from './onboarding.mjs';
+import { readLiveHostProof } from './live-host-proof.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_SKILLS = join(ROOT, 'skills');
@@ -717,11 +718,17 @@ const installedAdapterScan = detectInstalledAdapters(cwd);
 // verdict instead of being folded into "installation healthy".
 let readinessRows = [];
 let readinessLines = [];
+let liveHostProof = { state: 'unattested', reason: 'no live harness-session proof is recorded' };
 {
   let components = null;
-  try { components = parseStamp(readFileSync(join(cwd, '.trust', 'onboarding.json'), 'utf8'))?.components ?? null; } catch { /* no stamp */ }
+  let onboardingStamp = null;
+  try {
+    onboardingStamp = parseStamp(readFileSync(join(cwd, '.trust', 'onboarding.json'), 'utf8'));
+    components = onboardingStamp?.components ?? null;
+  } catch { /* no stamp */ }
   readinessRows = inspectLayerReadiness({ cwd, harness: readinessHarness, components, groups: installedAdapterScan.groups });
-  readinessLines = formatLayerReadiness(readinessRows, { adapterSelfTest: gateHookAdapterSelfTest });
+  liveHostProof = readLiveHostProof(cwd, { harness: readinessHarness, expectedVersion: onboardingStamp?.routerVersion ?? '' });
+  readinessLines = formatLayerReadiness(readinessRows, { adapterSelfTest: gateHookAdapterSelfTest, liveHostProof });
   console.log('');
   console.log('Layered readiness:');
   for (const line of readinessLines) console.log(line);
@@ -799,10 +806,17 @@ if (problems.length) {
   console.error(`FAIL: ${problems.length} installation gap(s), ${notes.length} warning(s)${knownNote}.`);
   process.exit(1);
 }
-// Doctor is an inspector, never the host consuming the hook — live host proof
-// is structurally open, so the verdict is partial by construction. There is
-// no "OK: installation healthy" branch by design (roast r1 F11): a verdict
-// that could never print must not exist as unreachable code.
-const parts = [...readinessBlockers(readinessRows), 'live-host-proof=open'];
-console.log(`PARTIAL: readiness — ${parts.join(', ')} (${notes.length} warning(s)).`);
+// Doctor is an inspector, never the host consuming the hook. Installation
+// readiness is therefore reported separately from live-host proof: a correct
+// install can reach full installation readiness while the live dimension stays
+// unattested or operator-attested rather than pretending to be independently
+// proven here.
+const installation = installationReadinessVerdict(readinessRows);
+if (installation.state === 'full') {
+  console.log(`OK: installation readiness full; live host proof ${liveHostProof.state} (${notes.length} warning(s)).`);
+} else if (installation.state === 'partial') {
+  console.log(`PARTIAL: installation readiness — ${installation.blockers.join(', ')}; live host proof ${liveHostProof.state} (${notes.length} warning(s)).`);
+} else {
+  console.log(`${installation.state.toUpperCase()}: installation readiness ${installation.summary}; live host proof ${liveHostProof.state} (${notes.length} warning(s)).`);
+}
 process.exit(0);

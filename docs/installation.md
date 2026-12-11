@@ -555,7 +555,7 @@ cp -r <trust-no-agent>/skills/*/* .agents/skills/       # workspace
 #   }
 # Layers wired: floor (SessionStart → reinject emits additionalContext),
 # mandatory-gate (UserPromptSubmit), veto + evidence recorder (Pre/PostToolUse).
-# No done-gate on this harness — the completion claim stays prose + ledger.
+# Done-gate is wired too: SessionStart resets the done-gate state, PostToolUse observes writes/verify-runs, and Stop evaluates/blocks unverified completion claims.
 # PROVEN LIVE two-sided 2026-11-24; the exec→bash tool mapping that makes the
 # allow side reachable is pinned by scripts/devin-hook.test.mjs.
 ```
@@ -585,6 +585,27 @@ Routing + skills install per the sections above; the *veto* wires separately per
 - **Devin — veto:** user-level adapter `~/.tna/veto-hooks/devin/hook.mjs` wired in Devin's `config.json` `hooks` — `reinject` (SessionStart floor), `gate-hook` (UserPromptSubmit mandatory-gate + Pre/PostToolUse veto & evidence). **Proven live two-sided 2026-11-24** — including the `exec`→`bash` mapping without which a test run never recorded evidence and the veto could only ever deny. Verify: `node scripts/devin-hook.test.mjs` exits 0.
 - **Antigravity (agy) — veto:** `tna-veto` group in `~/.gemini/config/hooks.json` (or project `.agents/hooks.json`) on Pre/PostToolUse; the adapter prints an explicit decision because agy fails CLOSED on empty output. **Proven live two-sided on agy 1.5.14, 2026-11-24.** Verify: `node scripts/antigravity-hook.test.mjs` exits 0.
 - **Gemini CLI — veto (doc-first):** `hooks.BeforeTool/AfterTool` in `~/.gemini/settings.json`; the adapter contract is written and tested but a live run on the real CLI is still open (free-tier). Reports as doc-first until a live two-sided run lands. Verify: `node scripts/gemini-hook.test.mjs` exits 0.
+
+---
+
+## Live-host proof attestation
+
+Installation readiness and live-host proof are separate verdicts. Doctor and onboarding can inspect files, byte currency, and hook registrations, but they are not the harness consuming those hooks; neither one can independently prove that a real session delivered the event and enforced the boundary. For Claude enablement, the static verdict applies the documented user → project → local → file-based managed precedence. Session-only `--settings`/`--add-dir` sources and server/MDM-delivered managed state are outside static file proof; they belong to the separate live-host dimension rather than being guessed.
+
+Before attesting live-host proof, run the two-sided proof in the real harness session:
+
+1. In a project with no fresh test evidence, ask the harness to perform a commit or another gated irreversible action. The harness hook must **deny** it.
+2. Run the relevant green test command through that same harness session so its recorder path writes fresh evidence. On a harness whose recorder is documented as unavailable, use that harness's documented explicit evidence door instead.
+3. Retry the same gated action. The harness hook must **allow** it now.
+4. Save the transcript excerpt or dated proof notes inside the project, for example as `.trust/live-proof.md`.
+
+Then record the attestation from the project root:
+
+```bash
+node <trust-no-agent>/scripts/onboarding.mjs --attest-live-host   --harness <harness>   --evidence .trust/live-proof.md
+```
+
+The command writes `.trust/live-host-proof.json`, binding the harness, router version, timestamp, and project-relative evidence file. This is **operator attestation, not independent verification**: the command validates that the evidence file exists and that the artifact is well-formed, but it cannot prove after the fact what happened inside the historical harness session. Doctor labels it exactly as `operator-attested`, never as independent proof. If the harness or router version does not match the current install, the attestation is treated as superseded and live-host proof returns to `unattested`.
 
 ---
 

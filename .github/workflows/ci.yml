@@ -340,6 +340,15 @@ jobs:
       - name: Onboarding install-state honesty
         run: node scripts/onboarding-install-state.test.mjs
 
+      - name: Readiness verdict separation
+        run: node scripts/readiness-verdicts.test.mjs
+
+      - name: Correct-install readiness matrix
+        run: node scripts/readiness-correct-install.test.mjs
+
+      - name: Plugin readiness registration
+        run: node scripts/plugin-readiness-registration.test.mjs
+
       - name: Evidence recorder door
         run: node scripts/record-evidence.test.mjs
 

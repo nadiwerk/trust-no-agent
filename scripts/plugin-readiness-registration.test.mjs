@@ -1,0 +1,165 @@
+#!/usr/bin/env node
+/**
+ * Plugin registration/enablement/trust correctness seams for Claude and Codex.
+ * Run: node scripts/plugin-readiness-registration.test.mjs
+ */
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  CODEX_VALID_TRUSTED_HASHES,
+  baseFixture,
+  runOnboarding,
+  rowsFor,
+  withHome,
+  installClaudeFixture,
+  installCodexFixture,
+} from './test-fixtures/readiness.mjs';
+
+const { codexCommandHookHash, claudePluginEnablement } = await import('./plugin-readiness.mjs');
+
+let failures = 0;
+const check = (label, cond, detail = '') => {
+  if (cond) console.log(`ok - ${label}`);
+  else { failures++; console.log(`FAIL - ${label}${detail ? ` :: ${detail}` : ''}`); }
+};
+
+// ---- RV11. Plugin enablement and current Codex hook trust are part of correctness ----
+{
+  const fx = baseFixture('tna-rv11-codex-implicit-', (dir, home) => installCodexFixture(home, { pluginEnabled: null }));
+  const install = runOnboarding(fx);
+  check('RV11a fixture install for implicit Codex enablement exits 0', install.status === 0, `${install.stdout ?? ''}${install.stderr ?? ''}`.slice(-300));
+  const rows = rowsFor(fx, 'codex');
+  const floor = rows.find((r) => r.key === 'floor');
+  check('RV11b an installed Codex plugin without explicit effective enablement is not called active',
+    floor?.state !== 'active' && /enabled|enablement/i.test(floor?.reason || ''),
+    JSON.stringify(floor));
+  rmSync(fx.dir, { recursive: true, force: true });
+}
+{
+  const staleHashes = Object.fromEntries(Object.entries(CODEX_VALID_TRUSTED_HASHES).map(([key]) => [key, 'sha256:0000000000000000000000000000000000000000000000000000000000000000']));
+  const fx = baseFixture('tna-rv11-codex-stale-trust-', (dir, home) => installCodexFixture(home, { trustedHashes: staleHashes }));
+  const install = runOnboarding(fx);
+  check('RV11c fixture install for stale Codex trust exits 0', install.status === 0, `${install.stdout ?? ''}${install.stderr ?? ''}`.slice(-300));
+  const rows = rowsFor(fx, 'codex');
+  const floor = rows.find((r) => r.key === 'floor');
+  check('RV11d a trusted_hash that does not match the current normalized hook definition is not active',
+    floor?.state !== 'active' && /hash|modified|stale|current/i.test(floor?.reason || ''),
+    JSON.stringify(floor));
+  rmSync(fx.dir, { recursive: true, force: true });
+}
+
+
+// ---- RV12. Claude payload presence is not enablement ----
+{
+  const fx = baseFixture('tna-rv12-claude-not-enabled-', (dir, home) => installClaudeFixture(home, { pluginEnabled: null }));
+  const install = runOnboarding(fx);
+  check('RV12a fixture install for Claude without enablement exits 0', install.status === 0, `${install.stdout ?? ''}${install.stderr ?? ''}`.slice(-300));
+  const rows = rowsFor(fx, 'claude');
+  const floor = rows.find((r) => r.key === 'floor');
+  check('RV12b an installed Claude plugin missing enabledPlugins registration is not called active',
+    floor?.state !== 'active' && /enabledPlugins/i.test(floor?.reason || ''),
+    JSON.stringify(floor));
+  rmSync(fx.dir, { recursive: true, force: true });
+}
+
+
+// ---- RV13. Claude effective enablement follows user → project → local precedence ----
+{
+  const fx = baseFixture('tna-rv13-claude-project-enable-', (dir, home) => {
+    installClaudeFixture(home, { pluginEnabled: false });
+    mkdirSync(join(dir, '.claude'), { recursive: true });
+    writeFileSync(join(dir, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'trust-no-agent@trust-no-agent': true } }, null, 2) + '\n');
+  });
+  const install = runOnboarding(fx);
+  check('RV13a fixture install for project-enabled Claude plugin exits 0', install.status === 0, `${install.stdout ?? ''}${install.stderr ?? ''}`.slice(-300));
+  const rows = rowsFor(fx, 'claude');
+  check('RV13b project-scope enabledPlugins=true overrides a user-scope false',
+    rows.find((r) => r.key === 'floor')?.state === 'active',
+    JSON.stringify(rows.find((r) => r.key === 'floor')));
+  rmSync(fx.dir, { recursive: true, force: true });
+}
+{
+  const fx = baseFixture('tna-rv13-claude-local-disable-', (dir, home) => {
+    installClaudeFixture(home, { pluginEnabled: true });
+    mkdirSync(join(dir, '.claude'), { recursive: true });
+    writeFileSync(join(dir, '.claude', 'settings.local.json'), JSON.stringify({ enabledPlugins: { 'trust-no-agent@trust-no-agent': false } }, null, 2) + '\n');
+  });
+  const install = runOnboarding(fx);
+  check('RV13c fixture install for locally disabled Claude plugin exits 0', install.status === 0, `${install.stdout ?? ''}${install.stderr ?? ''}`.slice(-300));
+  const rows = rowsFor(fx, 'claude');
+  const floor = rows.find((r) => r.key === 'floor');
+  check('RV13d local-scope enabledPlugins=false overrides a user-scope true',
+    floor?.state !== 'active' && /local|disabled/i.test(floor?.reason || ''),
+    JSON.stringify(floor));
+  rmSync(fx.dir, { recursive: true, force: true });
+}
+
+
+// ---- RV14. Codex trust is per hook handler, not a blanket event truth ----
+{
+  const mixedHashes = {
+    ...CODEX_VALID_TRUSTED_HASHES,
+    'pre_tool_use:0:0': 'sha256:0000000000000000000000000000000000000000000000000000000000000000',
+  };
+  const fx = baseFixture('tna-rv14-codex-per-handler-', (dir, home) => installCodexFixture(home, { trustedHashes: mixedHashes }));
+  const install = runOnboarding(fx);
+  check('RV14a fixture install for mixed Codex trust exits 0', install.status === 0, `${install.stdout ?? ''}${install.stderr ?? ''}`.slice(-300));
+  const rows = rowsFor(fx, 'codex');
+  const states = Object.fromEntries(rows.map((r) => [r.key, r.state]));
+  const veto = rows.find((r) => r.key === 'veto');
+  check('RV14b a valid SessionStart trust does not launder a stale PreToolUse trust',
+    states.floor === 'active' && states.veto !== 'active' && /stale|current normalized/i.test(veto?.reason || ''),
+    JSON.stringify(rows));
+  rmSync(fx.dir, { recursive: true, force: true });
+}
+
+// ---- RV15. Codex normalization matches independently measured hook hashes ----
+// AgEnD pinned this value against real Codex `hooks/list currentHash` output
+// on 0.169.0 and 0.174.0. The literal is external evidence, not a value
+// recomputed from this implementation.
+check('RV15a Codex normalized hook hashing matches a real currentHash vector',
+  typeof codexCommandHookHash === 'function' &&
+  codexCommandHookHash('pre_tool_use', { matcher: 'Bash' }, {
+    type: 'command',
+    command: "'/usr/bin/node' '/tmp/x/danger-guard.js'",
+    timeout: 10,
+  }) === 'sha256:5b2835b6beff02e0fdc440359db0f932ac94773e57b36f96a1faab2eed7e5ff0',
+  typeof codexCommandHookHash === 'function' ? codexCommandHookHash('pre_tool_use', { matcher: 'Bash' }, { type: 'command', command: "'/usr/bin/node' '/tmp/x/danger-guard.js'", timeout: 10 }) : 'missing export');
+
+// ---- RV16. Claude managed settings outrank user/project/local enablement ----
+// Session-only --settings/--add-dir sources are not static installation state.
+// File-based managed settings are static state and force-enable or block the
+// plugin above every writable user/project scope.
+{
+  const fx = baseFixture('tna-rv16-managed-block-', (dir) => {
+    mkdirSync(join(dir, '.claude'), { recursive: true });
+    writeFileSync(join(dir, '.claude', 'settings.local.json'), JSON.stringify({ enabledPlugins: { 'trust-no-agent@trust-no-agent': true } }) + '\n');
+  });
+  mkdirSync(join(fx.home, '.claude'), { recursive: true });
+  writeFileSync(join(fx.home, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'trust-no-agent@trust-no-agent': true } }) + '\n');
+  const managed = join(fx.dir, 'managed-settings.json');
+  writeFileSync(managed, JSON.stringify({ enabledPlugins: { 'trust-no-agent@trust-no-agent': false } }) + '\n');
+  const verdict = typeof claudePluginEnablement === 'function'
+    ? withHome(fx.home, () => claudePluginEnablement(fx.dir, { managedFile: managed }))
+    : null;
+  check('RV16a managed enabledPlugins=false blocks a locally enabled Claude plugin',
+    verdict?.state === 'disabled' && /managed/.test(verdict.reason ?? ''), JSON.stringify(verdict));
+  rmSync(fx.dir, { recursive: true, force: true });
+}
+{
+  const fx = baseFixture('tna-rv16-managed-force-', (dir) => {
+    mkdirSync(join(dir, '.claude'), { recursive: true });
+    writeFileSync(join(dir, '.claude', 'settings.local.json'), JSON.stringify({ enabledPlugins: { 'trust-no-agent@trust-no-agent': false } }) + '\n');
+  });
+  const managed = join(fx.dir, 'managed-settings.json');
+  writeFileSync(managed, JSON.stringify({ enabledPlugins: { 'trust-no-agent@trust-no-agent': true } }) + '\n');
+  const verdict = typeof claudePluginEnablement === 'function'
+    ? withHome(fx.home, () => claudePluginEnablement(fx.dir, { managedFile: managed }))
+    : null;
+  check('RV16b managed enabledPlugins=true force-enables over a local false',
+    verdict?.state === 'enabled' && verdict?.scope === 'managed', JSON.stringify(verdict));
+  rmSync(fx.dir, { recursive: true, force: true });
+}
+
+console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
+process.exit(failures === 0 ? 0 : 1);

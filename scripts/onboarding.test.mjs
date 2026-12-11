@@ -1674,8 +1674,8 @@ const put = (root, name, text) => {
       && /evidence-recorder:\s*declined/.test(text),
       `status=${r.status} out=${text.slice(-700)}`);
     check('T05b a hooks-declined install never emits a full-readiness verdict',
-      !/full-readiness|fully ready|installation healthy/i.test(text)
-      && /Overall:\s*partial readiness/i.test(text),
+      !/full-readiness|fully ready|installation healthy|installation readiness full/i.test(text)
+      && /Overall:\s*installation readiness partial/i.test(text),
       `status=${r.status} out=${text.slice(-500)}`);
     rmSync(fx.dir, { recursive: true, force: true });
   }
@@ -1687,12 +1687,13 @@ const put = (root, name, text) => {
     check('T05c a complete install names every required layer in its receipt',
       r.status === 0 && /Readiness \(required layers\)/.test(text) && namesEveryLayer(text),
       `status=${r.status} out=${text.slice(-800)}`);
-    check('T05d the strongest honest verdict never overclaims: wired yes, live-proven never',
+    check('T05d a complete install reaches installation readiness without overclaiming live proof',
       /done-gate:\s*active/.test(text)
       && /adapter self-test:/.test(text)
-      && /live host proof:\s*(open|unproven)/i.test(text)
-      && /Overall:\s*partial readiness/i.test(text)
-      && !/full-readiness|fully ready|installation healthy/i.test(text),
+      && /live host proof:\s*unattested/i.test(text)
+      && /installation readiness:\s*full/.test(text)
+      && /Overall:\s*installation readiness full; live host proof unattested/i.test(text)
+      && !/installation readiness partial/i.test(text),
       `status=${r.status} out=${text.slice(-800)}`);
     rmSync(fx.dir, { recursive: true, force: true });
   }

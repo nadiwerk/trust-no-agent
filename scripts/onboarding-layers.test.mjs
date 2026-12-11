@@ -245,6 +245,8 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     writeFileSync(join(repo, 'veto-hooks', 'pi', 'tna-veto.ts'), 'export const x = 1;\n');
     writeFileSync(join(repo, 'plugin', 'scripts', 'onboarding.mjs'), readFileSync(join(ROOT, 'scripts', 'onboarding.mjs'), 'utf8'));
     writeFileSync(join(repo, 'plugin', 'scripts', 'onboarding-stamp.mjs'), readFileSync(join(ROOT, 'scripts', 'onboarding-stamp.mjs'), 'utf8'));
+    writeFileSync(join(repo, 'plugin', 'scripts', 'live-host-proof.mjs'), readFileSync(join(ROOT, 'scripts', 'live-host-proof.mjs'), 'utf8'));
+    writeFileSync(join(repo, 'plugin', 'scripts', 'plugin-readiness.mjs'), readFileSync(join(ROOT, 'scripts', 'plugin-readiness.mjs'), 'utf8'));
     const proj = join(dir, 'proj');
     mkdirSync(join(proj, '.pi', 'extensions'), { recursive: true });
     writeFileSync(join(proj, '.pi', 'extensions', 'tna-veto.ts'), 'export const x = 1;\n');
@@ -471,7 +473,7 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     const missingGateHook = join(home, '.tna', 'plugin', 'scripts', 'gate-hook.mjs');
     const missingReinject = join(home, '.tna', 'scripts', 'reinject.mjs');
     check('T02a runtime evidence makes every required missing runtime file visible',
-      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 23,
+      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 25,
       JSON.stringify(runtime ?? null).slice(0, 500));
     check('T02b missing runtime rows carry their exact destination paths',
       Boolean(runtime) && runtime.adapters.some((a) => a.state === 'missing' && a.path === missingGateHook)
