@@ -337,6 +337,12 @@ jobs:
       - name: Onboarding layers
         run: node scripts/onboarding-layers.test.mjs
 
+      - name: Onboarding test isolation
+        run: node scripts/onboarding-test-isolation.test.mjs
+
+      - name: Ownership registry audit and prune
+        run: node scripts/ownership-prune.test.mjs
+
       - name: Onboarding refresh
         run: node scripts/onboarding-refresh.test.mjs
 

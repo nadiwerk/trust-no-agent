@@ -210,5 +210,19 @@ for (const harness of ['claude', 'codex']) {
   rmSync(fx.dir, { recursive: true, force: true });
 }
 
+// ---- HM11. Empty dsh fallback residue is not an active harness ----
+{
+  const fx = baseFixture('tna-doctor-empty-dsh-', (dir) => {
+    spawnSync('git', ['init', '-q'], { cwd: dir });
+    mkdirSync(join(dir, '.dsh', 'profiles', 'acp'), { recursive: true });
+  });
+  const r = runDoctor(fx, { PATH: pathWithoutHarnessBinaries() });
+  const dsh = section(r.out, 'dsh');
+  check('HM11 empty dsh fallback residue is not an active harness',
+    !dsh && !/dsh:floor=missing/.test(r.out),
+    r.out.split('\n').filter((l) => /dsh|dormant|defect/.test(l)).join(' | ').slice(-1200));
+  rmSync(fx.dir, { recursive: true, force: true });
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
 process.exit(failures === 0 ? 0 : 1);

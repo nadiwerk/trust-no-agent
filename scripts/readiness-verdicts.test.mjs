@@ -31,6 +31,12 @@ const rowsForCompleteInstall = [
   { key: 'ledgerAppendOnly', label: 'ledger-append-only', state: 'active' },
 ];
 
+const isolatedEnv = (dir) => {
+  const home = join(dir, 'home');
+  mkdirSync(home, { recursive: true });
+  return { ...process.env, HOME: home, USERPROFILE: home, APPDATA: home, CLAUDE_PLUGIN_ROOT: '' };
+};
+
 // ---- RV1. Installation readiness is a separate verdict from live-host proof ----
 {
   const text = formatLayerReadiness(rowsForCompleteInstall, { adapterSelfTest: 'fixture probe' }).join('\n');
@@ -72,7 +78,7 @@ const rowsForCompleteInstall = [
   mkdirSync(join(dir, '.trust'), { recursive: true });
   writeFileSync(join(dir, '.trust', 'live-proof.md'), '# two-sided proof\ndeny observed, green run recorded, allow observed\n');
   const attest = spawnSync(process.execPath, [join(HERE, 'onboarding.mjs'), '--attest-live-host', '--harness', 'pi', '--evidence', '.trust/live-proof.md'], {
-    cwd: dir, encoding: 'utf8', timeout: 30000,
+    cwd: dir, input: '', encoding: 'utf8', timeout: 30000, env: isolatedEnv(dir),
   });
   const proofPath = join(dir, '.trust', 'live-host-proof.json');
   check('RV4a the documented attestation command exits 0 after a two-sided proof evidence file exists',
@@ -90,7 +96,7 @@ const rowsForCompleteInstall = [
 {
   const dir = mkdtempSync(join(tmpdir(), 'tna-rv4-missing-'));
   const attest = spawnSync(process.execPath, [join(HERE, 'onboarding.mjs'), '--attest-live-host', '--harness', 'pi', '--evidence', '.trust/absent.md'], {
-    cwd: dir, encoding: 'utf8', timeout: 30000,
+    cwd: dir, input: '', encoding: 'utf8', timeout: 30000, env: isolatedEnv(dir),
   });
   check('RV4e attestation without an evidence file fails instead of fabricating proof',
     attest.status !== 0 && !existsSync(join(dir, '.trust', 'live-host-proof.json'))
@@ -139,7 +145,7 @@ const rowsForCompleteInstall = [
   const evilName = '.trust/evil\u001bproof.md';
   writeFileSync(join(dir, evilName), 'deny then allow\n');
   const attest = spawnSync(process.execPath, [join(HERE, 'onboarding.mjs'), '--attest-live-host', '--harness', 'pi', '--evidence', evilName], {
-    cwd: dir, encoding: 'utf8', timeout: 30000,
+    cwd: dir, input: '', encoding: 'utf8', timeout: 30000, env: isolatedEnv(dir),
   });
   check('RV8a attestation rejects control characters in the evidence path instead of writing a terminal payload',
     attest.status !== 0 && /control/i.test(`${attest.stdout ?? ''}${attest.stderr ?? ''}`) && !existsSync(join(dir, '.trust', 'live-host-proof.json')),
@@ -179,7 +185,7 @@ const rowsForCompleteInstall = [
   const install = runOnboarding(fx);
   check('RV9a fixture install for refresh reporting exits 0', install.status === 0, `${install.stdout ?? ''}${install.stderr ?? ''}`.slice(-300));
   const refresh = spawnSync(process.execPath, [join(HERE, 'onboarding.mjs'), '--refresh'], {
-    cwd: fx.dir, encoding: 'utf8', timeout: 120000,
+    cwd: fx.dir, input: '', encoding: 'utf8', timeout: 120000,
     env: { ...process.env, HOME: fx.home, USERPROFILE: fx.home, APPDATA: fx.home, CLAUDE_PLUGIN_ROOT: '' },
   });
   const out = `${refresh.stdout ?? ''}${refresh.stderr ?? ''}`;
@@ -196,13 +202,13 @@ const rowsForCompleteInstall = [
   const dir = mkdtempSync(join(tmpdir(), 'tna-rv10-versionless-'));
   const payloadScripts = join(dir, 'payload', 'scripts');
   mkdirSync(payloadScripts, { recursive: true });
-  for (const file of ['onboarding.mjs', 'onboarding-stamp.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs', 'upgrade-migration.mjs']) {
+  for (const file of ['onboarding.mjs', 'onboarding-stamp.mjs', 'ownership-registry.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs', 'upgrade-migration.mjs']) {
     writeFileSync(join(payloadScripts, file), readFileSync(join(HERE, file), 'utf8'));
   }
   mkdirSync(join(dir, '.trust'), { recursive: true });
   writeFileSync(join(dir, '.trust', 'live-proof.md'), 'deny then allow\n');
   const attest = spawnSync(process.execPath, [join(payloadScripts, 'onboarding.mjs'), '--attest-live-host', '--harness', 'pi', '--evidence', '.trust/live-proof.md'], {
-    cwd: dir, encoding: 'utf8', timeout: 30000,
+    cwd: dir, input: '', encoding: 'utf8', timeout: 30000, env: isolatedEnv(dir),
   });
   check('RV10a a versionless inspector refuses to write an unbound live-proof artifact',
     attest.status !== 0 && !existsSync(join(dir, '.trust', 'live-host-proof.json')),

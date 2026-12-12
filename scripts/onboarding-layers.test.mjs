@@ -52,7 +52,7 @@ function onboard(dir, harnessDir, answers) {
   const fakeHome = join(dir, 'home');
   mkdirSync(fakeHome, { recursive: true });
   const r = spawnSync(process.execPath, [ONB, '--from-chat', JSON.stringify(answers)], {
-    cwd: dir, encoding: 'utf8', timeout: 120000,
+    cwd: dir, input: '', encoding: 'utf8', timeout: 120000,
     env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, APPDATA: fakeHome, CLAUDE_PLUGIN_ROOT: '' },
   });
   return { status: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
@@ -124,7 +124,7 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     existsSync(join(ext, 'tna-veto.ts')) && existsSync(join(ext, 'tna-discipline.ts')));
 
   const r2 = spawnSync(process.execPath, [ONB, '--undo'], {
-    cwd: dir, encoding: 'utf8', timeout: 120000,
+    cwd: dir, input: '', encoding: 'utf8', timeout: 120000,
     env: { ...process.env, HOME: join(dir, 'home'), USERPROFILE: join(dir, 'home') },
   });
   check('AC4c undo exits 0', r2.status === 0, `${r2.stdout ?? ''}${r2.stderr ?? ''}`.slice(-300));
@@ -244,7 +244,7 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     mkdirSync(join(repo, 'veto-hooks', 'pi'), { recursive: true });
     mkdirSync(join(repo, 'plugin', 'scripts'), { recursive: true });
     writeFileSync(join(repo, 'veto-hooks', 'pi', 'tna-veto.ts'), 'export const x = 1;\n');
-    for (const file of ['onboarding.mjs', 'onboarding-stamp.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs', 'upgrade-migration.mjs']) {
+    for (const file of ['onboarding.mjs', 'onboarding-stamp.mjs', 'ownership-registry.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs', 'upgrade-migration.mjs']) {
       writeFileSync(join(repo, 'plugin', 'scripts', file), readFileSync(join(ROOT, 'scripts', file), 'utf8'));
     }
     const proj = join(dir, 'proj');
@@ -416,7 +416,7 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
   check('AC9b tna-veto group present before undo', /"tna-veto"/.test(readFileSync(hooksFile, 'utf8')));
 
   const r2 = spawnSync(process.execPath, [ONB, '--undo'], {
-    cwd: dir, encoding: 'utf8', timeout: 120000,
+    cwd: dir, input: '', encoding: 'utf8', timeout: 120000,
     env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: home },
   });
   check('AC9c undo exits 0', r2.status === 0, `${r2.stdout ?? ''}${r2.stderr ?? ''}`.slice(-300));
@@ -473,7 +473,7 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     const missingGateHook = join(home, '.tna', 'plugin', 'scripts', 'gate-hook.mjs');
     const missingReinject = join(home, '.tna', 'scripts', 'reinject.mjs');
     check('T02a runtime evidence makes every required missing runtime file visible',
-      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 28,
+      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 29,
       JSON.stringify(runtime ?? null).slice(0, 500));
     check('T02b missing runtime rows carry their exact destination paths',
       Boolean(runtime) && runtime.adapters.some((a) => a.state === 'missing' && a.path === missingGateHook)

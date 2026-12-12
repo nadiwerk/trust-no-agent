@@ -419,7 +419,7 @@ const resultText = (text) => ({ isError: false, content: [{ type: 'text', text }
 
   const answers = JSON.stringify({ components: { floor: true, hooks: true, overlays: false, evidenceGate: true }, mapSkills: [] });
   const r = spawnSync(process.execPath, [join(payload, 'scripts', 'onboarding.mjs'), '--from-chat', answers], {
-    cwd: repo, encoding: 'utf8', timeout: 120000,
+    cwd: repo, input: '', encoding: 'utf8', timeout: 120000,
     env: { ...process.env, HOME: join(sandbox, 'home'), USERPROFILE: join(sandbox, 'home') },
   });
   const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;

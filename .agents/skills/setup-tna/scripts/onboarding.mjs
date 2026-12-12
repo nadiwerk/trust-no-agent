@@ -26,6 +26,7 @@ import { COMPONENTS, serializeStamp, parseStamp } from './onboarding-stamp.mjs';
 import { writeLiveHostProof, readLiveHostProof, formatLiveHostProof, terminalSafeText } from './live-host-proof.mjs';
 import { pluginHarnessLayerState } from './plugin-readiness.mjs';
 import { openCodeVetoInstallPlan } from './opencode-wiring.mjs';
+import { normalizePathKey, ownershipRegistryPath, readOwnershipRegistry, serializeOwnershipRegistry, runOwnershipCli } from './ownership-registry.mjs';
 import * as m from './upgrade-migration.mjs';
 export { serializeStamp, parseStamp };
 
@@ -163,13 +164,40 @@ const PROJECT_FILE_MARKERS = [
   ['.agents/hooks.json', 'antigravity'], ['.gemini/settings.json', 'gemini'],
 ];
 
+/** A dsh profile is a directory carrying one of its config files. */
+function isDshProfileDir(dir) {
+  return existsSync(join(dir, 'cordis.patch.yml'))
+    || existsSync(join(dir, 'cordis.yml'))
+    || existsSync(join(dir, 'package.json'));
+}
+
+/** True when `profilesRoot` holds at least one real dsh profile. */
+export function hasDshProfileAt(profilesRoot) {
+  if (!existsSync(profilesRoot)) return false;
+  try {
+    return readdirSync(profilesRoot, { withFileTypes: true }).some((entry) => entry.isDirectory() && isDshProfileDir(join(profilesRoot, entry.name)));
+  } catch {
+    return false;
+  }
+}
+
+function hasProjectMarker(cwd, dir, name) {
+  if (name !== 'dsh') return existsSync(join(cwd, dir));
+  // A bare `.dsh` directory is an intentional project marker (the installer
+  // creates the acp fallback). A `.dsh/profiles` tree with no real profile is
+  // installer residue, not evidence of a harness.
+  if (!existsSync(join(cwd, '.dsh'))) return false;
+  const profiles = join(cwd, '.dsh', 'profiles');
+  return !existsSync(profiles) || hasDshProfileAt(profiles);
+}
+
 /** Every home-level harness present on this machine, in primary-priority order. */
 function homeHarnesses() {
   const home = homedir();
   const out = [];
-  // DeepSeek Harness keeps its profiles under ~/.dsh; the marker is the profiles
-  // dir, since a bare ~/.dsh can exist from a stray write.
-  if (existsSync(join(home, '.dsh', 'profiles'))) out.push('dsh');
+  // DeepSeek Harness keeps its profiles under ~/.dsh; a bare profiles dir with
+  // no real profile is residue from an installer fallback, not a harness.
+  if (hasDshProfileAt(join(home, '.dsh', 'profiles'))) out.push('dsh');
   if (existsSync(join(home, '.codex', 'config.toml'))) out.push('codex');
   if (process.env.CLAUDE_PLUGIN_ROOT || existsSync(join(home, '.claude'))) out.push('claude');
   if (existsSync(join(home, '.omo'))) out.push('omo');
@@ -185,7 +213,7 @@ function homeHarnesses() {
 export function detectHarnessFamilies(cwd) {
   const found = [];
   for (const [dir, name] of PROJECT_MARKERS) {
-    if (existsSync(join(cwd, dir))) found.push(name);
+    if (hasProjectMarker(cwd, dir, name)) found.push(name);
   }
   for (const [file, name] of PROJECT_FILE_MARKERS) {
     if (existsSync(join(cwd, file))) found.push(name);
@@ -206,7 +234,7 @@ export function detectHarness(cwd) {
   // harness's tree regardless of the user's home dirs (several harnesses share
   // a machine; the home checks below are the fallback, not the authority).
   for (const [dir, name] of PROJECT_MARKERS) {
-    if (existsSync(join(cwd, dir))) return name;
+    if (hasProjectMarker(cwd, dir, name)) return name;
   }
   for (const [file, name] of PROJECT_FILE_MARKERS) {
     if (existsSync(join(cwd, file))) return name;
@@ -254,7 +282,7 @@ export function tnaRuntimeDir() { return join(homedir(), '.tna'); }
 // Shared gate-runtime modules copied beside installed adapters. If a new
 // runtime dependency joins these consumers, it joins this list — a missing
 // file makes the gate fail-open on every installed harness, silently.
-const GATE_RUNTIME = ['gate-hook', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'live-host-proof', 'plugin-readiness', 'codex-readiness', 'opencode-wiring', 'upgrade-migration', 'receipt-enforcement', 'action-gate', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals'];
+const GATE_RUNTIME = ['gate-hook', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'ownership-registry', 'live-host-proof', 'plugin-readiness', 'codex-readiness', 'opencode-wiring', 'upgrade-migration', 'receipt-enforcement', 'action-gate', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals'];
 
 function tnaAdapterPairs(harness) {
   const tna = tnaRuntimeDir();
@@ -681,14 +709,6 @@ function dirHash(root) {
   try { walk(root, ''); return h.digest('hex'); } catch { return ''; }
 }
 
-function normalizePathKey(path) {
-  return resolve(String(path)).replace(/\\/g, '/');
-}
-
-function ownershipRegistryPath() {
-  return join(tnaRuntimeDir(), 'ownership.json');
-}
-
 function fileResourceKey(path) {
   return `file:${normalizePathKey(path)}`;
 }
@@ -699,80 +719,6 @@ function dirResourceKey(path) {
 
 function configResourceKey(harness, file) {
   return `config:${harness}:${normalizePathKey(file)}`;
-}
-
-function emptyOwnershipRegistry() {
-  return { schema: 1, resources: {} };
-}
-
-function parseOwnershipRegistry(text) {
-  let obj;
-  try { obj = JSON.parse(String(text || '')); } catch { return null; }
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj) || obj.schema !== 1) return null;
-  if (!obj.resources || typeof obj.resources !== 'object' || Array.isArray(obj.resources)) return null;
-  const resources = {};
-  for (const [key, value] of Object.entries(obj.resources)) {
-    if (!key || typeof key !== 'string' || !value || typeof value !== 'object' || Array.isArray(value)) return null;
-    const owners = value.owners;
-    if (!Array.isArray(owners) || owners.length === 0 || owners.some((owner) => typeof owner !== 'string' || !owner)) return null;
-    if (new Set(owners).size !== owners.length) return null;
-    if (key.startsWith('file:')) {
-      if (value.kind !== 'file' || typeof value.hash !== 'string' || !/^[0-9a-f]{64}$/.test(value.hash)) return null;
-      resources[key] = { kind: 'file', owners: [...owners], hash: value.hash };
-      continue;
-    }
-    if (key.startsWith('dir:')) {
-      if (value.kind !== 'dir' || typeof value.hash !== 'string' || !/^[0-9a-f]{64}$/.test(value.hash)) return null;
-      resources[key] = { kind: 'dir', owners: [...owners], hash: value.hash };
-      continue;
-    }
-    if (key.startsWith('config:')) {
-      if (value.kind !== 'config' || typeof value.harness !== 'string' || !value.harness || typeof value.file !== 'string' || !value.file) return null;
-      // Per-entry provenance (roast r1 F3): which config entries each owner
-      // project wired or relies on. Absent on pre-F3 records — parses as {}.
-      const entries = {};
-      if (value.entries !== undefined) {
-        if (!value.entries || typeof value.entries !== 'object' || Array.isArray(value.entries)) return null;
-        for (const [eid, eowners] of Object.entries(value.entries)) {
-          if (!eid || !Array.isArray(eowners) || eowners.length === 0
-            || eowners.some((o) => typeof o !== 'string' || !o) || new Set(eowners).size !== eowners.length) return null;
-          entries[eid] = [...eowners];
-        }
-      }
-      resources[key] = { kind: 'config', owners: [...owners], harness: value.harness, file: value.file, entries };
-      continue;
-    }
-    return null;
-  }
-  return { schema: 1, resources };
-}
-
-function readOwnershipRegistry() {
-  const path = ownershipRegistryPath();
-  if (!existsSync(path)) return { path, existed: false, registry: emptyOwnershipRegistry(), error: null };
-  let parsed = null;
-  try { parsed = parseOwnershipRegistry(readFileSync(path, 'utf8')); } catch { parsed = null; }
-  if (!parsed) return { path, existed: true, registry: null, error: `malformed shared ownership record: ${path}` };
-  return { path, existed: true, registry: parsed, error: null };
-}
-
-function serializeOwnershipRegistry(registry) {
-  const resources = {};
-  for (const key of Object.keys(registry.resources).sort()) {
-    const resource = registry.resources[key];
-    const owners = [...resource.owners].sort();
-    if (resource.kind === 'config') {
-      const entryClaims = {};
-      for (const eid of Object.keys(resource.entries || {}).sort()) {
-        entryClaims[eid] = [...resource.entries[eid]].sort();
-      }
-      resources[key] = { kind: 'config', owners, harness: resource.harness, file: resource.file };
-      if (Object.keys(entryClaims).length) resources[key].entries = entryClaims;
-    } else {
-      resources[key] = { kind: resource.kind, owners, hash: resource.hash };
-    }
-  }
-  return JSON.stringify({ schema: 1, resources }, null, 2) + '\n';
 }
 
 function writeOwnershipRegistry(registry, tx = null) {
@@ -1344,7 +1290,7 @@ export function dshProfileDirs(cwd, { createFallback = true } = {}) {
       // cordis.yml it is seeded from). `node_modules` lives in the same parent
       // and is NOT a profile — measured 2026-10-25: it was wired as one.
       const dir = join(root, name.name);
-      if (!existsSync(join(dir, 'cordis.patch.yml')) && !existsSync(join(dir, 'cordis.yml')) && !existsSync(join(dir, 'package.json'))) continue;
+      if (!isDshProfileDir(dir)) continue;
       if (!dirs.includes(dir)) dirs.push(dir);
     }
   }
@@ -2299,6 +2245,12 @@ async function main() {
   const args = process.argv.slice(2);
   const cwd = process.cwd();
 
+  // Ownership registry lifecycle: read-only audit and explicit dead-owner
+  // pruning live in the ownership module; onboarding stays orchestration.
+  if (args.includes('--ownership-audit') || args.includes('--prune-owner')) {
+    process.exit(runOwnershipCli(args));
+  }
+
   // --attest-live-host: record the operator's post-install, real-harness
   // two-sided proof as an attestation artifact. This command validates the
   // evidence file and writes machine-readable provenance; it cannot and does
@@ -2680,7 +2632,12 @@ async function main() {
       refresh: args.includes('--refresh'),
       adoptLegacyAdapters: args.includes('--adopt-legacy-adapters'),
     });
-    process.exit(status);
+    // Let the event loop drain after the receipt instead of forcing exit:
+    // Node 24 occasionally deadlocked in process.exit() after a successful
+    // --from-chat install (child slept in futex_wait_queue after printing the
+    // full receipt; Node 20 never reproduced it). exitCode preserves status.
+    process.exitCode = status;
+    return;
   }
 
   // --map-only: re-scan the delta without re-asking consent.

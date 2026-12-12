@@ -40,7 +40,7 @@ function dirHash(root) {
 
 function runRefresh(dir, home) {
   const r = spawnSync(process.execPath, [ONB, '--refresh'], {
-    cwd: dir, encoding: 'utf8', timeout: 120000,
+    cwd: dir, input: '', encoding: 'utf8', timeout: 120000,
     env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: home, CLAUDE_PLUGIN_ROOT: '' },
   });
   return { status: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };

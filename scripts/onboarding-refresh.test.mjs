@@ -60,7 +60,7 @@ function onboard(dir, harnessDir, answers, extraArgs = []) {
   const fakeHome = join(dir, 'home');
   mkdirSync(fakeHome, { recursive: true });
   const r = spawnSync(process.execPath, [ONB, '--from-chat', JSON.stringify(answers), ...extraArgs], {
-    cwd: dir, encoding: 'utf8', timeout: 120000,
+    cwd: dir, input: '', encoding: 'utf8', timeout: 120000,
     env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome },
   });
   return { status: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
@@ -168,7 +168,7 @@ const ALL = { components: { floor: true, hooks: true, overlays: false, evidenceG
 
   // --undo removes what it created.
   const u = spawnSync(process.execPath, [ONB, '--undo'], {
-    cwd: dir, encoding: 'utf8', timeout: 120000,
+    cwd: dir, input: '', encoding: 'utf8', timeout: 120000,
     env: { ...process.env, HOME: join(dir, 'home'), USERPROFILE: join(dir, 'home') },
   });
   check('AC3f --undo exits 0', u.status === 0, `${u.stdout ?? ''}${u.stderr ?? ''}`.slice(-300));

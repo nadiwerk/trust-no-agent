@@ -35,7 +35,7 @@ export function baseFixture(prefix, setup) {
 
 export function runOnboarding(fx) {
   return spawnSync(process.execPath, [join(ROOT, 'scripts', 'onboarding.mjs'), '--from-chat', JSON.stringify({ components: ALL_CONSENT, mapSkills: [] })], {
-    cwd: fx.dir, encoding: 'utf8', timeout: 120000,
+    cwd: fx.dir, input: '', encoding: 'utf8', timeout: 120000,
     env: { ...process.env, HOME: fx.home, USERPROFILE: fx.home, APPDATA: fx.home, CLAUDE_PLUGIN_ROOT: '' },
   });
 }

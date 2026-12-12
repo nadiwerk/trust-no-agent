@@ -4,7 +4,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { detectHarnessFamilies, inspectLayerReadiness, formatLayerReadiness, installationReadinessVerdict } from './onboarding.mjs';
+import { detectHarnessFamilies, hasDshProfileAt, inspectLayerReadiness, formatLayerReadiness, installationReadinessVerdict } from './onboarding.mjs';
 import { readLiveHostProof } from './live-host-proof.mjs';
 import { adapterVerdict } from './doctor-checks.mjs';
 
@@ -112,6 +112,12 @@ function projectMarkerEvidence(cwd, harness, rel) {
   // evidence. Any other file in the harness directory is real project evidence.
   if (harness === 'opencode' && rel === '.opencode') return hasFilesBesides(path, ['plugins/tna-gate']);
   if (harness === 'pi' && rel === '.pi') return hasFilesBesides(path, ['extensions/tna-veto.ts', 'extensions/tna-discipline.ts']);
+  // A bare `.dsh` directory is an intentional marker; a `.dsh/profiles` tree
+  // with no real profile is installer residue, not a harness.
+  if (harness === 'dsh' && rel === '.dsh') {
+    const profiles = join(cwd, '.dsh', 'profiles');
+    return !existsSync(profiles) || hasDshProfileAt(profiles);
+  }
   return true;
 }
 

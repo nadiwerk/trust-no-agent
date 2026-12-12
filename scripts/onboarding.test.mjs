@@ -31,7 +31,19 @@ import { parseOverlayFrontmatter } from './overlay-registry.mjs';
 // own cwd, never from the parent process's injection.
 for (const k of Object.keys(process.env)) if (/^GIT_/.test(k)) delete process.env[k];
 
+// Default the whole file to a disposable HOME. Individual fixtures still pass
+// their own env; this guard keeps an accidentally unisolated spawn from
+// rewriting the operator's real ~/.tna, shared skill dirs, or harness config
+// (measured 2026-12-12: the suite polluted /home/ubuntu/.tna/ownership.json).
+const TEST_HOME = mkdtempSync(join(tmpdir(), 'tna-onboarding-home-'));
+process.env.HOME = TEST_HOME;
+process.env.USERPROFILE = TEST_HOME;
+process.env.APPDATA = TEST_HOME;
+delete process.env.CLAUDE_PLUGIN_ROOT;
+process.on('exit', () => { try { rmSync(TEST_HOME, { recursive: true, force: true }); } catch { /* best effort */ } });
+
 const HERE = dirname(fileURLToPath(import.meta.url));
+const isolatedEnv = (home) => ({ ...process.env, HOME: home, USERPROFILE: home, APPDATA: home, CLAUDE_PLUGIN_ROOT: '' });
 let failures = 0;
 const check = (label, cond, detail = '') => {
   if (cond) console.log(`ok - ${label}`);
@@ -151,7 +163,9 @@ const put = (root, name, text) => {
   const ONBOARD = join(HERE, 'onboarding.mjs');
   const runCli = (input, extraArgs = []) => {
     const dir = tmp('onboard-cli-');
-    const r = spawnSync(process.execPath, [ONBOARD, ...extraArgs], { cwd: dir, input, encoding: 'utf8', timeout: 30000 });
+    const home = join(dir, 'home');
+    mkdirSync(home, { recursive: true });
+    const r = spawnSync(process.execPath, [ONBOARD, ...extraArgs], { cwd: dir, input, encoding: 'utf8', timeout: 30000, env: isolatedEnv(home) });
     const stamp = join(dir, '.trust', 'onboarding.json');
     const stampText = existsSync(stamp) ? readFileSync(stamp, 'utf8') : null;
     rmSync(dir, { recursive: true, force: true });
@@ -205,8 +219,10 @@ const put = (root, name, text) => {
   // own receipt and stamp.
   {
     const dir = tmp('onboard-refresh-');
+    const home = join(dir, 'home');
+    mkdirSync(home, { recursive: true });
     const run = (extraArgs = []) => {
-      const r = spawnSync(process.execPath, [ONBOARD, ...extraArgs], { cwd: dir, input: '', encoding: 'utf8', timeout: 60000 });
+      const r = spawnSync(process.execPath, [ONBOARD, ...extraArgs], { cwd: dir, input: '', encoding: 'utf8', timeout: 60000, env: isolatedEnv(home) });
       return { code: r.status, out: String(r.stdout ?? ''), err: String(r.stderr ?? '') };
     };
     const stampPath = join(dir, '.trust', 'onboarding.json');
@@ -247,7 +263,11 @@ const put = (root, name, text) => {
     // never a consent prompt, never a silent success.
     const noStamp = tmp('onboard-nostamp-');
     mkdirSync(noStamp, { recursive: true });
-    const r2 = spawnSync(process.execPath, [ONBOARD, '--refresh'], { cwd: noStamp, input: '', encoding: 'utf8', timeout: 60000 });
+    const noStampHome = join(noStamp, 'home');
+    mkdirSync(noStampHome, { recursive: true });
+    const r2 = spawnSync(process.execPath, [ONBOARD, '--refresh'], {
+      cwd: noStamp, input: '', encoding: 'utf8', timeout: 60000, env: isolatedEnv(noStampHome),
+    });
     const both = String(r2.stdout ?? '') + String(r2.stderr ?? '');
     check('E8b a bare --refresh without a stamp refuses with a named next step, never a consent prompt',
       r2.status === 1 && /No consent stamp/.test(both) && !/Enable the session floor/.test(both),
@@ -1101,7 +1121,9 @@ const put = (root, name, text) => {
   {
     const dir = mkRepo('onboard-undo-wire-');
     runIn(dir, JSON.stringify({ components: { floor: true, hooks: true, overlays: true, evidenceGate: true }, mapSkills: [] }));
-    spawnSync(process.execPath, [ONBOARD2, '--undo'], { cwd: dir, input: '', encoding: 'utf8', timeout: 60000 });
+    spawnSync(process.execPath, [ONBOARD2, '--undo'], {
+      cwd: dir, input: '', encoding: 'utf8', timeout: 60000, env: isolatedEnv(dir),
+    });
     check('I4 --undo unsets core.hooksPath after onboarding wired it',
       hooksPathOf(dir) === '', `hooksPath=${hooksPathOf(dir)}`);
     rmSync(dir, { recursive: true, force: true });
