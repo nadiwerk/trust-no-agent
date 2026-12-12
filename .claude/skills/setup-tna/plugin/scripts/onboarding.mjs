@@ -1212,8 +1212,8 @@ function userHarnessLayerState(key, harness, groups) {
   if (event && registrations.missing.includes(event)) return 'missing';
   const adapter = groups.find((g) => g.harness === harness)?.adapters.find((a) => a.path === adapterPath || String(a.path).replace(/\\/g, '/') === adapterPath.replace(/\\/g, '/'));
   if (!adapter) return 'unverified';
-  if (adapter.state !== 'current' || runtime.adapters.some((a) => a.state !== 'current')) return 'unverified';
-  return 'active';
+  const defect = adapter.state !== 'current' ? adapter : runtime.adapters.find((a) => a.state !== 'current');
+  return defect?.state ?? 'active';
 }
 
 function copiedHarnessLayerState(key, harness, groups) {
@@ -1226,8 +1226,7 @@ function copiedHarnessLayerState(key, harness, groups) {
       : 'tna-veto';
   const state = stateFor(needed);
   if (state === 'current') return 'active';
-  if (state === 'missing') return 'missing';
-  return 'unverified';
+  return state;
 }
 
 /**

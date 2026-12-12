@@ -37,15 +37,15 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { checkStarve, checkStale, DEFAULT_GRACE_DAYS } from './corrective-tier.mjs';
-import { hookVerdict, repositoryHookCoverageVerdict, pickLedgerPath, blindSpotWarning, gateVerdict, manifestVerdict, overlayVerdict, grandfatherVerdict, adapterVerdict, payloadDriftVerdict, installedPluginVerdict, shimHookVerdict, collectPayloadPairs, extractHookTargets, hookTargetVerdict, floorVerdict, resolveFloor, ROUTER_CANDIDATES, resolveHooksDir } from './doctor-checks.mjs';
+import { hookVerdict, repositoryHookCoverageVerdict, pickLedgerPath, blindSpotWarning, gateVerdict, manifestVerdict, overlayVerdict, grandfatherVerdict, payloadDriftVerdict, installedPluginVerdict, shimHookVerdict, collectPayloadPairs, extractHookTargets, hookTargetVerdict, floorVerdict, resolveFloor, ROUTER_CANDIDATES, resolveHooksDir } from './doctor-checks.mjs';
 import { loadPins, matchPin, pinExpired } from './known-failures.mjs';
 import { parseStamp } from './onboarding.mjs';
 // The hook module is imported LAZILY (see the G hook-load section below): a
 // static import here meant the doctor died on the same load throw that made the
 // hook silent, i.e. exactly when its report mattered (2026-11-03).
 import { createHash } from 'node:crypto';
-import { detectHarness, adaptersFor, dshProfileDirs, detectInstalledAdapters, inspectLayerReadiness, formatLayerReadiness, installationReadinessVerdict } from './onboarding.mjs';
-import { readLiveHostProof } from './live-host-proof.mjs';
+import { detectHarness, adaptersFor, dshProfileDirs, detectInstalledAdapters, installationReadinessVerdict } from './onboarding.mjs';
+import { buildHarnessReadinessMatrix, combinedInstallation, renderHarnessReadinessMatrix, reportAdapterState } from './harness-readiness-matrix.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_SKILLS = join(ROOT, 'skills');
@@ -686,29 +686,12 @@ let gateHookAdapterSelfTest = 'not run';
 }
 
 // ---- AD. Per-harness adapter state (C10, 2026-10-25) ----
-// The enforcement layer for omp/pi/dsh is a COPIED file, so it can be stale
-// without anything else looking wrong. This block reads what is installed on
-// THIS machine (every harness family, not just this project's) and compares it
-// to the shipped copies. Warn-level: the repair writes to an installed
-// artifact, which is the operator's call.
 // Capture the project harness before the adapter scan: dshProfileDirs' legacy
 // fallback can create a project .dsh probe dir, and letting that side effect
 // reclassify a devin project would make readiness inspect the wrong harness.
 const readinessHarness = detectHarness(cwd);
 const installedAdapterScan = detectInstalledAdapters(cwd);
-{
-  const { groups } = installedAdapterScan;
-  if (!groups.length) {
-    const av = adapterVerdict({ harness: 'unknown', adapters: [] });
-    pass(av.message);
-  } else {
-    for (const g of groups) {
-      const av = adapterVerdict(g);
-      if (av.level === 'warn') warn(av.message);
-      else pass(av.message);
-    }
-  }
-}
+reportAdapterState({ cwd, groups: installedAdapterScan.groups, pass, warn });
 
 // ---- LR. Layered readiness verdict (first-install trust-layer AC11) ----
 // Doctor's subprocess probe is adapter evidence only. Since doctor is not the
@@ -717,7 +700,7 @@ const installedAdapterScan = detectInstalledAdapters(cwd);
 // declined, unsupported, or uninspectable layer therefore caps the final
 // verdict instead of being folded into "installation healthy".
 let readinessRows = [];
-let readinessLines = [];
+let readinessMatrix = [];
 let liveHostProof = { state: 'unattested', reason: 'no live harness-session proof is recorded' };
 {
   let components = null;
@@ -726,12 +709,20 @@ let liveHostProof = { state: 'unattested', reason: 'no live harness-session proo
     onboardingStamp = parseStamp(readFileSync(join(cwd, '.trust', 'onboarding.json'), 'utf8'));
     components = onboardingStamp?.components ?? null;
   } catch { /* no stamp */ }
-  readinessRows = inspectLayerReadiness({ cwd, harness: readinessHarness, components, groups: installedAdapterScan.groups });
-  liveHostProof = readLiveHostProof(cwd, { harness: readinessHarness, expectedVersion: onboardingStamp?.routerVersion ?? '' });
-  readinessLines = formatLayerReadiness(readinessRows, { adapterSelfTest: gateHookAdapterSelfTest, liveHostProof });
-  console.log('');
-  console.log('Layered readiness:');
-  for (const line of readinessLines) console.log(line);
+  readinessMatrix = buildHarnessReadinessMatrix({
+    cwd,
+    readinessHarness,
+    groups: installedAdapterScan.groups,
+    components,
+    routerVersion: onboardingStamp?.routerVersion ?? '',
+  });
+  const primaryEntry = readinessMatrix.find((entry) => entry.harness === readinessHarness) ?? readinessMatrix[0] ?? null;
+  const reportingEntry = primaryEntry && !primaryEntry.dormant
+    ? primaryEntry
+    : readinessMatrix.find((entry) => !entry.dormant) ?? primaryEntry;
+  readinessRows = reportingEntry?.rows ?? [];
+  liveHostProof = reportingEntry?.proof ?? liveHostProof;
+  for (const line of renderHarnessReadinessMatrix(readinessMatrix, { readinessHarness, adapterSelfTest: gateHookAdapterSelfTest })) console.log(line);
 }
 
 // ---- PL. Installed skill payload freshness (C11, omp fix-list #3) ----
@@ -811,7 +802,8 @@ if (problems.length) {
 // install can reach full installation readiness while the live dimension stays
 // unattested or operator-attested rather than pretending to be independently
 // proven here.
-const installation = installationReadinessVerdict(readinessRows);
+const activeReadinessEntries = readinessMatrix.filter((entry) => !entry.dormant);
+const installation = activeReadinessEntries.length ? combinedInstallation(activeReadinessEntries) : installationReadinessVerdict(readinessRows);
 if (installation.state === 'full') {
   console.log(`OK: installation readiness full; live host proof ${liveHostProof.state} (${notes.length} warning(s)).`);
 } else if (installation.state === 'partial') {

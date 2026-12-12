@@ -2,8 +2,8 @@
 /**
  * Plugin-style install readiness for OpenCode, Claude, and Codex.
  *
- * This module is deliberately dependency-free and self-contained because it is
- * mirrored into installer payloads beside onboarding.mjs. It inspects only
+ * This module is deliberately dependency-free and rides beside onboarding.mjs
+ * in installer payloads together with its Codex boundary module. It inspects only
  * installation evidence: payload bytes, harness registration/enablement, and
  * Codex's normalized hook-trust identity. It never treats presence alone as a
  * live-host proof.
@@ -12,6 +12,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { codexHookStates, codexHookTrustRequirements, codexPluginEnablement } from './codex-readiness.mjs';
 
 function fileHash(path) {
   try { return createHash('sha256').update(readFileSync(path)).digest('hex'); } catch { return ''; }
@@ -58,7 +59,7 @@ function shippedTreeState(shippedRoot, installedRoot) {
     if (fileHash(installedFile) !== fileHash(join(shippedRoot, ...rel.split('/')))) drifted.push(rel);
   }
   if (missing.length) return { state: 'missing', reason: `installed payload is incomplete — missing ${firstFew(missing)}` };
-  if (drifted.length) return { state: 'unverified', reason: `installed payload differs from the shipped bytes — ${firstFew(drifted)}` };
+  if (drifted.length) return { state: 'drift', reason: `installed payload differs from the shipped bytes — ${firstFew(drifted)}` };
   return { state: 'current', reason: 'installed payload matches the shipped bytes' };
 }
 
@@ -176,111 +177,6 @@ function codexPluginState(root) {
   return { state: first.state, reason: first.reason, installPath: first.candidate };
 }
 
-const CODEX_PLUGIN_ID = 'trust-no-agent@trust-no-agent';
-const CODEX_HOOK_SOURCE = 'hooks/codex.hooks.json';
-const CODEX_EVENT_LABELS = {
-  SessionStart: 'session_start',
-  UserPromptSubmit: 'user_prompt_submit',
-  PreToolUse: 'pre_tool_use',
-  PostToolUse: 'post_tool_use',
-};
-
-function canonicalJson(value) {
-  if (Array.isArray(value)) return value.map(canonicalJson);
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalJson(value[key])]));
-  }
-  return value;
-}
-
-/** Codex hashes the normalized handler identity, not the hook file bytes. */
-export function codexCommandHookHash(eventLabel, group, handler) {
-  if (handler?.type !== 'command' || typeof handler.command !== 'string' || !handler.command.trim()) return null;
-  const timeout = Math.max(1, Number.isFinite(handler.timeout) ? handler.timeout : 600);
-  const normalized = {
-    type: 'command',
-    command: handler.command,
-    timeout,
-    async: handler.async === true,
-    ...(typeof handler.statusMessage === 'string' ? { statusMessage: handler.statusMessage } : {}),
-  };
-  const contextEvents = new Set(['pre_tool_use', 'post_tool_use', 'session_start', 'user_prompt_submit', 'subagent_start']);
-  if (contextEvents.has(eventLabel) && Number.isInteger(handler.additionalContextLimit) && handler.additionalContextLimit !== 2500) {
-    normalized.additionalContextLimit = handler.additionalContextLimit;
-  }
-  const identity = {
-    event_name: eventLabel,
-    ...(typeof group?.matcher === 'string' ? { matcher: group.matcher } : {}),
-    hooks: [normalized],
-  };
-  return `sha256:${createHash('sha256').update(JSON.stringify(canonicalJson(identity))).digest('hex')}`;
-}
-
-function codexHookTrustRequirements(installPath) {
-  let parsed = null;
-  try { parsed = JSON.parse(readFileSync(join(installPath, 'hooks', 'codex.hooks.json'), 'utf8')); } catch { return []; }
-  const out = [];
-  for (const [eventName, eventLabel] of Object.entries(CODEX_EVENT_LABELS)) {
-    const groups = Array.isArray(parsed?.hooks?.[eventName]) ? parsed.hooks[eventName] : [];
-    groups.forEach((group, groupIndex) => {
-      const handlers = Array.isArray(group?.hooks) ? group.hooks : [];
-      handlers.forEach((handler, handlerIndex) => {
-        const currentHash = codexCommandHookHash(eventLabel, group, handler);
-        if (!currentHash) return;
-        out.push({
-          event: eventLabel,
-          groupIndex,
-          handlerIndex,
-          command: handler.command,
-          key: `${CODEX_PLUGIN_ID}:${CODEX_HOOK_SOURCE}:${eventLabel}:${groupIndex}:${handlerIndex}`,
-          currentHash,
-        });
-      });
-    });
-  }
-  return out;
-}
-
-function codexHookStates() {
-  const file = join(homedir(), '.codex', 'config.toml');
-  let text = '';
-  try { text = readFileSync(file, 'utf8'); } catch { return { states: new Map(), file, text: '' }; }
-  const states = new Map();
-  const re = /\[hooks\.state\."([^"]+)"\]([^\[]*)/g;
-  for (const match of text.matchAll(re)) {
-    const key = match[1];
-    if (!key.startsWith(`${CODEX_PLUGIN_ID}:${CODEX_HOOK_SOURCE}:`)) continue;
-    const trusted = /trusted_hash\s*=\s*"([^"]+)"/.exec(match[2]);
-    const enabled = /^\s*enabled\s*=\s*(true|false)\s*$/m.exec(match[2]);
-    states.set(key, {
-      trustedHash: trusted ? trusted[1] : '',
-      enabled: enabled ? enabled[1] === 'true' : null,
-    });
-  }
-  return { states, file, text };
-}
-
-function codexPluginEnablement() {
-  const file = join(homedir(), '.codex', 'config.toml');
-  let text = '';
-  try { text = readFileSync(file, 'utf8'); } catch { return { state: 'unverified', reason: `Codex plugin enablement cannot be proven because ${file} is absent`, file }; }
-  const feature = /\[features\]([^\[]*)/.exec(text);
-  if (feature && /^\s*(hooks|plugins)\s*=\s*false\s*$/m.test(feature[1])) {
-    return { state: 'disabled', reason: `Codex hooks/plugins are disabled in the [features] table of ${file}`, file };
-  }
-  const table = /\[plugins\."trust-no-agent@trust-no-agent"\]([^\[]*)/.exec(text);
-  if (table) {
-    const enabled = /^\s*enabled\s*=\s*(true|false)\s*$/m.exec(table[1]);
-    if (enabled?.[1] === 'true') return { state: 'enabled', file };
-    if (enabled?.[1] === 'false') return { state: 'disabled', reason: `trust-no-agent is explicitly disabled in ${file}`, file };
-  }
-  const fallback = /\[plugins\._default\]([^\[]*)/.exec(text);
-  if (fallback && /^\s*enabled\s*=\s*false\s*$/m.test(fallback[1])) {
-    return { state: 'disabled', reason: `Codex plugins default to disabled in ${file} and trust-no-agent has no explicit enablement override`, file };
-  }
-  return { state: 'unverified', reason: `Codex plugin enablement is implicit or missing in ${file}; effective enablement cannot be proven`, file };
-}
-
 function treeLayerState(tree) {
   return { state: tree.state === 'current' ? 'active' : tree.state, reason: tree.reason };
 }
@@ -292,6 +188,7 @@ export function pluginHarnessLayerState(key, harness, cwd, root) {
     const base = treeLayerState(payload);
     if (base.state !== 'active') return base;
     const enablement = claudePluginEnablement(cwd);
+    if (enablement.state === 'disabled') return { state: 'declined', reason: enablement.reason };
     if (enablement.state !== 'enabled') return { state: 'missing', reason: enablement.reason };
     return { state: 'active', reason: `${payload.reason}; Claude enabledPlugins registration is present` };
   }
@@ -299,8 +196,8 @@ export function pluginHarnessLayerState(key, harness, cwd, root) {
     const payload = codexPluginState(root);
     const base = treeLayerState(payload);
     if (base.state !== 'active') return base;
-    const enablement = codexPluginEnablement();
-    if (enablement.state === 'disabled') return { state: 'missing', reason: enablement.reason };
+    const enablement = codexPluginEnablement(cwd);
+    if (enablement.state === 'disabled') return { state: 'declined', reason: enablement.reason };
     if (enablement.state !== 'enabled') return { state: 'unverified', reason: enablement.reason };
     const event = {
       floor: 'session_start',
@@ -316,6 +213,9 @@ export function pluginHarnessLayerState(key, harness, cwd, root) {
       return { state: 'missing', reason: `the installed Codex hook manifest declares no gate-hook handler for ${event}` };
     }
     const trust = codexHookStates();
+    if (trust.malformed || trust.conflict || trust.unsupported?.length) {
+      return { state: 'unverified', reason: `Codex hook trust cannot be proven because ${trust.file} contains malformed, duplicate, conflicting, or unsupported TOML evidence` };
+    }
     const trusted = trust.states.get(requirement.key);
     if (!trusted?.trustedHash) {
       return { state: 'missing', reason: `Codex trusted-hook registration for ${requirement.key} is absent in ${trust.file}` };

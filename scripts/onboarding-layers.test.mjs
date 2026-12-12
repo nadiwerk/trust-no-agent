@@ -243,10 +243,9 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     mkdirSync(join(repo, 'veto-hooks', 'pi'), { recursive: true });
     mkdirSync(join(repo, 'plugin', 'scripts'), { recursive: true });
     writeFileSync(join(repo, 'veto-hooks', 'pi', 'tna-veto.ts'), 'export const x = 1;\n');
-    writeFileSync(join(repo, 'plugin', 'scripts', 'onboarding.mjs'), readFileSync(join(ROOT, 'scripts', 'onboarding.mjs'), 'utf8'));
-    writeFileSync(join(repo, 'plugin', 'scripts', 'onboarding-stamp.mjs'), readFileSync(join(ROOT, 'scripts', 'onboarding-stamp.mjs'), 'utf8'));
-    writeFileSync(join(repo, 'plugin', 'scripts', 'live-host-proof.mjs'), readFileSync(join(ROOT, 'scripts', 'live-host-proof.mjs'), 'utf8'));
-    writeFileSync(join(repo, 'plugin', 'scripts', 'plugin-readiness.mjs'), readFileSync(join(ROOT, 'scripts', 'plugin-readiness.mjs'), 'utf8'));
+    for (const file of ['onboarding.mjs', 'onboarding-stamp.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs']) {
+      writeFileSync(join(repo, 'plugin', 'scripts', file), readFileSync(join(ROOT, 'scripts', file), 'utf8'));
+    }
     const proj = join(dir, 'proj');
     mkdirSync(join(proj, '.pi', 'extensions'), { recursive: true });
     writeFileSync(join(proj, '.pi', 'extensions', 'tna-veto.ts'), 'export const x = 1;\n');

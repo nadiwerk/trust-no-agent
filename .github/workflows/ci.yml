@@ -349,6 +349,15 @@ jobs:
       - name: Plugin readiness registration
         run: node scripts/plugin-readiness-registration.test.mjs
 
+      - name: Codex TOML evidence parsing
+        run: node scripts/codex-toml-evidence.test.mjs
+
+      - name: Exact harness readiness matrix
+        run: node scripts/harness-readiness-matrix.test.mjs
+
+      - name: Doctor per-harness matrix and dormant states
+        run: node scripts/doctor-readiness-matrix.test.mjs
+
       - name: Evidence recorder door
         run: node scripts/record-evidence.test.mjs
 

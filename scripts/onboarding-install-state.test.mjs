@@ -51,6 +51,8 @@ function fixtureRepo(prefix, { repositoryHooks = false, harnessMarker = '.pi' } 
   const home = join(dir, 'home');
   mkdirSync(home, { recursive: true });
   mkdirSync(join(dir, harnessMarker), { recursive: true });
+  if (harnessMarker === '.pi') writeFileSync(join(dir, '.pi', 'settings.json'), '{}\n');
+  if (harnessMarker === '.opencode') writeFileSync(join(dir, 'opencode.json'), '{}\n');
   writeFileSync(join(dir, 'AGENTS.md'), readFileSync(join(ROOT, 'AGENTS.md'), 'utf8'));
   writeFileSync(join(dir, 'WORKFLOW.md'), readFileSync(join(ROOT, 'WORKFLOW.md'), 'utf8'));
   writeFileSync(join(dir, '.gitignore'), '.trust/\n');

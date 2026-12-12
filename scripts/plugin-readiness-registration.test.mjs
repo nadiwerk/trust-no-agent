@@ -3,7 +3,7 @@
  * Plugin registration/enablement/trust correctness seams for Claude and Codex.
  * Run: node scripts/plugin-readiness-registration.test.mjs
  */
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   CODEX_VALID_TRUSTED_HASHES,
@@ -15,7 +15,9 @@ import {
   installCodexFixture,
 } from './test-fixtures/readiness.mjs';
 
-const { codexCommandHookHash, claudePluginEnablement } = await import('./plugin-readiness.mjs');
+const { claudePluginEnablement } = await import('./plugin-readiness.mjs');
+const { codexCommandHookHash } = await import('./codex-readiness.mjs');
+const { inspectLayerReadiness } = await import('./onboarding.mjs');
 
 let failures = 0;
 const check = (label, cond, detail = '') => {
@@ -158,6 +160,66 @@ check('RV15a Codex normalized hook hashing matches a real currentHash vector',
     : null;
   check('RV16b managed enabledPlugins=true force-enables over a local false',
     verdict?.state === 'enabled' && verdict?.scope === 'managed', JSON.stringify(verdict));
+  rmSync(fx.dir, { recursive: true, force: true });
+}
+
+// ---- RV17. Trusted Codex project config participates in effective enablement ----
+function codexRows(fx) {
+  return withHome(fx.home, () => inspectLayerReadiness({ cwd: fx.dir, harness: 'codex' }));
+}
+function trustProject(fx) {
+  appendFileSync(join(fx.home, '.codex', 'config.toml'), `\n[projects."${fx.dir}"]\ntrust_level = "trusted"\n`);
+}
+function writeCodexProjectConfig(fx, enabled) {
+  mkdirSync(join(fx.dir, '.codex'), { recursive: true });
+  writeFileSync(join(fx.dir, '.codex', 'config.toml'), `[plugins."trust-no-agent@trust-no-agent"]\nenabled = ${enabled ? 'true' : 'false'}\n`);
+}
+{
+  const fx = baseFixture('tna-rv17-project-disable-', (dir, home) => installCodexFixture(home));
+  trustProject(fx);
+  writeCodexProjectConfig(fx, false);
+  const floor = codexRows(fx).find((row) => row.key === 'floor');
+  check('RV17a a trusted project enabledPlugins=false overrides user-level enablement',
+    floor?.state !== 'active' && /disabled|project/i.test(floor?.reason ?? ''), JSON.stringify(floor));
+  rmSync(fx.dir, { recursive: true, force: true });
+}
+{
+  const fx = baseFixture('tna-rv17-project-enable-', (dir, home) => installCodexFixture(home, { pluginEnabled: false }));
+  trustProject(fx);
+  writeCodexProjectConfig(fx, true);
+  const floor = codexRows(fx).find((row) => row.key === 'floor');
+  check('RV17b a trusted project enabledPlugins=true overrides a user-level false',
+    floor?.state === 'active', JSON.stringify(floor));
+  rmSync(fx.dir, { recursive: true, force: true });
+}
+{
+  const fx = baseFixture('tna-rv17-untrusted-', (dir, home) => installCodexFixture(home));
+  writeCodexProjectConfig(fx, false);
+  const floor = codexRows(fx).find((row) => row.key === 'floor');
+  check('RV17c an untrusted project config cannot override user-level enablement',
+    floor?.state === 'active', JSON.stringify(floor));
+  rmSync(fx.dir, { recursive: true, force: true });
+}
+
+{
+  const fx = baseFixture('tna-rv17-feature-gate-', (dir, home) => installCodexFixture(home, { pluginEnabled: false }));
+  const userConfig = join(fx.home, '.codex', 'config.toml');
+  writeFileSync(userConfig, readFileSync(userConfig, 'utf8').replace('hooks = true', 'hooks = false'));
+  trustProject(fx);
+  writeCodexProjectConfig(fx, true);
+  const floor = codexRows(fx).find((row) => row.key === 'floor');
+  check('RV17d a project plugin enablement flag does not erase an effective hooks feature gate',
+    floor?.state !== 'active' && /features|disabled/i.test(floor?.reason ?? ''), JSON.stringify(floor));
+  rmSync(fx.dir, { recursive: true, force: true });
+}
+
+// ---- RV18. Explicit harness-level disablement is a visible choice, not an installation defect ----
+for (const harness of ['claude', 'codex']) {
+  const installFixture = harness === 'claude' ? installClaudeFixture : installCodexFixture;
+  const fx = baseFixture(`tna-rv18-${harness}-disabled-`, (dir, home) => installFixture(home, { pluginEnabled: false }));
+  const floor = withHome(fx.home, () => inspectLayerReadiness({ cwd: fx.dir, harness })).find((row) => row.key === 'floor');
+  check(`RV18 ${harness} explicit enabled=false is classified declined, not missing`,
+    floor?.state === 'declined' && /disabled/i.test(floor?.reason ?? ''), JSON.stringify(floor));
   rmSync(fx.dir, { recursive: true, force: true });
 }
 
