@@ -244,7 +244,7 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     mkdirSync(join(repo, 'veto-hooks', 'pi'), { recursive: true });
     mkdirSync(join(repo, 'plugin', 'scripts'), { recursive: true });
     writeFileSync(join(repo, 'veto-hooks', 'pi', 'tna-veto.ts'), 'export const x = 1;\n');
-    for (const file of ['onboarding.mjs', 'onboarding-stamp.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs']) {
+    for (const file of ['onboarding.mjs', 'onboarding-stamp.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs', 'upgrade-migration.mjs']) {
       writeFileSync(join(repo, 'plugin', 'scripts', file), readFileSync(join(ROOT, 'scripts', file), 'utf8'));
     }
     const proj = join(dir, 'proj');
@@ -473,7 +473,7 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     const missingGateHook = join(home, '.tna', 'plugin', 'scripts', 'gate-hook.mjs');
     const missingReinject = join(home, '.tna', 'scripts', 'reinject.mjs');
     check('T02a runtime evidence makes every required missing runtime file visible',
-      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 27,
+      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 28,
       JSON.stringify(runtime ?? null).slice(0, 500));
     check('T02b missing runtime rows carry their exact destination paths',
       Boolean(runtime) && runtime.adapters.some((a) => a.state === 'missing' && a.path === missingGateHook)

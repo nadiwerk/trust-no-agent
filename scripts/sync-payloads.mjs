@@ -133,10 +133,9 @@ const PAYLOAD_MAP = [
   ['plugin/scripts/skill-recommendation.mjs', join(ROOT, 'scripts', 'skill-recommendation.mjs')],
 ];
 
-// Modules in both plugin/scripts (plugin runtime) and scripts/
-// (installer-visible copy) are generated as pairs — one forgotten half is the
-// import-closure hole this generator prevents.
-for (const file of ['reinject.mjs', 'resume-brief.mjs', 'onboarding-stamp.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs']) {
+// Modules shared by plugin/scripts and scripts/ are paired — one forgotten
+// half is the import-closure hole this generator prevents.
+for (const file of ['reinject.mjs', 'resume-brief.mjs', 'onboarding-stamp.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs', 'upgrade-migration.mjs']) {
   for (const prefix of ['plugin/scripts', 'scripts']) {
     PAYLOAD_MAP.push([`${prefix}/${file}`, join(ROOT, 'scripts', file)]);
   }

@@ -431,12 +431,13 @@ node <trust-no-agent>/scripts/onboarding.mjs --refresh
 # with the chat channel: --from-chat '<answers>' --refresh (consent is never re-asked)
 ```
 
-It rewrites only the adapters whose bytes differ, re-wires every dsh profile
-(including profiles created *after* the first install — those were previously
-left with no plugin at all), installs any missing skills, and records the
-content hash of every adapter in `.trust/onboarding.json`. Without
-`--refresh` an existing adapter is still left untouched, but the drift is
-**named** in the output — "consented" never reads as "current" again.
+It refreshes only bytes matching the recorded ownership hash; deliberate
+customization is preserved and named with a merge-or-remove path. It also
+re-wires every dsh profile, installs missing skills, and records every adapter
+hash in `.trust/onboarding.json`. Obsolete installer-owned hardening is
+reported, never deleted; unregistered legacy adapters need
+`--adopt-legacy-adapters`. Without `--refresh` an existing adapter stays
+untouched, but the drift is named — "consented" never reads as "current" again.
 
 **Checking what is installed — doctor C10.** `node scripts/doctor.mjs` now
 compares every adapter installed on this machine (pi, omp, every dsh profile,

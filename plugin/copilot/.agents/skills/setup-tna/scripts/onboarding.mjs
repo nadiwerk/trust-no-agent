@@ -26,6 +26,7 @@ import { COMPONENTS, serializeStamp, parseStamp } from './onboarding-stamp.mjs';
 import { writeLiveHostProof, readLiveHostProof, formatLiveHostProof, terminalSafeText } from './live-host-proof.mjs';
 import { pluginHarnessLayerState } from './plugin-readiness.mjs';
 import { openCodeVetoInstallPlan } from './opencode-wiring.mjs';
+import * as m from './upgrade-migration.mjs';
 export { serializeStamp, parseStamp };
 
 const STOPWORDS = new Set(['skill', 'the', 'and', 'for', 'with', 'from', 'into', 'that', 'this', 'how', 'what', 'when', 'your', 'you']);
@@ -253,7 +254,7 @@ export function tnaRuntimeDir() { return join(homedir(), '.tna'); }
 // Shared gate-runtime modules copied beside installed adapters. If a new
 // runtime dependency joins these consumers, it joins this list — a missing
 // file makes the gate fail-open on every installed harness, silently.
-const GATE_RUNTIME = ['gate-hook', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'live-host-proof', 'plugin-readiness', 'codex-readiness', 'opencode-wiring', 'receipt-enforcement', 'action-gate', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals'];
+const GATE_RUNTIME = ['gate-hook', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'live-host-proof', 'plugin-readiness', 'codex-readiness', 'opencode-wiring', 'upgrade-migration', 'receipt-enforcement', 'action-gate', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals'];
 
 function tnaAdapterPairs(harness) {
   const tna = tnaRuntimeDir();
@@ -1857,12 +1858,13 @@ function writePartialInstallRecord(cwd, error, rollbackErrors, tx) {
  * the acp profile got the plugins, the headless profile created later got
  * nothing).
  */
-function installLayers({ cwd, harness, components, refresh, adoptLegacy = false, tx = null }) {
+function installLayers({ cwd, harness, components, refresh, adoptLegacy = false, adoptLegacyAdapters = false, recordedAdapterHashes = null, tx = null }) {
   const copiedAdapters = [];
   const skippedAdapters = [];
   const missingAdapters = [];
   const refreshedAdapters = [];
   const driftedAdapters = [];
+  const customizedAdapters = [];
   const adapterHashes = {};
   const wiredConfigs = [];
   const unwiredConfigs = [];
@@ -1881,13 +1883,16 @@ function installLayers({ cwd, harness, components, refresh, adoptLegacy = false,
           adapterHashes[dest] = shipped;
           console.log(`Hook (${label}): already current at ${dest}.`);
         } else if (refresh) {
-          writeInstallFile(tx, dest, readFileSync(src));
-          refreshedAdapters.push(dest);
-          adapterHashes[dest] = shipped;
-          console.log(`Hook (${label}): refreshed at ${dest} (was ${installed.slice(0, 12)}, now ${shipped.slice(0, 12)}).`);
+          const decision = m.adapterRefreshDecision({ label, dest, installed, shipped, recorded: recordedAdapterHashes?.[dest] || '', adoptLegacyAdapters });
+          if (decision.action === 'customized') customizedAdapters.push(dest);
+          else {
+            writeInstallFile(tx, dest, readFileSync(src));
+            refreshedAdapters.push(dest);
+            adapterHashes[dest] = shipped;
+          }
+          console.log(decision.message);
         } else {
           driftedAdapters.push(dest);
-          adapterHashes[dest] = installed;
           console.log(`Hook (${label}): ${dest} DIFFERS from the shipped copy (installed ${installed.slice(0, 12)}, shipped ${shipped.slice(0, 12)}) — left untouched; re-run with --refresh to update it.`);
         }
       } else {
@@ -1997,7 +2002,7 @@ function installLayers({ cwd, harness, components, refresh, adoptLegacy = false,
   if (unwiredConfigs.length) {
     throw new Error(`invalid harness config(s): ${unwiredConfigs.join(', ')}`);
   }
-  return { copiedAdapters, skippedAdapters, missingAdapters, refreshedAdapters, driftedAdapters, adapterHashes, skillsCopied, skillsSkipped, skillsShared, wiredConfigs, unwiredConfigs };
+  return { copiedAdapters, skippedAdapters, missingAdapters, refreshedAdapters, driftedAdapters, customizedAdapters, adapterHashes, skillsCopied, skillsSkipped, skillsShared, wiredConfigs, unwiredConfigs };
 }
 
 /**
@@ -2065,7 +2070,7 @@ function preflightFirstInstall({ cwd, components, mapSkills, families }) {
  * Returns the process exit status instead of exiting so the caller keeps the
  * channel-specific epilogue under its own control.
  */
-async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = '', consentSource, mapYes = true, refresh = false }) {
+async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = '', consentSource, mapYes = true, refresh = false, adoptLegacyAdapters = false }) {
   const families = detectHarnessFamilies(cwd);
   const preflightErrors = preflightFirstInstall({ cwd, components, mapSkills, families });
   if (preflightErrors.length) {
@@ -2135,7 +2140,7 @@ async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = ''
     }
     const layers = { copiedAdapters: [], skippedAdapters: [], missingAdapters: [], refreshedAdapters: [], driftedAdapters: [], adapterHashes: {}, skillsCopied: [], skillsSkipped: [], skillsShared: [], wiredConfigs: [], unwiredConfigs: [] };
     for (const family of families) {
-      const r = installLayers({ cwd, harness: family, components, refresh, tx });
+      const r = installLayers({ cwd, harness: family, components, refresh, adoptLegacyAdapters, tx });
       layers.copiedAdapters.push(...r.copiedAdapters);
       layers.skippedAdapters.push(...r.skippedAdapters);
       layers.missingAdapters.push(...r.missingAdapters);
@@ -2198,18 +2203,7 @@ async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = ''
   }
 }
 
-/**
- * The refresh install path (origin 2026-10-25, retargeted 2026-11-02):
- * re-run the INSTALL layers against a stamped tree — never the consent flow.
- * Runs for `--from-chat --refresh` AND for a bare `--refresh` on a stamped
- * tree (the bare form is the exact command the doctor's stale-skills warning
- * tells adopters to run — routing it into the consent flow made the named
- * repair a dead end; measured 2026-11-02, pinned by onboarding.test E8).
- * Also writes .trust/tna-version: doctor C6 reads it and nothing else in the
- * CLI ever did, so a successful refresh left the doctor warning "stale"
- * forever. Returns a receipt string for the caller to print.
- */
-function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, adoptLegacy = false, tx }) {
+function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, adoptLegacy = false, adoptLegacyAdapters = false, tx }) {
   // Refresh EVERY family installed on this machine, not just this project's
   // harness: an opencode project still carries omp/pi/dsh adapters on the same
   // disk, and those are exactly the copies that go stale unnoticed (measured
@@ -2217,18 +2211,24 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
   // were all behind).
   const families = new Set(detectHarnessFamilies(cwd));
   for (const g of detectInstalledAdapters(cwd).groups) families.add(g.harness);
-  const layers = { copiedAdapters: [], refreshedAdapters: [], driftedAdapters: [], adapterHashes: {}, skillsCopied: [], skillsSkipped: [], skillsShared: [], wiredConfigs: [] };
+  const layers = { copiedAdapters: [], refreshedAdapters: [], driftedAdapters: [], customizedAdapters: [], adapterHashes: {}, skillsCopied: [], skillsSkipped: [], skillsShared: [], wiredConfigs: [] };
   for (const family of families) {
-    const r = installLayers({ cwd, harness: family, components, refresh: true, adoptLegacy, tx });
+    const r = installLayers({ cwd, harness: family, components, refresh: true, adoptLegacy, adoptLegacyAdapters, recordedAdapterHashes: existing.did?.adapterHashes || null, tx });
     layers.copiedAdapters.push(...r.copiedAdapters);
     layers.refreshedAdapters.push(...r.refreshedAdapters);
     layers.driftedAdapters.push(...r.driftedAdapters);
+    layers.customizedAdapters.push(...r.customizedAdapters);
     Object.assign(layers.adapterHashes, r.adapterHashes);
     layers.skillsCopied.push(...r.skillsCopied);
     layers.skillsSkipped.push(...r.skillsSkipped);
     layers.skillsShared.push(...r.skillsShared);
     layers.wiredConfigs.push(...r.wiredConfigs);
   }
+  const currentDests = new Set([...families].flatMap((family) => adaptersFor(family, cwd).map(({ dest }) => normalizePathKey(dest))));
+  const obsoleteAdapters = m.findObsoleteAdapters({
+    recordedAdapterHashes: existing.did?.adapterHashes,
+    currentDestinations: currentDests,
+  });
   registerSharedOwnership({ cwd, families: [...families], components, layers, tx });
   const routerVersion = readRouterVersion();
   mkdirInstall(tx, join(cwd, '.trust'));
@@ -2238,6 +2238,8 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
     copiedAdapters: [...new Set([...(existing.did.copiedAdapters || []), ...layers.copiedAdapters])],
     refreshedAdapters: layers.refreshedAdapters,
     driftedAdapters: layers.driftedAdapters,
+    customizedAdapters: layers.customizedAdapters,
+    obsoleteAdapters,
     adapterHashes: { ...(existing.did.adapterHashes || {}), ...layers.adapterHashes },
     skillsCopied: [...new Set([...(existing.did.skillsCopied || []), ...layers.skillsCopied])],
     skillsSkipped: layers.skillsSkipped,
@@ -2259,18 +2261,20 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
   const repositoryLine = recordedRepositoryState === 'active' && !currentRepositoryHooksActive(cwd)
     ? 'active recorded, but no complete hook currently resolves — stamp and filesystem disagree'
     : recordedRepositoryState;
-  return [
-    '',
-    'Receipt',
-    `  Consented: unchanged (consent was recorded ${consentedAt ? consentedAt.slice(0, 10) : 'earlier'}; --refresh never re-asks).`,
-    `  Refreshed: ${layers.refreshedAdapters.length} adapter(s) updated to the shipped copy; ${layers.copiedAdapters.length} newly installed.`,
-    ...(layers.driftedAdapters.length ? [`  Drift: ${layers.driftedAdapters.length} adapter(s) still differ (write failed?) — re-run --refresh.`] : []),
-    `  Skills: ${layers.skillsCopied.length} installed, ${layers.skillsSkipped.length} already present (left untouched).`,
-    `  Harness-level enforcement: ${refreshHarnessState}${layers.driftedAdapters.length ? ' — adapter drift remains' : ''}`,
-    `  Repository git-hook enforcement: ${repositoryLine}${recordedRepositoryReason}`,
-    ...refreshReadinessLines,
-    '  Next: node scripts/doctor.mjs to confirm every adapter is current.',
-  ].join('\n');
+  return m.formatRefreshReceipt({
+    consentedAt,
+    refreshedCount: layers.refreshedAdapters.length,
+    copiedCount: layers.copiedAdapters.length,
+    driftedCount: layers.driftedAdapters.length,
+    customizedCount: layers.customizedAdapters.length,
+    obsoleteAdapters,
+    skillsCopied: layers.skillsCopied.length,
+    skillsSkipped: layers.skillsSkipped.length,
+    harnessState: refreshHarnessState,
+    repositoryLine,
+    recordedRepositoryReason,
+    readinessLines: refreshReadinessLines,
+  });
 }
 
 function runRefreshInstall(args) {
@@ -2648,7 +2652,7 @@ async function main() {
       // and exited, so a dsh profile created after the first install was never
       // wired and a shipped adapter update could not be delivered at all.
       if (args.includes('--refresh')) {
-        console.log(runRefreshInstall({ cwd, components: existing.components, existing, consentedAt: existing.consentedAt, adoptLegacy: args.includes('--adopt-legacy-skills') }));
+        console.log(runRefreshInstall({ cwd, components: existing.components, existing, consentedAt: existing.consentedAt, adoptLegacy: args.includes('--adopt-legacy-skills'), adoptLegacyAdapters: args.includes('--adopt-legacy-adapters') }));
         process.exit(0);
       }
       // Mapping-only on a stamped tree: never re-asks consent.
@@ -2674,6 +2678,7 @@ async function main() {
       consentSource: 'forwarded via --from-chat (agent channel)',
       mapYes: true,
       refresh: args.includes('--refresh'),
+      adoptLegacyAdapters: args.includes('--adopt-legacy-adapters'),
     });
     process.exit(status);
   }
@@ -2704,7 +2709,7 @@ async function main() {
   if (args.includes('--refresh')) {
     const stamp = parseStamp((() => { try { return readFileSync(join(cwd, '.trust', 'onboarding.json'), 'utf8'); } catch { return null; } })());
     if (!stamp) { console.error('No consent stamp — run node scripts/onboarding.mjs first.'); process.exit(1); }
-    console.log(runRefreshInstall({ cwd, components: stamp.components, existing: stamp, consentedAt: stamp.consentedAt, adoptLegacy: args.includes('--adopt-legacy-skills') }));
+    console.log(runRefreshInstall({ cwd, components: stamp.components, existing: stamp, consentedAt: stamp.consentedAt, adoptLegacy: args.includes('--adopt-legacy-skills'), adoptLegacyAdapters: args.includes('--adopt-legacy-adapters') }));
     process.exit(0);
   }
 

@@ -340,6 +340,9 @@ jobs:
       - name: Onboarding refresh
         run: node scripts/onboarding-refresh.test.mjs
 
+      - name: Conservative v1.1.0 upgrade migration
+        run: node scripts/upgrade-migration.test.mjs
+
       - name: Onboarding install-state honesty
         run: node scripts/onboarding-install-state.test.mjs
 

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrade notes — v1.1.0 → v1.1.1
+
+`--refresh` is ownership-aware. It replaces an installer-owned adapter or skill only when the installed bytes match the hash recorded at install time; a deliberate customization is preserved and named with a merge-or-remove repair path. Obsolete installer-owned hardening files are reported, never deleted.
+
+**Can v1.1.0 local hardening patches be removed after upgrading?** Only when `--refresh` reports the file as installer-owned and obsolete. Deliberate customization is not removed blindly: merge it into the shipped replacement or remove it yourself after verifying the v1.1.1 equivalent. For an unregistered legacy adapter, the repair path is `--adopt-legacy-adapters`; review the file before using it.
+
 ## [1.1.0] - 2026-12-10
 
 Ten-ticket release closing the v1.1.0 finding set. Every ticket is fail-first

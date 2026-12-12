@@ -77,7 +77,7 @@ const ALL = { components: { floor: true, hooks: true, overlays: false, evidenceG
   mkdirSync(ext, { recursive: true });
   writeFileSync(join(ext, 'tna-veto.ts'), '// STALE ADAPTER FROM AN OLD RELEASE\n');
 
-  const r = onboard(dir, '.pi', ALL, ['--refresh']);
+  const r = onboard(dir, '.pi', ALL, ['--refresh', '--adopt-legacy-adapters']);
   const canonical = readFileSync(join(ROOT, 'veto-hooks', 'pi', 'tna-veto.ts'));
   const installed = readFileSync(join(ext, 'tna-veto.ts'));
 
@@ -95,6 +95,39 @@ const ALL = { components: { floor: true, hooks: true, overlays: false, evidenceG
   check('AC1d the stamp records the adapter content hash',
     Boolean(recorded) && recorded[1] === sha(canonical), JSON.stringify(hashes).slice(0, 300));
 
+  rmSync(dir, { recursive: true, force: true });
+}
+
+// ---- AC1e. An unregistered legacy adapter is preserved unless explicitly adopted ----
+{
+  const dir = mkdtempSync(join(tmpdir(), 'tna-refresh-unregistered-'));
+  const ext = join(dir, '.pi', 'extensions');
+  mkdirSync(ext, { recursive: true });
+  writeFileSync(join(ext, 'tna-veto.ts'), '// UNREGISTERED LEGACY COPY\n');
+
+  const r = onboard(dir, '.pi', ALL, ['--refresh']);
+  check('AC1e unregistered legacy adapter is preserved without explicit adoption',
+    readFileSync(join(ext, 'tna-veto.ts'), 'utf8') === '// UNREGISTERED LEGACY COPY\n', r.out.slice(-700));
+  check('AC1f the repair path names --adopt-legacy-adapters',
+    /no ownership record/i.test(r.out) && /--adopt-legacy-adapters/.test(r.out), r.out.slice(-900));
+  rmSync(dir, { recursive: true, force: true });
+}
+
+// ---- AC1g. A pre-existing custom copy is never laundered into installer ownership ----
+{
+  const dir = mkdtempSync(join(tmpdir(), 'tna-refresh-launder-'));
+  const ext = join(dir, '.pi', 'extensions');
+  mkdirSync(ext, { recursive: true });
+  writeFileSync(join(ext, 'tna-veto.ts'), '// OWNER COPY BEFORE FIRST INSTALL\n');
+  const first = onboard(dir, '.pi', ALL);
+  check('AC1g first install preserves the pre-existing owner copy',
+    first.status === 0 && readFileSync(join(ext, 'tna-veto.ts'), 'utf8') === '// OWNER COPY BEFORE FIRST INSTALL\n', first.out.slice(-500));
+  const stamp = JSON.parse(readFileSync(join(dir, '.trust', 'onboarding.json'), 'utf8'));
+  check('AC1h first install does not record a custom copy as installer-owned',
+    !Object.keys(stamp.did?.adapterHashes || {}).some((p) => p.endsWith('tna-veto.ts')), JSON.stringify(stamp.did?.adapterHashes ?? {}));
+  const refresh = onboard(dir, null, ALL, ['--refresh']);
+  check('AC1i refresh preserves the custom copy with no ownership record',
+    refresh.status === 0 && readFileSync(join(ext, 'tna-veto.ts'), 'utf8') === '// OWNER COPY BEFORE FIRST INSTALL\n' && /no ownership record/i.test(refresh.out), refresh.out.slice(-800));
   rmSync(dir, { recursive: true, force: true });
 }
 

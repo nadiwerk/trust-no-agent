@@ -196,7 +196,7 @@ const rowsForCompleteInstall = [
   const dir = mkdtempSync(join(tmpdir(), 'tna-rv10-versionless-'));
   const payloadScripts = join(dir, 'payload', 'scripts');
   mkdirSync(payloadScripts, { recursive: true });
-  for (const file of ['onboarding.mjs', 'onboarding-stamp.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs']) {
+  for (const file of ['onboarding.mjs', 'onboarding-stamp.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs', 'upgrade-migration.mjs']) {
     writeFileSync(join(payloadScripts, file), readFileSync(join(HERE, file), 'utf8'));
   }
   mkdirSync(join(dir, '.trust'), { recursive: true });
