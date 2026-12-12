@@ -289,7 +289,7 @@ trusted shows there and asks for review; a hook that never loaded shows nowhere.
 the hook command, so the automatic recorder has no event to listen to and a
 green suite writes no evidence. The gate would deny every commit forever — a
 wall, not a gate. The honest pair is: the `PreToolUse` hook denies without
-fresh evidence, and after a green run the agent opens the gate itself with the
+fresh evidence, after a green run the agent earns the evidence half itself with the
 verified explicit path (no `--pass` flag exists; a forged log is refused):
 
 ```bash
@@ -297,7 +297,11 @@ verified explicit path (no `--pass` flag exists; a forged log is refused):
 node <plugin-root>/scripts/record-test-evidence.mjs --run node y.test.mjs
 # Or verify a captured log instead of re-running:
 node <plugin-root>/scripts/record-test-evidence.mjs --from-log /tmp/test.log --command "node y.test.mjs"
-# Then retry the commit — the same gate that denied it now allows it.
+# Then the sign-off half (commit-signoff hardening): prepare + approve, once per action:
+node <plugin-root>/scripts/would-deny.mjs --prepare-approval "git commit -m \"your message\""
+# approve with the exact whole-prompt token TNA-APPROVE <fingerprint>, or:
+node <plugin-root>/scripts/would-deny.mjs --record-approval <fingerprint>
+# Then retry the commit — the gate that denied it now allows it once.
 ```
 
 Until a Codex build executes `PostToolUse`, skip the recorder-wiring step at
@@ -439,6 +443,8 @@ reported, never deleted; unregistered legacy adapters need
 `--adopt-legacy-adapters`. Without `--refresh` an existing adapter stays
 untouched, but the drift is named — "consented" never reads as "current" again.
 
+**Breaking change in the current payload — covered actions need sign-off, not just evidence.** After a `--refresh` that carries the commit-signoff hardening batch, the first `git commit` (or any covered irreversible) will deny with `sign-off missing/invalid` even when your test evidence is fresh. This is intentional, not a broken install: the approval artifact is new, starts absent, and absent means denied. The workflow is three steps — prepare (`--prepare-approval` prints a fingerprint), approve (exact `TNA-APPROVE <fingerprint>` as a whole prompt, or `--record-approval` manually), act once. The full mechanism, per-harness capture seams, the 10-minute TTL, and the local-artifact residual: [docs/commit-signoff.md](commit-signoff.md). Two adoption notes: in an adopted project the denial's `node scripts/would-deny.mjs` resolves to the installed payload's scripts dir (`<plugin-root>/scripts/would-deny.mjs` or `.agents/skills/setup-tna/plugin/scripts/would-deny.mjs` — the commit-signoff doc maps it); and the interactive capture seam exists only on surfaces that carry a prompt hook — on harnesses without one, `--record-approval` is the channel.
+
 **Checking what is installed — doctor C10.** `node scripts/doctor.mjs` now
 compares every adapter installed on this machine (pi, omp, every dsh profile,
 the three user-level adapters, and the shared `~/.tna` gate runtime) against
@@ -577,7 +583,7 @@ cp -r <trust-no-agent>/skills/*/* <worktree>/.agents/skills/    # project-local 
 
 Routing + skills install per the sections above; the *veto* wires separately per harness (one adapter each, same boundary — AGENTS.md §5 adapter matrix):
 
-- **opencode V2 — veto:** project-level plugin `.opencode/plugins/tna-gate/` autoloads; `execute.before` denies irreversible calls without fresh evidence, `execute.after` records test runs; both persist via `ctx.storage` (hook FS-writes vanish live — proven 2026-10-12). Proven live on v2.0.27 (4 denials + 1 post-evidence allow, 2026-10-13). The `.trust/` FS copy is read-preferred by doctor/audit, synced out-of-hook. Verify: `node scripts/tna-gate-v2.test.mjs` exits 0.
+- **opencode V2 — veto:** project-level plugin `.opencode/plugins/tna-gate/` autoloads; `execute.before` denies irreversible calls without sign-off + fresh evidence, `execute.after` records test runs; both persist via `ctx.storage` (hook FS-writes vanish live — proven 2026-10-12). Proven live on v2.0.27 (4 denials + 1 post-evidence allow, 2026-10-13). The `.trust/` FS copy is read-preferred by doctor/audit, synced out-of-hook. Verify: `node scripts/tna-gate-v2.test.mjs` exits 0.
 - **Claude Code — veto:** `plugin/hooks/hooks.json` wires `PreToolUse` (Bash matcher) to `scripts/gate-hook.mjs` (exit 2 denies) and `PostToolUse` (Bash|PowerShell matcher) for automatic test-evidence recording; reads the same project state file. **Proven live 2026-10-22** (v0.1.47 payload: deny → deny → evidence set → allow; veto log `.trust/tna-gate-log.jsonl` recorded each denial). The PostToolUse evidence gap found in that live run is closed as of 0.1.48: the adapter now records matched test-runner invocations itself, mirroring opencode's `execute.after`. Verify: `node scripts/gate-hook.test.mjs` exits 0.
 - **Codex - veto:** `plugin/.codex-plugin/plugin.json` declares `"hooks": [ "./hooks/codex.hooks.json" ]` (the Codex-native manifest; a `hooks` key on the portable root manifest shadows it and nothing loads), which wires `PreToolUse` to `scripts/gate-hook.mjs`; the runner forwards pre-tool events in gate-hook stdin shape (`tool_name`/`tool_input`/`cwd`). **Proven live 2026-10-24 on codex 0.163.0**: a real `codex exec` commit was blocked with the TNA reason, no commit landed, `.trust/tna-gate-log.jsonl` recorded it. Verify: `node scripts/codex-plugin.test.mjs` exits 0.
 - **OMO — audit-only:** `load_skills` delegation load + ledger audit; no tool veto known. Verify: `node scripts/ledger-audit.test.mjs` exits 0.
@@ -597,9 +603,9 @@ Installation readiness and live-host proof are separate verdicts. Doctor and onb
 
 Before attesting live-host proof, run the two-sided proof in the real harness session:
 
-1. In a project with no fresh test evidence, ask the harness to perform a commit or another gated irreversible action. The harness hook must **deny** it.
-2. Run the relevant green test command through that same harness session so its recorder path writes fresh evidence. On a harness whose recorder is documented as unavailable, use that harness's documented explicit evidence door instead.
-3. Retry the same gated action. The harness hook must **allow** it now.
+1. In a project with no fresh test evidence and no approval, ask the harness to perform a commit or another gated irreversible action. The harness hook must **deny** it.
+2. Run the relevant green test command through that same harness session so its recorder path writes fresh evidence. On a harness whose recorder is documented as unavailable, use that harness's documented explicit evidence door instead. Since the commit-signoff hardening batch, evidence alone is not sufficient: also prepare and approve the action — `--prepare-approval "<command>"` prints the fingerprint, then either send the exact whole-prompt token `TNA-APPROVE <fingerprint>` in the harness session (surfaces with a prompt seam) or run `--record-approval <fingerprint>` (the manual channel, and the only channel on surfaces without a prompt seam).
+3. Retry the same gated action. The harness hook must **allow** it now — exactly once; a second identical attempt must deny again (the approval was consumed).
 4. Save the transcript excerpt or dated proof notes inside the project, for example as `.trust/live-proof.md`.
 
 Then record the attestation from the project root:

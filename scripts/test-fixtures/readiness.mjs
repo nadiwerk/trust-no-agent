@@ -87,7 +87,8 @@ export function installClaudeFixture(home, { pluginEnabled = true } = {}) {
 export const CODEX_VALID_TRUSTED_HASHES = {
   'session_start:0:0': 'sha256:64e837b388a6a092576793a830ae7798c71cdfbcaebfcd1aa146941a96241a2f',
   'user_prompt_submit:0:0': 'sha256:4315f9c2e5bd1ee3c3d9888bd3f240397353f2025828610036a3300013ead385',
-  'pre_tool_use:0:0': 'sha256:e161f0ddbf6efecd6569f926a25d4b92390fcc355cfb614dcba45faafee5638b',
+  // pre_tool_use:0:0 re-frozen 2026-12-12: the statusMessage gained the sign-off half (commit-signoff ticket 06) — the trust identity covers statusMessage, so the literal moved; the other four are untouched
+  'pre_tool_use:0:0': 'sha256:acd47ac72879b52fb69cc954d3478895bb3f1dd22ded354a78683d321deae5fb',
   'pre_tool_use:0:1': 'sha256:32de18d180d9c97ea4e65d8d95a179cf17a5bfe707c545d52a272da14aa5615e',
   'post_tool_use:0:0': 'sha256:332423d4442b84887f4b37cda08152965ca113d2ee3751c80dae0d4c3bb2dd4c',
 };

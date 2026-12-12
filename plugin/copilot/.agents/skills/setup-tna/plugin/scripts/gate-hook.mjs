@@ -33,8 +33,8 @@
  *     missing, the hook says nothing rather than injecting a stale copy.
  *
  *   - PRETOOL DENY IS THE ONE LOUD ANSWER. PreToolUse on a classified
- *     irreversible action without fresh evidence returns a deny decision on
- *     stdout (exit 0) — see denyPreTool for the shape and the live probes
+ *     irreversible action without sign-off + fresh evidence returns a deny
+ *     decision on stdout (exit 0) — see denyPreTool for the shape and the live probes
  *     behind it. Everything else about this hook stays fail-open: unparseable
  *     input, unknown shapes, and allowed calls all exit 0 silent. A veto that
  *     fires on hook confusion would teach the user to uninstall it.

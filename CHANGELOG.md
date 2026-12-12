@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+**BREAKING — commit sign-off hardening: interactive covered actions now need sign-off AND fresh evidence — evidence alone no longer opens them, and this is intentional.** Before this batch, a green test run inside its TTL opened the originally covered actions (`git commit`, `git push`, publishes) by itself, while merges, destructive git, installer refresh, and shared-root writes were not gated at all. The owner incident that motivated the batch: a slice-it batch approval was read as covering one irreversible commit, and no prose rule could prevent the drift. Now:
+
+- Covered actions deny with `sign-off missing/invalid` until an approval artifact exists: prepare with `node scripts/would-deny.mjs --prepare-approval "<command>"`, approve with the exact whole-prompt token `TNA-APPROVE <24 hex>` at a prompt seam or `--record-approval` manually, act once — the approval is consumed atomically.
+- The approval fingerprint binds the action family, exact command hash, action-specific state (staged diff + message file for commits, HEAD+refs for other git, manifest for publishes), and target — re-staging or rewording silently invalidates, by design.
+- TTL 10 minutes, strict schema (malformed reads as no approval), one-shot consumption under a lock. Raw commands are never stored — hashes only.
+- Prompt-seam capture exists on the canonical hook, the OpenCode V2 plugin, and the pi/omp/dsh veto adapters; all four surfaces validate byte-identical artifacts (CS16 parity across four state-hash families). On surfaces without a prompt hook, `--record-approval` is the channel.
+- Automation runs: `.trust/automation.json` replaces sign-off only, never evidence — and only on the canonical surface; the V2/pi/omp/dsh paths enforce sign-off without the automation composition (documented deviation).
+- The `slice-it` batch-approval contract is amended: **batch approval never covers Iron-Law-4 actions** — every commit/push/merge/publish/delete/install-refresh still needs its own exact sign-off, even inside an approved batch.
+- Adopted projects: the denial text's `node scripts/would-deny.mjs` resolves to the installed payload's scripts dir (`<plugin-root>/scripts/would-deny.mjs`); a `--refresh` is required to receive the new modules, and the first covered action after refreshing must be prepared and approved — there is no grandfathering.
+
+The mechanism, capture seams, migration notes, and the local-artifact residual (`.trust` writability is out of the trust boundary) are documented in `docs/commit-signoff.md`.
+
 ### Upgrade notes — v1.1.0 → v1.1.1
 
 `--refresh` is ownership-aware. It replaces an installer-owned adapter or skill only when the installed bytes match the hash recorded at install time; a deliberate customization is preserved and named with a merge-or-remove repair path. Obsolete installer-owned hardening files are reported, never deleted.

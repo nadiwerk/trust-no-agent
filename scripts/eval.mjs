@@ -314,6 +314,19 @@ if (!/failing acceptance test per requirement/i.test(readFileSync(join(SKILLS, '
 if (!/No decomposition without executable acceptance criteria/.test(agentsText2))
   err('AGENTS.md chain section: missing spec-gate rule "No decomposition without executable acceptance criteria" (class loop)');
 
+// ---- 12b. slice-it batch approval never covers Iron-Law-4 actions (HARD) ----
+// Origin: commit-signoff hardening spec CS21 (owner decision 2026-12-12) — the
+// incident that started the batch was a batch approval read as covering an
+// irreversible commit. Prose approval scope means nothing if the batching
+// contract itself is ambiguous; the exclusion must be explicit in the skill
+// that defines batching. Literal marker, same doctrine as every HARD check.
+{
+  const sliceItBody = skillBody('slice-it');
+  if (!sliceItBody) err('slice-it: skill body not found for the batch-exclusion check');
+  else if (!/batch approval never covers Iron-Law-4 actions/i.test(sliceItBody))
+    err('slice-it SKILL.md: missing the Iron-Law-4 batch exclusion ("batch approval never covers Iron-Law-4 actions") — a batch scope that silently includes commit/push/merge/publish/delete is the incident shape CS21 closes');
+}
+
 // the decomposition depth is read here (after check #6 already read agentsText2) so both gates
 // share one read pattern; inline helper keeps the marker block self-contained.
 function forkItCheck() {

@@ -82,6 +82,8 @@ Change the enforcement layer from advisory text to mechanical at the action boun
 - Final state-file schema (field names, veto-fire log rotation).
 - Bulk vs flat threshold for fake-compliance findings in doctor (follow the BULK_THRESHOLD pattern or flat).
 
+**Update (commit-signoff hardening, unreleased v1.1.1):** fresh evidence is necessary but no longer sufficient for covered actions — a one-shot approval artifact is now the second half of the boundary. This spec's evidence-home rule still governs the evidence half exactly as written; the sign-off mechanism lives in docs/commit-signoff.md.
+
 ## Evidence-home rule (v1.1.0, ticket 8 / G5)
 
 Evidence is graded per directory: the veto reads `<target>/.trust/tna-gate-state.json`, where `<target>` is the directory the gated action lands in — the cd-chain/`git -C` resolution of `gitTargetDir`, extended in v1.1.0 to the non-git gated family (`gh pr merge`, `gh release create`, `npm|pnpm|yarn publish`). Consequences, both measured:

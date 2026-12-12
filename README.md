@@ -120,8 +120,10 @@ The parts that never depend on the model choosing to comply:
 </picture>
 
 - **Veto** — irreversible actions are denied, not discouraged: `git commit`,
-  `git push`, `npm publish`, `rm -rf` are blocked until fresh test evidence
-  exists. Live-proven on **8 harnesses** — OpenCode, Claude Code, Codex,
+  `git push`, `npm publish`, `rm -rf` are blocked until a one-shot sign-off
+  approval AND fresh test evidence both exist
+  ([docs/commit-signoff.md](docs/commit-signoff.md)). Live-proven on
+  **8 harnesses** — OpenCode, Claude Code, Codex,
   OMP, Pi, DeepSeek Harness, Devin, Antigravity CLI — each with
   deny-then-allow receipts ([docs/compatibility.md](docs/compatibility.md));
   platform and shell states: [docs/platform-matrix.md](docs/platform-matrix.md).
