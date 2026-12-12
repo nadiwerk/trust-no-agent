@@ -27,7 +27,8 @@
  */
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { classifyAction, SHELL_TOOLS, matchesAnyCommand } from './action-gate.mjs';
+import { classifyAction, SHELL_TOOLS, matchesAnyCommand, approvalKeyFor } from './action-gate.mjs';
+import { validateApproval, consumeApproval } from './action-approval.mjs';
 import { automationAuthorization, actionVerb, selfAssignsProof } from './automation-auth.mjs';
 import { TEST_RUN, TEST_SKIP_LAUNDER } from './test-runners.mjs';
 
@@ -105,44 +106,80 @@ export function logVeto(dir, { harness = 'unknown', tool = '', command = '' } = 
  */
 export function decideBefore({ dir, tool = '', args = {}, env = process.env } = {}) {
   const state = readState(dir);
+  const evidenceFresh = state.testPassFresh === true;
   // cwd threads into the classifier (commit-signoff ticket 02): a relative
   // copy/move/rsync destination only resolves against the directory the
   // action runs in — the same `dir` the evidence is graded in.
-  const v = classifyAction({ tool, args, evidence: { testPassFresh: state.testPassFresh === true }, cwd: dir });
-  // Unattended pre-authorization (xwf-07, docs/specs/unattended-runs.md): a
-  // gated irreversible may still open when this session carries the inherited
-  // run proof AND the action's verb is inside the run's allowedActions and
-  // outside its escalate list. The evidence path above is untouched — an
-  // interactive session (no env proof) sees no behavior change, and a command
+  //
+  // The classifier is queried with evidence forced OFF (ticket 03): its
+  // gated flag then answers the pure taxonomy question — IS this a covered
+  // action — while the composition below owns the evidence+sign-off verdict.
+  // Evidence-only no longer opens anything (the breaking change spec §7
+  // announces): interactive covered actions need sign-off AND fresh evidence.
+  const v = classifyAction({ tool, args, evidence: { testPassFresh: false }, cwd: dir });
+  if (!v.gated) return { allow: true, reason: v.reason };
+
+  const command = typeof args?.command === 'string' ? args.command : '';
+  // Unattended pre-authorization (xwf-07, docs/specs/unattended-runs.md): the
+  // run proof replaces SIGN-OFF only, never evidence (I5 — the composition
+  // previously returned the automation allow before the evidence check, the
+  // exact bypass automation-auth.mjs's own header disclaims). A command
   // minting its own proof inline is never honored.
-  if (v.gated) {
-    const command = typeof args?.command === 'string' ? args.command : '';
-    if (!selfAssignsProof(command)) {
-      const auth = automationAuthorization({ env, root: dir });
-      if (auth) {
-        const hit = command ? matchesAnyCommand(command, dir) : null;
-        const verb = actionVerb(hit);
-        if (verb && auth.allowed.has(verb) && !auth.escalate.has(verb)) {
-          return { allow: true, reason: `irreversible action (${hit}) pre-authorized by automation run "${auth.runId}" (${verb} in allowedActions, docs/specs/unattended-runs.md) — gate open`, automationAuthorized: true };
+  if (!selfAssignsProof(command)) {
+    const auth = automationAuthorization({ env, root: dir });
+    if (auth) {
+      const hit = command ? matchesAnyCommand(command, dir) : null;
+      const verb = actionVerb(hit);
+      if (verb && auth.allowed.has(verb) && !auth.escalate.has(verb)) {
+        if (evidenceFresh) {
+          return { allow: true, reason: `irreversible action (${hit}) pre-authorized by automation run "${auth.runId}" with fresh test evidence (${verb} in allowedActions, docs/specs/unattended-runs.md) — gate open`, automationAuthorized: true };
         }
+        return { allow: false, reason: `irreversible action (${hit}) is pre-authorized by automation run "${auth.runId}" but evidence missing/stale: run node scripts/record-test-evidence.mjs --run <test command> in ${dir} — automation replaces sign-off, never evidence` };
       }
     }
   }
-  if (!v.gated) return { allow: true, reason: v.reason };
-  // Evidence denies name the home they graded (ticket 8, G5): the 2026-12-08
-  // false-deny chain — correct evidence in the target repo, action in a
-  // worktree — was undiagnosable in-session because the reason never said
-  // WHERE evidence was read. Ledger vetoes and other evidence-independent
-  // denials carry no pointer: evidence could never open them, so naming a
-  // home there would be noise.
-  if (/without fresh test evidence/.test(v.reason)) {
+  // Evidence-independent denials (ledger overwrite is append-only, receipt
+  // gate) never open for approval either — CS13/CS14: those gates are not
+  // evidence-shaped, so no sign-off dimension applies to them.
+  if (!/without fresh test evidence/.test(v.reason)) {
+    return { allow: false, reason: v.reason };
+  }
+
+  // Interactive path: sign-off AND fresh evidence, one-shot.
+  const key = approvalKeyFor({ tool, args, cwd: dir });
+  if (!key) {
+    // A covered-shaped denial with no approval binding — fail closed with
+    // the legacy evidence pointer rather than inventing a side channel.
     return {
       allow: false,
       reason: `${v.reason} — evidence graded in ${dir} (.trust/tna-gate-state.json); earn it where the action lands`,
     };
   }
-  return { allow: false, reason: v.reason };
+  // The approval artifact lives where the evidence is graded: dir IS the
+  // resolved target — the hook resolves -C/cd chains before calling, and the
+  // preparer resolves the same way. Re-resolving here would double-apply a
+  // relative -C (P3's exact shape) and misplace the artifact.
+  const target = dir;
+  const approval = validateApproval({ hit: key.hit, command: key.key, target });
+  if (approval.valid && evidenceFresh) {
+    const consumed = consumeApproval({ fingerprint: approval.fingerprint, root: target });
+    if (consumed.ok) {
+      return { allow: true, reason: `irreversible action (${key.hit}) approved once (${approval.fingerprint}) with fresh test evidence — gate open; the approval is consumed` };
+    }
+    return { allow: false, reason: `irreversible action (${key.hit}) approval consumption failed (${consumed.reason}) — denied; re-prepare if the action is intentional` };
+  }
+  const missing = [];
+  if (!approval.valid) {
+    // key.key, not the raw command: file-tool actions have no command string —
+    // their synthetic key IS the exact spelling the preparer accepts.
+    missing.push(`sign-off missing/invalid: ${approval.reason ?? 'no approval'} — prepare with: node scripts/would-deny.mjs --prepare-approval ${JSON.stringify(key.key)} in ${target}`);
+  }
+  if (!evidenceFresh) {
+    missing.push(`evidence missing/stale: run node scripts/record-test-evidence.mjs --run <test command> — evidence graded in ${dir} (.trust/tna-gate-state.json); earn it where the action lands`);
+  }
+  return { allow: false, reason: `irreversible action (${key.hit}) — ${missing.join('; ')}` };
 }
+
 
 /**
  * Store-backed variants for runtimes where hook FS-writes vanish (opencode

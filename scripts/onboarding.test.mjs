@@ -15,10 +15,29 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, existsSync
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { prepareApproval, recordApproval } from './action-approval.mjs';
+import { gitSpawn } from './test-fixtures/hermetic-git.mjs';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { scanSkillDirs, suggestTriggers, planOnboarding, serializeStamp, parseStamp, readRouterVersion, registrationStatus, planDevinConfig } from './onboarding.mjs';
 import { parseOverlayFrontmatter } from './overlay-registry.mjs';
+
+/**
+ * Ticket 03: an allow-arm commit proof needs a real repository and a valid
+ * one-shot sign-off — evidence alone no longer opens (the intentional
+ * breaking change). Both are seeded into the project dir the hook grades.
+ */
+function seedCommitApproval(dir, command) {
+  for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) {
+    gitSpawn(args, { cwd: dir });
+  }
+  writeFileSync(join(dir, 'seed.txt'), 'seed\n');
+  gitSpawn(['add', 'seed.txt'], { cwd: dir });
+  gitSpawn(['commit', '-q', '-m', 'seed'], { cwd: dir });
+  const prep = prepareApproval({ hit: 'git commit', command, target: dir });
+  if (prep.ok) recordApproval(prep.fingerprint, { root: dir });
+}
+
 
 // Hermetic git config: harnesses can inject core.hooksPath (and friends)
 // through GIT_CONFIG_COUNT/KEY/VALUE env vars — measured live 2026-12-06 with
@@ -895,7 +914,7 @@ const put = (root, name, text) => {
     const ompSource = join(HERE, '..', rel.omp);
     const piSource = join(HERE, '..', rel.pi);
     let tracked = '';
-    try { tracked = spawnSync('git', ['ls-files', 'veto-hooks'], { cwd: join(HERE, '..'), encoding: 'utf8' }).stdout; } catch { /* not a repo */ }
+    try { tracked = gitSpawn(['ls-files', 'veto-hooks'], { cwd: join(HERE, '..'), encoding: 'utf8' }).stdout; } catch { /* not a repo */ }
     check('L0a the omp veto adapter is TRACKED in git (release payload, not a gitignored artifact)',
       tracked.split('\n').map((s) => s.trim()).includes(rel.omp.split('\\').join('/')), `tracked=[${tracked.trim().split('\n').join(', ')}]`);
     check('L0b the pi veto adapter is TRACKED in git (release payload, not a gitignored artifact)',
@@ -1320,10 +1339,11 @@ const put = (root, name, text) => {
       hook_event_name: 'PostToolUse', tool_name: 'exec', tool_input: { command: 'npm test' },
       tool_response: { exitCode: 0, output: '3 passed' }, cwd: fx.dir,
     });
+    seedCommitApproval(fx.dir, 'git commit -m x');
     const allow = hookRun('gate-hook', {
       hook_event_name: 'PreToolUse', tool_name: 'exec', tool_input: { command: 'git commit -m x' }, cwd: fx.dir,
     });
-    check('N16 the same commit is allowed after recorded evidence (two-sided payload proof)',
+    check('N16 the same commit is allowed after recorded evidence and sign-off (two-sided payload proof)',
       allow.status === 0
       && !/"decision":"block"/.test(allow.stdout ?? '')
       && /evaluated:\s*allow/.test(String(allow.stderr ?? '')),
@@ -1511,6 +1531,7 @@ const put = (root, name, text) => {
       hook_event_name: 'PostToolUse', tool_name: 'exec', tool_input: { command: 'npm test' },
       tool_response: { exitCode: 0, output: '3 passed' }, cwd: b.dir,
     });
+    seedCommitApproval(b.dir, 'git commit -m x');
     const allow = hookRun('gate-hook', {
       hook_event_name: 'PreToolUse', tool_name: 'exec', tool_input: { command: 'git commit -m x' }, cwd: b.dir,
     });

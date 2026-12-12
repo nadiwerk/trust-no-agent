@@ -15,6 +15,8 @@
  * Exit 0 = every expectation holds. Exit 1 = adapter drift or a gap.
  */
 import { spawnSync } from 'node:child_process';
+import { prepareApproval, recordApproval } from './action-approval.mjs';
+import { gitSpawn } from './test-fixtures/hermetic-git.mjs';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -181,7 +183,7 @@ let s = ''; process.stdin.on('data', (d) => (s += d)).on('end', () => {
     hook_event_name: 'PreToolUse', tool_name: 'exec', tool_input: { command: 'git commit -m x' },
   }, { cwd: project });
   check('e2e: evidence arm denies a commit without fresh evidence (no payload.cwd)',
-    blocked.status === 0 && blocked.stdout.includes('"decision":"block"') && blocked.stdout.includes('fresh test evidence'),
+    blocked.status === 0 && blocked.stdout.includes('"decision":"block"') && /evidence/i.test(blocked.stdout),
     `status=${blocked.status} out=${blocked.stdout.slice(0, 200)}`);
 
   // The allow side (two-sided): a passing test run through exec/PostToolUse
@@ -203,6 +205,16 @@ let s = ''; process.stdin.on('data', (d) => (s += d)).on('end', () => {
     hook_event_name: 'PostToolUse', tool_name: 'exec', tool_input: { command: 'npm test' },
     tool_response: { exitCode: 0, output: '3 passed' },
   }, { cwd: project });
+  // Ticket 03: the allow arm also needs a valid one-shot sign-off in a real
+  // repository — evidence alone no longer opens (spec §7, intentional).
+  for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) {
+    gitSpawn(args, { cwd: project });
+  }
+  writeFileSync(join(project, 'seed.txt'), 'seed\n');
+  gitSpawn(['add', 'seed.txt'], { cwd: project });
+  gitSpawn(['commit', '-q', '-m', 'seed'], { cwd: project });
+  const prep = prepareApproval({ hit: 'git commit', command: 'git commit -m x', target: project });
+  if (prep.ok) recordApproval(prep.fingerprint, { root: project });
   const allowed = run('gate-hook', {
     hook_event_name: 'PreToolUse', tool_name: 'exec', tool_input: { command: 'git commit -m x' },
   }, { cwd: project });

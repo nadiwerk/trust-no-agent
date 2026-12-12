@@ -27,10 +27,29 @@
  * Zero dependencies. Run: node scripts/onboarding-layers.test.mjs
  */
 import { spawnSync } from 'node:child_process';
+import { prepareApproval, recordApproval } from './action-approval.mjs';
+import { gitSpawn } from './test-fixtures/hermetic-git.mjs';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+/**
+ * Ticket 03: an allow-arm commit proof needs a real repository and a valid
+ * one-shot sign-off — evidence alone no longer opens (the intentional
+ * breaking change announced in spec §7).
+ */
+function seedCommitApproval(dir, command) {
+  for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) {
+    gitSpawn(args, { cwd: dir });
+  }
+  writeFileSync(join(dir, 'seed.txt'), 'seed\n');
+  gitSpawn(['add', 'seed.txt'], { cwd: dir });
+  gitSpawn(['commit', '-q', '-m', 'seed'], { cwd: dir });
+  const prep = prepareApproval({ hit: 'git commit', command, target: dir });
+  if (prep.ok) recordApproval(prep.fingerprint, { root: dir });
+}
+
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
@@ -206,6 +225,7 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     hook_event_name: 'PostToolUse', tool_name: 'exec', tool_input: { command: 'npm test' },
     tool_response: { exitCode: 0, output: '3 passed' }, cwd: dir,
   });
+  seedCommitApproval(dir, 'git commit -m x');
   const allow = hookRun('gate-hook', {
     hook_event_name: 'PreToolUse', tool_name: 'exec', tool_input: { command: 'git commit -m x' }, cwd: dir,
   });
@@ -306,6 +326,7 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     hookEventName: 'PostToolUse', toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } },
     tool_response: { exitCode: 0 }, cwd: dir,
   });
+  seedCommitApproval(dir, 'git commit -m x');
   const allow = hookRun({
     hookEventName: 'PreToolUse', toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m x' } }, cwd: dir,
   });
@@ -376,6 +397,7 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     hook_event_name: 'AfterTool', tool_name: 'run_shell_command', tool_input: { command: 'npm test' },
     tool_response: { exitCode: 0 }, cwd: dir,
   });
+  seedCommitApproval(dir, 'git commit -m x');
   const allow = hookRun({
     hook_event_name: 'BeforeTool', tool_name: 'run_shell_command', tool_input: { command: 'git commit -m x' }, cwd: dir,
   });
@@ -473,7 +495,7 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     const missingGateHook = join(home, '.tna', 'plugin', 'scripts', 'gate-hook.mjs');
     const missingReinject = join(home, '.tna', 'scripts', 'reinject.mjs');
     check('T02a runtime evidence makes every required missing runtime file visible',
-      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 29,
+      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 30,
       JSON.stringify(runtime ?? null).slice(0, 500));
     check('T02b missing runtime rows carry their exact destination paths',
       Boolean(runtime) && runtime.adapters.some((a) => a.state === 'missing' && a.path === missingGateHook)

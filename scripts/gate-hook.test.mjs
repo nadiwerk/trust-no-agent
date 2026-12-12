@@ -25,6 +25,8 @@
  * it would test a different thing than what runs).
  */
 import { spawnSync } from 'node:child_process';
+import { prepareApproval, recordApproval } from './action-approval.mjs';
+import { gitSpawn } from './test-fixtures/hermetic-git.mjs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -214,6 +216,17 @@ const passedDir = () => {
   // xwf scenario-16 live proof 2026-12-04): without declared gates this
   // fixture is a foreign repo and the receipt layer is inert by design.
   writeFileSync(join(d, 'AGENTS.md'), '# fixture\n\n```proof-commands\nnode scripts/x.test.mjs\n```\n');
+  // Ticket 03: the allow path now also needs a valid one-shot sign-off bound
+  // to the exact fixture command — the fixture must carry it or the test
+  // would grade the approval dimension instead of the receipt dimension.
+  for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) {
+    gitSpawn(args, { cwd: d });
+  }
+  writeFileSync(join(d, 'seed.txt'), 'seed\n');
+  gitSpawn(['add', 'seed.txt'], { cwd: d });
+  gitSpawn(['commit', '-q', '-m', 'seed'], { cwd: d });
+  const prep = prepareApproval({ hit: 'git commit', command: 'git commit -m "feat: x"', target: d });
+  if (prep.ok) recordApproval(prep.fingerprint, { root: d });
   return d;
 };
 {
@@ -230,7 +243,7 @@ const passedDir = () => {
   check('H1b the legacy top-level decision field is gone (deprecated for PreToolUse on Claude)',
     (() => { try { return JSON.parse(stdout)?.decision === undefined; } catch { return false; } })(),
     stdout.slice(0, 200));
-  check('H2 the denial names the missing evidence', /fresh test/i.test(out), out.slice(0, 200));
+  check('H2 the denial names the missing evidence dimension', /evidence/i.test(out) && /sign-off/i.test(out), out.slice(0, 200));
   check('H6 the denial is logged as one parseable veto-fire line',
     (() => { try { const o = JSON.parse(readFileSync(join(d, '.trust', 'tna-gate-log.jsonl'), 'utf8').trim().split('\n').pop()); return o.tool === 'Bash' && /git commit/.test(o.command); } catch { return false; } })());
 }
@@ -444,6 +457,17 @@ const passedDir = () => {
     mkdirSync(join(dir, '.trust'), { recursive: true });
     writeFileSync(join(dir, '.trust', 'progress.txt'), ledgerBody);
     writeFileSync(join(dir, '.trust', 'tna-gate-state.json'), JSON.stringify({ testPassFresh: true, command: 'node scripts/x.test.mjs', updatedAt: new Date().toISOString() }));
+    // Ticket 03: K2 grades the receipt dimension — give the allow fixture a
+    // real repo and a valid approval so the sign-off dimension cannot be the
+    // thing that denies it.
+    for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) {
+      gitSpawn(args, { cwd: dir });
+    }
+    writeFileSync(join(dir, 'seed.txt'), 'seed\n');
+    gitSpawn(['add', 'seed.txt'], { cwd: dir });
+    gitSpawn(['commit', '-q', '-m', 'seed'], { cwd: dir });
+    const prep = prepareApproval({ hit: 'git commit', command: 'git commit -m "feat: x"', target: dir });
+    if (prep.ok) recordApproval(prep.fingerprint, { root: dir });
     // The allowlist belongs to the project (F1, 2026-10-21), so the fixture
     // must declare one — otherwise these cases would measure "no gates
     // declared" instead of the receipt rule they are named for.
@@ -800,18 +824,38 @@ const passedDir = () => {
     '**Next** — commit',
   ].join('\n');
   const BLANKET = `## ${today}\n\n**Verdict** — all five hold\n**Evidence** — everything\n**Open** — none\n**Next** — none`;
-  const seed = (dir, ledger, { gates = true } = {}) => {
+  const gitInit = (dir) => {
+    // Ticket 03: a commit target must be a real repository — the approval
+    // state hash reads HEAD and the staged diff, and a fixture that is not a
+    // repo can never carry a valid approval.
+    for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) {
+      gitSpawn(args, { cwd: dir });
+    }
+    writeFileSync(join(dir, 'seed.txt'), 'seed\n');
+    gitSpawn(['add', 'seed.txt'], { cwd: dir });
+    gitSpawn(['commit', '-q', '-m', 'seed'], { cwd: dir });
+  };
+  const seed = (dir, ledger, { gates = true, approve = null } = {}) => {
     mkdirSync(join(dir, '.trust'), { recursive: true });
     writeFileSync(join(dir, '.trust', 'progress.txt'), ledger);
     writeFileSync(join(dir, '.trust', 'tna-gate-state.json'), JSON.stringify({ testPassFresh: true, command: 'node scripts/x.test.mjs', updatedAt: new Date().toISOString() }));
     if (gates) writeFileSync(join(dir, 'AGENTS.md'), '# fixture\n\n```proof-commands\nnode scripts/eval.mjs\n```\n');
+    if (approve) {
+      gitInit(dir);
+      for (const command of [].concat(approve)) {
+        const prep = prepareApproval({ hit: 'git commit', command, target: dir });
+        if (!prep.ok) throw new Error(`fixture approval failed: ${prep.reason}`);
+        const rec = recordApproval(prep.fingerprint, { root: dir });
+        if (!rec.ok) throw new Error(`fixture approval record failed: ${rec.reason}`);
+      }
+    }
   };
   {
     // A good target behind a bare cwd: the cwd has a ledger folder and nothing
     // else (no AGENTS.md, no CI) — exactly the shape of an agent workspace.
     const repo = mkdtempSync(join(tmpdir(), 'tna-target-good-'));
     const bare = mkdtempSync(join(tmpdir(), 'tna-cwd-bare-'));
-    seed(repo, VALID);
+    seed(repo, VALID, { approve: `git -C "${repo}" commit -m "fix: x"` });
     seed(bare, BLANKET, { gates: false });
     const r = runIn(bare, `git -C "${repo}" commit -m "fix: x"`);
     check('P1 a commit targeting a good repo is allowed even when the cwd declares no gates',
@@ -841,7 +885,7 @@ const passedDir = () => {
     const parent = mkdtempSync(join(tmpdir(), 'tna-rel-'));
     const repo = join(parent, 'repo');
     mkdirSync(repo, { recursive: true });
-    seed(repo, VALID);
+    seed(repo, VALID, { approve: ['git -C repo commit -m "fix: x"', 'git -Crepo commit -m "fix: x"'] });
     seed(parent, BLANKET, { gates: false });
     const spaced = runIn(parent, 'git -C repo commit -m "fix: x"');
     const inline = runIn(parent, 'git -Crepo commit -m "fix: x"');
@@ -856,7 +900,7 @@ const passedDir = () => {
     // ledger and the allowlist live in that work tree, not in the git dir.
     const repo = mkdtempSync(join(tmpdir(), 'tna-gitdir-'));
     const bareCwd = mkdtempSync(join(tmpdir(), 'tna-gitdir-cwd-'));
-    seed(repo, VALID);
+    seed(repo, VALID, { approve: `git --git-dir="${join(repo, '.git')}" commit -m "fix: x"` });
     seed(bareCwd, BLANKET, { gates: false });
     const r = runIn(bareCwd, `git --git-dir="${join(repo, '.git')}" commit -m "fix: x"`);
     check('P4 --git-dir=<repo>/.git resolves the veto to that work tree',
@@ -872,7 +916,7 @@ const passedDir = () => {
     // -C form fixed, reached by a different spelling.
     const repo = mkdtempSync(join(tmpdir(), 'tna-cdform-repo-'));
     const cwd = mkdtempSync(join(tmpdir(), 'tna-cdform-cwd-'));
-    seed(repo, VALID);
+    seed(repo, VALID, { approve: `cd "${repo}" && git commit -m "fix: x"` });
     seed(cwd, BLANKET, { gates: false });
     const spaced = runIn(cwd, `cd "${repo}" && git commit -m "fix: x"`);
     check('P7 a `cd <repo> && git commit` is graded against the repo it changes into',
@@ -899,7 +943,7 @@ const passedDir = () => {
     seed(cwdWithState, VALID);
     const r = runIn(cwdWithState, `git -C "${repo}" commit -m "fix: x"`);
     check('P6 a cwd\'s fresh test state does not license a commit in another repo',
-      r.status === 0 && /fresh test evidence/i.test(String(denyOf(r))), `status=${r.status} out=${r.out.slice(0, 200)}`);
+      r.status === 0 && /evidence missing/i.test(String(denyOf(r))), `status=${r.status} out=${r.out.slice(0, 200)}`);
     rmSync(repo, { recursive: true, force: true });
     rmSync(cwdWithState, { recursive: true, force: true });
   }

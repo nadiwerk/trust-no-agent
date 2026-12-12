@@ -127,6 +127,14 @@ const PAYLOAD_MAP = [
   ['plugin/scripts/onboarding.mjs', join(ROOT, 'scripts', 'onboarding.mjs')],
   ['plugin/scripts/receipt-enforcement.mjs', join(ROOT, 'scripts', 'receipt-enforcement.mjs')],
   ['plugin/scripts/action-gate.mjs', join(ROOT, 'scripts', 'action-gate.mjs')],
+  // action-approval is tna-gate's sign-off sibling import (ticket 03) —
+  // missing here means every installed gate crashes on load while the
+  // one-shot approval channel silently disappears (the closure-hole class).
+  ['plugin/scripts/action-approval.mjs', join(ROOT, 'scripts', 'action-approval.mjs')],
+  // would-deny is the door every sign-off denial TEACHES (`--prepare-approval`,
+  // `--record-approval`) — an install without it carries refusals whose named
+  // recovery command does not exist (the record-test-evidence hole class).
+  ['plugin/scripts/would-deny.mjs', join(ROOT, 'scripts', 'would-deny.mjs')],
   ['plugin/scripts/mandatory-gate.mjs', join(ROOT, 'scripts', 'mandatory-gate.mjs')],
   ['plugin/scripts/skill-matcher.mjs', join(ROOT, 'scripts', 'skill-matcher.mjs')],
   ['plugin/scripts/skill-registry.mjs', join(ROOT, 'scripts', 'skill-registry.mjs')],

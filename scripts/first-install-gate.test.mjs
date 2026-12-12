@@ -13,7 +13,9 @@
  * Exit 0 = every maintained regression and the published-payload probe pass.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { prepareApproval, recordApproval } from './action-approval.mjs';
+import { gitSpawn } from './test-fixtures/hermetic-git.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -78,6 +80,16 @@ run('payload zero-drift check', 'scripts/sync-payloads.mjs');
   const deny = runHook(commitPayload);
   const denied = /"permissionDecision"\s*:\s*"deny"/.test(String(deny.stdout ?? ''));
   runHook({ hook_event_name: 'PostToolUse', tool_name: 'bash', tool_input: { command: 'npm test' }, tool_response: { exitCode: 0, output: '3 passed' }, cwd: fixture });
+  // Ticket 03: the published payload's allow arm also needs a valid one-shot
+  // sign-off in a real repository — evidence alone no longer opens (spec §7).
+  for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) {
+    gitSpawn(args, { cwd: fixture });
+  }
+  writeFileSync(join(fixture, 'seed.txt'), 'seed\n');
+  gitSpawn(['add', 'seed.txt'], { cwd: fixture });
+  gitSpawn(['commit', '-q', '-m', 'seed'], { cwd: fixture });
+  const prep = prepareApproval({ hit: 'git commit', command: 'git commit -m x', target: fixture });
+  if (prep.ok) recordApproval(prep.fingerprint, { root: fixture });
   const allow = runHook(commitPayload);
   // Positive allow evidence (roast r1 F6): silent exit-0 cannot tell an
   // evaluated allow from a crashed fail-open — the gate must say it evaluated.

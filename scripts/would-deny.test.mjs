@@ -24,10 +24,12 @@ const check = (label, cond, detail = '') => {
   check('A3 denial names what opens the gate', /test/i.test(r.opens ?? ''), r.opens);
 }
 
-// ---- B. The same command with fresh evidence is allowed ----
+// ---- B. Evidence alone no longer opens: sign-off is the second dimension (ticket 03) ----
 {
-  const r = wouldDeny('git push origin master', { evidence: { testPassFresh: true } });
-  check('B push with fresh evidence is ALLOWED', r.denied === false, JSON.stringify(r));
+  const r = wouldDeny('git push origin master', { evidence: { testPassFresh: true }, cwd: '/tmp' });
+  check('B1 push with only fresh evidence is DENIED — sign-off missing', r.denied === true, JSON.stringify(r));
+  check('B2 the dry-run names the sign-off dimension', /sign-off/i.test(r.reason ?? ''), r.reason);
+  check('B3 the dry-run names what opens the gate', /prepare-approval/.test(r.opens ?? ''), r.opens);
 }
 
 // ---- C. Benign commands are never gated ----

@@ -282,7 +282,7 @@ export function tnaRuntimeDir() { return join(homedir(), '.tna'); }
 // Shared gate-runtime modules copied beside installed adapters. If a new
 // runtime dependency joins these consumers, it joins this list — a missing
 // file makes the gate fail-open on every installed harness, silently.
-const GATE_RUNTIME = ['gate-hook', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'ownership-registry', 'live-host-proof', 'plugin-readiness', 'codex-readiness', 'opencode-wiring', 'upgrade-migration', 'receipt-enforcement', 'action-gate', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals'];
+const GATE_RUNTIME = ['gate-hook', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'ownership-registry', 'live-host-proof', 'plugin-readiness', 'codex-readiness', 'opencode-wiring', 'upgrade-migration', 'receipt-enforcement', 'action-gate', 'action-approval', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals'];
 
 function tnaAdapterPairs(harness) {
   const tna = tnaRuntimeDir();

@@ -85,8 +85,16 @@ check('U6e rm -rf → null (never pre-authorizable)', actionVerb('rm -rf') === n
 {
   const d = fixtureDir(validCfg());
   const v = decideBefore({ dir: d, tool: 'bash', args: { command: 'git push origin main' }, env });
-  check('U7 authorized action in scope opens the gate without fresh evidence',
-    v.allow === true && /automation|pre-authoriz/i.test(v.reason), JSON.stringify(v));
+  // I5/CS12 (commit-signoff ticket 03): automation replaces SIGN-OFF only —
+  // without fresh evidence even an in-scope verb stays denied. The pre-ticket-03
+  // composition returned the automation allow before the evidence check, the
+  // exact bypass automation-auth.mjs's own header disclaims.
+  check('U7 automation without fresh evidence is DENIED (automation never bypasses evidence)',
+    v.allow === false && /evidence/i.test(v.reason), JSON.stringify(v));
+  writeFileSync(join(d, '.trust', 'tna-gate-state.json'), JSON.stringify({ testPassFresh: true, updatedAt: new Date().toISOString() }));
+  const v2 = decideBefore({ dir: d, tool: 'bash', args: { command: 'git push origin main' }, env });
+  check('U7b automation with fresh evidence opens the gate without sign-off',
+    v2.allow === true && /automation|pre-authoriz/i.test(v2.reason), JSON.stringify(v2));
   rmSync(d, { recursive: true, force: true });
 }
 {

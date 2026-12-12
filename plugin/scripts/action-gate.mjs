@@ -797,3 +797,38 @@ export function classifyAction({ tool = '', args = {}, evidence = {}, cwd = '' }
   }
   return { gated: false, reason: 'no irreversible action in this tool call — gate open (words alone never gate)' };
 }
+
+/**
+ * The approval binding for a covered action (commit-signoff ticket 03): the
+ * hit label plus the exact key string whose hash enters the fingerprint.
+ * Shell actions bind the raw command; file-tool actions bind a synthetic
+ * `<tool> <path>` string; apply_patch binds its sorted target list — never
+ * its text, the same doctrine as the classifier (patch text is data). The
+ * preparer and the enforcement path must derive the key through this one
+ * function: a second derivation is a drift waiting to happen.
+ *
+ * Branch order mirrors classifyAction: apply_patch before the command match
+ * (its text is not a shell), file tools after.
+ */
+export function approvalKeyFor({ tool = '', args = {}, cwd = '' } = {}) {
+  const name = String(tool ?? '').toLowerCase();
+  const command = typeof args?.command === 'string' ? args.command : '';
+  if (name === 'apply_patch') {
+    const targets = patchTargets(command);
+    const sharedTarget = targets.find((t) => sharedRootHit(t, cwd));
+    if (sharedTarget) return { hit: 'shared-root write', key: `apply_patch ${targets.slice().sort().join(' ')}` };
+    return null;
+  }
+  if (command) {
+    const hit = matchesAnyCommand(command, cwd);
+    if (hit) return { hit, key: command };
+  }
+  const filePath = typeof args?.filePath === 'string' ? args.filePath
+    : typeof args?.file_path === 'string' ? args.file_path
+    : typeof args?.path === 'string' ? args.path
+    : '';
+  if (LEDGER_WRITE_TOOLS.has(name) && filePath && sharedRootHit(filePath, cwd)) {
+    return { hit: 'shared-root write', key: `${name} ${filePath}` };
+  }
+  return null;
+}
