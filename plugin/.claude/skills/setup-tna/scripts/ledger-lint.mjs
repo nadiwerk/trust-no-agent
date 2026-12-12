@@ -32,7 +32,10 @@ import { fileURLToPath } from 'node:url';
 
 const MARKER_FIELD = '(?:Loaded|Next|Lesson|Tags|Harness|Verification|Ruling|Recipe|Context\\s+confirmed)';
 const BULLET_BOLD_MARKER = new RegExp(`^-\\s+\\*\\*\\s*${MARKER_FIELD}\\s*:?\\s*\\*\\*`);
-const BARE_BOLD_MARKER = new RegExp(`^\\*\\*\\s*${MARKER_FIELD}\\s*[:*]`);
+const TREE_MARKER = new RegExp(`^\\|-\\s+${MARKER_FIELD}\\s*:`);
+const TREE_BULLET = /^\|-\s+/;
+const TREE_FIELDISH = new RegExp(`^\\|-\\s+(?:\\*\\*)?${MARKER_FIELD}\\b`, 'i');
+const BARE_BOLD_MARKER = new RegExp(`^\\*\\*\\s*${MARKER_FIELD}\\s*:`);
 
 export function lintLedger(text) {
   const lines = text.split('\n');
@@ -63,11 +66,11 @@ export function lintLedger(text) {
     // Non-canonical marker shapes: carries a field name the audit regexes miss.
     // Canonical is `- Field: value`; flag the drifted forms a merge or a
     // different-harness writer produced.
-    if (/^\s*\|-\s/.test(raw) || BULLET_BOLD_MARKER.test(line) || BARE_BOLD_MARKER.test(line))
+    if ((/^\s*\|-/.test(raw) && (!TREE_BULLET.test(line) || (TREE_FIELDISH.test(line) && !TREE_MARKER.test(line)))) || BULLET_BOLD_MARKER.test(line) || BARE_BOLD_MARKER.test(line))
       findings.push({ kind: 'noncanonical-marker', line: i + 1, message: `marker drift — "${line.slice(0, 60)}" is not the canonical "- Field:" shape the audit reads` });
 
-    if (/^-?\s*Harness\s*:/.test(line)) cur.hasHarness = true;
-    if (/^-?\s*Loaded\s*:/.test(line)) cur.hasLoaded = true;
+    if (/^(?:-?\s*|\|-\s+)Harness\s*:/.test(line)) cur.hasHarness = true;
+    if (/^(?:-?\s*|\|-\s+)Loaded\s*:/.test(line)) cur.hasLoaded = true;
   }
   flush();
 

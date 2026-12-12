@@ -187,20 +187,19 @@ const CONTEXT_CONFIRMED = 'Context confirmed:';
 const VERDICT_CLAIM = /all five `yes`|5-boolean|all-yes/i;
 const EVIDENCE_TOKEN = /\bEXIT\b|exit \d|\bPASS\b|\bFAIL\b|`node |diff\b/i;
 
-// A line-start `Loaded:` bullet satisfies the M1 trail — PRESENCE is the bar,
-// because choosing the right skill is judgment (the audit is the boundary, not
-// the judge). An annotation-only bullet ("- Loaded: (tanpa skill MANDATORY —
-// …)") therefore satisfies M1 by design (spec D3); the COUNT is what stays
-// honest, and M4's blind-spot warning is the signal for a trail that never
-// names a skill.
-const LOADED_LINE = /^- Loaded:/m;
+// A line-start `Loaded:` bullet satisfies the M1 trail: PRESENCE is the bar,
+// because choosing the right skill is judgment, not the audit's. An
+// annotation-only bullet therefore satisfies M1 by design (spec D3); the COUNT
+// stays honest through M4's blind-spot warning for a trail that never names a
+// skill.
+const LOADED_LINE = /^(?:-|\|-)\s+Loaded:/m;
 
 // A line-start `Next:` bullet satisfies M7's forward arrow — same presence bar
 // and same literal-line doctrine as LOADED_LINE. `Next: none` is a VALUE
 // (docs/chat-receipt.md rule 4: "Never empty unless it says none"); only
 // silence is the gap. Origin: owner feedback 2026-09-23 — closes without a
 // forward arrow strand the reader ("sebagai user kadang tidak tau harus apa").
-const NEXT_LINE = /^- Next:/m;
+const NEXT_LINE = /^(?:-|\|-)\s+Next:/m;
 
 // M7's ENTRY CLASS (audit 2026-09-29, measured on a real adopter ledger): 35 of
 // 35 dated entries there lacked the arrow — 100% precise and 0% useful, because
@@ -215,7 +214,7 @@ const isIndexPointerEntry = (body) => {
   const ls = body.split('\n').map((l) => l.trim()).filter(Boolean);
   // A real entry carries BULLETS (its report). A rotation pointer is a heading
   // plus at most one prose/quote line pointing at the archive — it has none.
-  if (ls.some((l) => /^-\s/.test(l))) return false;
+  if (ls.some((l) => /^(?:-|\|-)\s/.test(l))) return false;
   return ls.length <= 2;
 };
 
@@ -284,7 +283,7 @@ const HEADING_DAY_LABEL = /\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agu|Au
 // comma-separated. Tokens must look like skill names — a single lowercase
 // hyphenated word — so annotation text ("tanpa skill MANDATORY", "n/a",
 // "read-only Explore audit") adds no counts.
-const LOADED_LIST_LINE = /^- Loaded:\s*(.*)$/gm;
+const LOADED_LIST_LINE = /^(?:-|\|-)\s+Loaded:\s*(.*)$/gm;
 const SKILL_TOKEN = /^[a-z][a-z0-9-]*$/;
 
 const pad2 = (n) => String(n).padStart(2, '0');

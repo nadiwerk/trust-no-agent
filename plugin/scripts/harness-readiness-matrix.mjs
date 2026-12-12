@@ -22,6 +22,36 @@ const PROJECT_MARKERS = {
   codex: ['.codex/config.toml'],
 };
 
+const PLATFORM_SUPPORT = {
+  linux: { state: 'supported', reason: 'CI-tested supported platform' },
+  win32: { state: 'supported', reason: 'CI-tested supported platform' },
+  darwin: { state: 'tier-2', reason: 'macOS is tier-2 best-effort until promoted by CI coverage' },
+};
+
+// Shell surfaces the mechanical veto actually sees per harness. A surface
+// absent here is named unsupported instead of silently degrading.
+const BOTH_SHELLS = ['bash', 'powershell'];
+const HARNESS_SHELL_SURFACES = {
+  opencode: ['shell'], claude: BOTH_SHELLS, codex: ['bash'], omp: BOTH_SHELLS, pi: BOTH_SHELLS,
+  dsh: BOTH_SHELLS, devin: ['bash'], antigravity: ['bash'], gemini: ['bash'], omo: [],
+};
+
+const normalizeShell = (shell) => String(shell).toLowerCase() === 'pwsh' ? 'powershell' : String(shell).toLowerCase();
+
+export function platformSupport(platform = process.platform) {
+  const entry = PLATFORM_SUPPORT[platform];
+  if (entry) return { platform, ...entry };
+  return { platform, state: 'unsupported', reason: `unsupported platform ${platform}; supported: linux, win32; tier-2: darwin` };
+}
+
+export function shellSupport(harness, shell) {
+  const surfaces = HARNESS_SHELL_SURFACES[harness];
+  if (!surfaces) return { harness, shell, state: 'unsupported', reason: `unknown harness ${harness}` };
+  if (!surfaces.length) return { harness, shell, state: 'unsupported', reason: `${harness} exposes no mechanical shell veto` };
+  if (!surfaces.includes(normalizeShell(shell))) return { harness, shell, state: 'unsupported', reason: `${harness} does not expose ${shell} as a mechanical shell surface` };
+  return { harness, shell, state: 'supported', reason: `${harness} exposes ${shell}` };
+}
+
 const BINARIES = {
   opencode: ['opencode'],
   omp: ['omp'],
@@ -181,7 +211,8 @@ export function combinedInstallation(entries) {
 }
 
 export function renderHarnessReadinessMatrix(entries, { readinessHarness, adapterSelfTest = '' }) {
-  const out = ['', 'Harness readiness matrix:', `  primary harness: ${readinessHarness}`];
+  const platform = platformSupport(process.platform);
+  const out = ['', 'Harness readiness matrix:', `  primary harness: ${readinessHarness}`, `  platform: ${platform.platform} — ${platform.state} (${platform.reason})`];
   for (const entry of entries) {
     if (entry.dormant) {
       out.push(`  ${entry.harness}: dormant — payload residue present; no harness project marker/config/binary is present`);

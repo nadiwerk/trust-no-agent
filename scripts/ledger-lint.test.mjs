@@ -2,7 +2,7 @@
 /**
  * ledger-lint.test.mjs — fail-first tests for the ledger integrity lint.
  * Fixtures are minimal canonical entries plus the three measured drift shapes:
- * byte-identical duplicates, `|- `/bold marker drift, and entries with no date.
+ * byte-identical duplicates, malformed `|-- `/bold marker drift, and entries with no date.
  */
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -56,14 +56,24 @@ ${ENTRY}
   ok('same title, different body: no duplicate finding', !findings.some((f) => f.kind === 'duplicate-entry'));
 }
 
-// ---- marker drift: |- and **Field:** are unreadable to the audit ----
+// ---- marker shapes: documented |- is readable; malformed |-- and bold drift are not ----
 {
-  const drift = `## 2026-11-20\n\n### Session Summary - drifted\n|- Harness: devin\n|- Loaded: receipts\n**Next:** none\n- Next: none\n`;
-  const { findings } = lintLedger(drift);
-  const nc = findings.filter((f) => f.kind === 'noncanonical-marker');
-  ok('|- marker drift flagged', nc.some((f) => /\|- Harness/.test(f.message)));
+  const accepted = `## 2026-11-20\n\n### Session Summary - tree\n|- Harness: devin\n|- Loaded: receipts\n|- Next: none\n|- generic tree bullet\n`;
+  const { findings, stats } = lintLedger(accepted);
+  ok('documented |- markers are accepted', !findings.some((f) => f.kind === 'noncanonical-marker'));
+  ok('documented |- fields count toward coverage', stats.harness === 1 && stats.loaded === 1);
+
+  const drift = `## 2026-11-20\n\n### Session Summary - drifted\n|-- Harness: devin\n|- Loaded receipts\n|- **Next:** none\n- Next: none\n`;
+  const nc = lintLedger(drift).findings.filter((f) => f.kind === 'noncanonical-marker');
+  ok('malformed |-- marker flagged', nc.some((f) => /\|-- Harness/.test(f.message)));
+  ok('tree marker without colon flagged', nc.some((f) => /\|- Loaded receipts/.test(f.message)));
+  ok('tree bold marker flagged', nc.some((f) => /\|- \*\*Next:\*\*/.test(f.message)));
   ok('**Next:** bold drift flagged', nc.some((f) => /\*\*Next:\*\*/.test(f.message)));
   ok('canonical - Next: line NOT flagged', !nc.some((f) => /^marker drift — "- Next:"/.test(f.message)));
+
+  const receiptHeading = `## 2026-11-20\n\n### Session Summary - receipt\n- Next: none\n\n**Next**\nticket 08\n`;
+  const headingFindings = lintLedger(receiptHeading).findings.filter((f) => f.kind === 'noncanonical-marker');
+  ok('receipt **Next** heading is not marker drift', headingFindings.length === 0, JSON.stringify(headingFindings));
 }
 
 // ---- marker drift covers the remaining structured fields the writer template teaches ----

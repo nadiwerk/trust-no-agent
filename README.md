@@ -123,7 +123,8 @@ The parts that never depend on the model choosing to comply:
   `git push`, `npm publish`, `rm -rf` are blocked until fresh test evidence
   exists. Live-proven on **8 harnesses** — OpenCode, Claude Code, Codex,
   OMP, Pi, DeepSeek Harness, Devin, Antigravity CLI — each with
-  deny-then-allow receipts ([docs/compatibility.md](docs/compatibility.md)).
+  deny-then-allow receipts ([docs/compatibility.md](docs/compatibility.md));
+  platform and shell states: [docs/platform-matrix.md](docs/platform-matrix.md).
 - **Receipt enforcement** — a "done" claim without a valid receipt is
   rejected at commit time; cited commands must be repo gates, and claims
   older than 14 days are stale by computation.

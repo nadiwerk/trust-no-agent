@@ -145,6 +145,9 @@ jobs:
       - name: Ledger integrity lint self-test
         run: node scripts/ledger-lint.test.mjs
 
+      - name: Ledger bullet and platform compatibility
+        run: node scripts/platform-ledger-compat.test.mjs
+
       - name: PR watcher self-test
         run: node scripts/pr-wait.test.mjs
       - name: roast-first gate tests
