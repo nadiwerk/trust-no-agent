@@ -26,6 +26,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { makeGitRepo, seedApproval } from './test-fixtures/approval-fixture.mjs';
 import { spawnSync } from 'node:child_process';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -139,9 +140,13 @@ const resultText = (text) => ({ isError: false, content: [{ type: 'text', text }
     resultText('ALL PASS\n'));
   const state = existsSync(join(dir, STATE)) ? JSON.parse(readFileSync(join(dir, STATE), 'utf8')) : null;
   check('F2c a green run records testPassFresh=true', state?.testPassFresh === true, JSON.stringify(state));
+  // Ticket 05: sign-off AND evidence (spec §6.4) — the approval is the
+  // constant; the test still grades the recorder, not the approval dimension.
+  makeGitRepo(dir);
+  const f2Seed = seedApproval(dir);
   const gate = await h.waterfall('tools/pre-execute',
     { name: 'bash', agent: AGENT, arguments: { command: 'git commit -m x' } });
-  check('F2d the commit after a green run is ALLOWED', gate?.kind === 'allow', JSON.stringify(gate));
+  check(`F2d the commit after a green run with valid sign-off is ALLOWED (seed ok=${f2Seed.ok})`, gate?.kind === 'allow', JSON.stringify(gate));
   cleanup();
 }
 
@@ -229,9 +234,13 @@ const resultText = (text) => ({ isError: false, content: [{ type: 'text', text }
 
   writeFileSync(join(dir, STATE),
     JSON.stringify({ testPassFresh: true, command: 'node x.test.mjs', updatedAt: new Date().toISOString() }));
+  // Ticket 05: sign-off AND evidence — the freshness comparison still grades
+  // the evidence dimension; the approval is the constant.
+  makeGitRepo(dir);
+  const f3Seed = seedApproval(dir);
   const fresh = await h.waterfall('tools/pre-execute',
     { name: 'bash', agent: AGENT, arguments: { command: 'git commit -m x' } });
-  check('F3b fresh evidence still opens it', fresh?.kind === 'allow', JSON.stringify(fresh));
+  check(`F3b fresh evidence with valid sign-off opens it (seed ok=${f3Seed.ok})`, fresh?.kind === 'allow', JSON.stringify(fresh));
   cleanup();
 }
 

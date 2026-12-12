@@ -21,6 +21,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { makeGitRepo, seedApproval } from './test-fixtures/approval-fixture.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
@@ -131,14 +132,22 @@ check('P2 the adapter declares its service dependencies', Array.isArray(mod.inje
     check('R3 recorded testPassFresh=true', false, 'no state file');
   }
 
+  // Ticket 05: sign-off AND evidence (spec §6.4) — the fixture is a real git
+  // repo with a valid one-shot approval; the test still grades the recorder.
+  makeGitRepo(dir);
+  const seed = seedApproval(dir);
   const open = await h.fire('tools/pre-execute', { name: 'bash', arguments: { command: 'git commit -m x' }, agent });
-  check('R4 the gate OPENS after fresh evidence', open?.kind === 'allow', JSON.stringify(open));
+  check(`R4 the gate OPENS after fresh evidence with valid sign-off (seed ok=${seed.ok})`, open?.kind === 'allow', JSON.stringify(open));
 
   await h.fire('tools/result',
     { name: 'bash', arguments: { command: 'node x.test.mjs' }, agent },
     { isError: true, content: [{ type: 'text', text: 'boom' }] });
+  // M4's allow consumed the first approval — re-seed so the denial below can
+  // only be the evidence dimension.
+  seedApproval(dir);
   const closed = await h.fire('tools/pre-execute', { name: 'bash', arguments: { command: 'git commit -m x' }, agent });
   check('R5 a red test run closes the gate again', closed?.kind === 'deny', JSON.stringify(closed));
+  check('R5b the denial names the missing evidence', /evidence/.test(String(closed?.reason ?? '')), String(closed?.reason ?? '').slice(0, 160));
 
   const dir2 = mkdtempSync(join(tmpdir(), 'tna-dsh-r2-'));
   const h2 = makeCtx(dir2);

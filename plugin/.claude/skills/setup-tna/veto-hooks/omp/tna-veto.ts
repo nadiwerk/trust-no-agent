@@ -1,7 +1,7 @@
 // tna-veto.ts — trust-no-agent veto hook for omp (hooks/pre).
 //
-// Posture: FAIL-CLOSED for irreversible shell actions without fresh test
-// evidence; everything else passes untouched. This is the veto layer — the
+// Posture: FAIL-CLOSED for covered irreversible actions without one-shot
+// sign-off plus fresh test evidence (ticket 05); everything else passes untouched. This is the veto layer — the
 // existing tna-discipline.ts (floor injection, mandatory classification)
 // stays fail-open and is NOT modified by this file's presence.
 //
@@ -42,7 +42,9 @@
 // harness cwd as last fallback. Also embed the resolved path in the denial
 // reason so "(missing)" vs "true" is distinguishable in the wild.
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync, openSync, closeSync, rmSync, statSync, renameSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -899,6 +901,328 @@ function recordEvidence(cwd, { command, pass }) {
   }
 }
 
+// =====================================================================
+// One-shot sign-off (commit-signoff ticket 05, spec §5/§6) — a self-contained
+// duplicate of scripts/action-approval.mjs, same doctrine as the classifier
+// copy above: onboarding installs this file where the framework's scripts/
+// tree does not exist, so the logic is duplicated and PINNED by the parity
+// witnesses (scripts/veto-adapter.test.mjs X series, harness-general P/Z
+// series). The artifact is SHARED: the canonical preparer writes it, every
+// adapter recomputes the identical fingerprint — hit label, command hash,
+// action-specific state hash, target — or the approval simply is not there.
+// Adapters never prepare (that is the canonical CLI's channel); they record
+// at the prompt seam, validate, and consume.
+// =====================================================================
+
+const sha256 = (s) => createHash('sha256').update(String(s)).digest('hex');
+
+/** SHA-256 of the exact command after outer trim — inner quoting is load-bearing. */
+function hashCommand(command) {
+  return sha256(String(command ?? '').trim());
+}
+
+/** First 24 lowercase hex of SHA-256 over canonical key-ordered JSON. */
+function computeFingerprint({ hit, commandHash, stateHash, target }) {
+  const canonical = JSON.stringify({
+    commandHash: String(commandHash),
+    hit: String(hit),
+    schema: 1,
+    stateHash: String(stateHash),
+    target: String(target),
+  });
+  return sha256(canonical).slice(0, 24);
+}
+
+function gitOut(dir, args) {
+  try {
+    const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8', timeout: 15000 });
+    if (r.error || r.status !== 0) return null;
+    return r.stdout ?? '';
+  } catch {
+    return null;
+  }
+}
+
+function fileHash(path) {
+  try {
+    return sha256(readFileSync(path));
+  } catch {
+    return null;
+  }
+}
+
+function commitMessageFile(command) {
+  const words = String(command ?? '').split(/\s+/);
+  for (let i = 0; i < words.length; i++) {
+    if ((words[i] === '-F' || words[i] === '--file') && words[i + 1]) return words[i + 1];
+    const eq = /^--file=(.+)$/.exec(words[i]);
+    if (eq) return eq[1];
+  }
+  return null;
+}
+
+function hasCommitMessageInline(command) {
+  return String(command ?? '').split(/\s+/).some((w) => /^-[a-zA-Z]*m/.test(w) || /^--message(?:=|$)/.test(w));
+}
+
+/**
+ * The action-specific state hash — byte-identical rules to the canonical
+ * module: commit binds HEAD + staged diff + message file; other git families
+ * bind HEAD + refs; publish/PR add the manifest; the installer binds its own
+ * bytes + destination root; writes/deletes bind the exact destination set.
+ * A required input that cannot be computed is a refusal, never a fallback.
+ */
+function computeStateHash(hit, { command = '', target = '' } = {}) {
+  const h = String(hit ?? '').toLowerCase();
+  const dir = String(target ?? '');
+  const parts = [];
+
+  if (h === 'git commit') {
+    const msgFile = commitMessageFile(command);
+    if (!msgFile && !hasCommitMessageInline(command)) {
+      return { hash: null, reason: 'editor-only commits cannot be approved — use -m or -F so the exact message is bound into the fingerprint' };
+    }
+    const head = gitOut(dir, ['rev-parse', 'HEAD']);
+    const staged = gitOut(dir, ['diff', '--cached', '--binary']);
+    if (staged === null) return { hash: null, reason: `could not read staged diff in ${dir} — is the target a git repository?` };
+    parts.push(`head:${head === null ? '(unborn)' : head.trim()}`);
+    parts.push(`staged:${sha256(staged)}`);
+    if (msgFile) {
+      const mh = fileHash(resolve(dir, msgFile));
+      if (mh === null) return { hash: null, reason: `message file ${msgFile} is unreadable in ${dir}` };
+      parts.push(`msgfile:${mh}`);
+    }
+    return { hash: sha256(parts.join('\n')) };
+  }
+
+  if (h.startsWith('git ')) {
+    const head = gitOut(dir, ['rev-parse', 'HEAD']);
+    const refs = gitOut(dir, ['show-ref']);
+    parts.push(`head:${head === null ? '(unborn)' : head.trim()}`);
+    parts.push(`refs:${sha256(refs ?? '(unreadable)')}`);
+    return { hash: sha256(parts.join('\n')) };
+  }
+
+  if (/^(gh |npm |pnpm |yarn )/.test(h)) {
+    const head = gitOut(dir, ['rev-parse', 'HEAD']);
+    const refs = gitOut(dir, ['show-ref']);
+    parts.push(`head:${head === null ? '(unborn)' : head.trim()}`);
+    parts.push(`refs:${sha256(refs ?? '(none)')}`);
+    const manifest = fileHash(join(dir, 'package.json'));
+    parts.push(`manifest:${manifest ?? '(absent)'}`);
+    return { hash: sha256(parts.join('\n')) };
+  }
+
+  if (h === 'tna installer') {
+    const words = String(command ?? '').split(/\s+/);
+    const script = words.find((w) => /(^|\/)onboarding\.mjs$/.test(w.replace(/\\/g, '/')));
+    const scriptPath = script ? resolve(dir, script) : null;
+    const scriptHash = scriptPath ? fileHash(scriptPath) : null;
+    if (!scriptHash) return { hash: null, reason: 'could not hash the installer script named in the command' };
+    parts.push(`installer:${scriptHash}`);
+    parts.push(`destroot:${homedir()}`);
+    return { hash: sha256(parts.join('\n')) };
+  }
+
+  if (h === 'shared-root write' || h === 'rm -rf' || h === 'recursive delete') {
+    parts.push(`command:${hashCommand(command)}`);
+    parts.push(`home:${homedir()}`);
+    parts.push(`cwd:${dir}`);
+    return { hash: sha256(parts.join('\n')) };
+  }
+
+  return { hash: null, reason: `no state-hash binding implemented for hit "${hit}" — approval refused` };
+}
+
+const APPROVAL_MAX_SKEW_MS = 60 * 1000;
+const APPROVAL_PRUNE_AGE_MS = 24 * 3600 * 1000;
+const APPROVAL_LOCK_STALE_MS = 30 * 1000;
+const HEX24 = /^[0-9a-f]{24}$/;
+// eslint-disable-next-line no-control-regex
+const CONTROL_OR_BIDI = /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/;
+
+function validApprovalEntry(e) {
+  if (!e || typeof e !== 'object') return false;
+  if (!HEX24.test(String(e.fingerprint ?? ''))) return false;
+  if (typeof e.hit !== 'string' || typeof e.target !== 'string') return false;
+  if (CONTROL_OR_BIDI.test(e.hit) || CONTROL_OR_BIDI.test(e.target)) return false;
+  if (typeof e.commandHash !== 'string' || typeof e.stateHash !== 'string') return false;
+  if (!['pending', 'approved', 'consumed'].includes(e.status)) return false;
+  if (typeof e.createdAt !== 'string' || typeof e.expiresAt !== 'string') return false;
+  if (Number.isNaN(Date.parse(e.createdAt)) || Number.isNaN(Date.parse(e.expiresAt))) return false;
+  if (e.approvedVia !== null && !['prompt', 'manual'].includes(e.approvedVia)) return false;
+  return true;
+}
+
+/** Strict sanitize — a malformed shape or entry reads as no approval, never partial trust. */
+function sanitizeApprovals(parsed) {
+  if (!parsed || parsed.schema !== 1 || typeof parsed.requests !== 'object' || parsed.requests === null) {
+    return { schema: 1, requests: {} };
+  }
+  const requests = {};
+  for (const [key, entry] of Object.entries(parsed.requests)) {
+    if (!HEX24.test(key)) continue;
+    if (validApprovalEntry(entry)) requests[key] = entry;
+  }
+  return { schema: 1, requests };
+}
+
+function readApprovals(root) {
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(join(String(root), '.trust', 'action-approvals.json'), 'utf8'));
+  } catch {
+    return { schema: 1, requests: {} };
+  }
+  return sanitizeApprovals(parsed);
+}
+
+function writeApprovals(root, data, now = new Date()) {
+  const cutoff = now.getTime() - APPROVAL_PRUNE_AGE_MS;
+  for (const [key, e] of Object.entries(data.requests)) {
+    const staleAt = e.status === 'consumed' && e.consumedAt ? Date.parse(e.consumedAt) : Date.parse(e.expiresAt);
+    if (!Number.isNaN(staleAt) && staleAt < cutoff) delete data.requests[key];
+  }
+  const dir = join(String(root), '.trust');
+  mkdirSync(dir, { recursive: true });
+  const final = join(dir, 'action-approvals.json');
+  const tmpPath = `${final}.tmp-${process.pid}`;
+  writeFileSync(tmpPath, JSON.stringify(data, null, 2) + '\n');
+  renameSync(tmpPath, final);
+}
+
+function sleepSync(ms) {
+  const sab = new SharedArrayBuffer(4);
+  const ia = new Int32Array(sab);
+  Atomics.wait(ia, 0, 0, ms);
+}
+
+function acquireApprovalLock(root) {
+  mkdirSync(join(String(root), '.trust'), { recursive: true });
+  const path = join(String(root), '.trust', 'action-approvals.lock');
+  for (let attempt = 0; attempt < 40; attempt++) {
+    try {
+      const fd = openSync(path, 'wx');
+      return fd;
+    } catch {
+      try {
+        if (Date.now() - statSync(path).mtimeMs > APPROVAL_LOCK_STALE_MS) rmSync(path, { force: true });
+      } catch { /* lock vanished or unreadable — retry */ }
+      sleepSync(25);
+    }
+  }
+  return null;
+}
+
+function releaseApprovalLock(fd, root) {
+  try { if (fd !== null) closeSync(fd); } catch { /* best effort */ }
+  try { rmSync(join(String(root), '.trust', 'action-approvals.lock'), { force: true }); } catch { /* best effort */ }
+}
+
+/**
+ * Record an owner approval for a pending fingerprint — the capture seam's
+ * only write. Validates the entry exists, is pending, inside TTL, not
+ * future-dated. The fingerprint IS the approval; no raw text is accepted.
+ */
+function recordApproval(fingerprint, { root, now = new Date(), via = 'prompt' } = {}) {
+  if (!HEX24.test(String(fingerprint ?? ''))) return { ok: false, reason: 'fingerprint must be 24 lowercase hex chars' };
+  const normRoot = resolve(String(root));
+  const fd = acquireApprovalLock(normRoot);
+  if (fd === null) return { ok: false, reason: 'approval store is locked by another process — try again' };
+  try {
+    const data = readApprovals(normRoot);
+    const entry = data.requests[fingerprint];
+    if (!entry) return { ok: false, reason: 'no pending request with that fingerprint in this target' };
+    const temporal = approvalTemporalValidity(entry, now);
+    if (!temporal.ok) return { ok: false, reason: temporal.reason };
+    if (entry.status !== 'pending') return { ok: false, reason: `request is already ${entry.status}` };
+    entry.status = 'approved';
+    entry.approvedAt = now.toISOString();
+    entry.approvedVia = via;
+    writeApprovals(normRoot, data, now);
+    return { ok: true, fingerprint };
+  } finally {
+    releaseApprovalLock(fd, normRoot);
+  }
+}
+
+function approvalTemporalValidity(entry, now) {
+  const created = Date.parse(entry.createdAt);
+  const expires = Date.parse(entry.expiresAt);
+  const t = now.getTime();
+  if (created - APPROVAL_MAX_SKEW_MS > t) return { ok: false, reason: 'approval is future-dated beyond clock skew — rejected' };
+  if (expires <= t) return { ok: false, reason: 'approval expired (10-minute TTL)' };
+  return { ok: true };
+}
+
+/**
+ * Validate an approval for the CURRENT action and state — recompute, look up,
+ * require approved inside TTL. State or command drift lands on a different
+ * fingerprint, so invalidation needs no comparison logic. Pure: never writes.
+ */
+function validateApproval({ hit, command, target, now = new Date() }) {
+  if (!hit || !target) return { valid: false, reason: 'missing hit or target' };
+  const normTarget = resolve(String(target));
+  const state = computeStateHash(hit, { command, target: normTarget });
+  if (!state.hash) return { valid: false, reason: state.reason ?? 'state hash could not be computed' };
+  const fingerprint = computeFingerprint({ hit, commandHash: hashCommand(command), stateHash: state.hash, target: normTarget });
+  const entry = readApprovals(normTarget).requests[fingerprint];
+  if (!entry) return { valid: false, fingerprint, reason: 'no approval matches this exact action and state — run --prepare-approval again' };
+  if (entry.status === 'consumed') return { valid: false, fingerprint, reason: 'approval already consumed (one-shot) — re-prepare for a new attempt' };
+  if (entry.status !== 'approved') return { valid: false, fingerprint, reason: `approval is ${entry.status}, not approved — reply exactly TNA-APPROVE ${fingerprint} or run --record-approval` };
+  const temporal = approvalTemporalValidity(entry, now);
+  if (!temporal.ok) return { valid: false, fingerprint, reason: temporal.reason };
+  return { valid: true, fingerprint };
+}
+
+/** Consume atomically under the lock BEFORE the allowed action executes. */
+function consumeApproval({ fingerprint, root, now = new Date() }) {
+  if (!HEX24.test(String(fingerprint ?? ''))) return { ok: false, reason: 'fingerprint must be 24 lowercase hex chars' };
+  const normRoot = resolve(String(root));
+  const fd = acquireApprovalLock(normRoot);
+  if (fd === null) return { ok: false, reason: 'approval store is locked by another process' };
+  try {
+    const data = readApprovals(normRoot);
+    const entry = data.requests[fingerprint];
+    if (!entry) return { ok: false, reason: 'no such approval' };
+    if (entry.status !== 'approved') return { ok: false, reason: `cannot consume a ${entry.status} approval` };
+    entry.status = 'consumed';
+    entry.consumedAt = now.toISOString();
+    writeApprovals(normRoot, data, now);
+    return { ok: true };
+  } finally {
+    releaseApprovalLock(fd, normRoot);
+  }
+}
+
+/**
+ * The sign-off + evidence composition (spec §6.4) — ONE rule for every
+ * enforcement path in this adapter: a covered action needs a valid one-shot
+ * approval AND fresh evidence; both present consumes the approval and opens
+ * exactly once. The denial names each missing dimension with its exact next
+ * command, mirroring the canonical gate's text so the workflow learned on
+ * one harness transfers to every other.
+ */
+function approvalVerdict(cwd, { hit, key }, evidence) {
+  const approval = validateApproval({ hit, command: key, target: cwd });
+  if (approval.valid && evidence.testPassFresh) {
+    const consumed = consumeApproval({ fingerprint: approval.fingerprint, root: cwd });
+    if (consumed.ok) return { allow: true };
+    return {
+      allow: false,
+      reason: `tna-gate veto: "${hit}" approval consumption failed (${consumed.reason}) — denied; re-prepare if the action is intentional`,
+    };
+  }
+  const missing = [];
+  if (!approval.valid) {
+    missing.push(`sign-off missing/invalid: ${approval.reason ?? 'no approval'} — prepare with: node scripts/would-deny.mjs --prepare-approval ${JSON.stringify(key)} in ${cwd}`);
+  }
+  if (!evidence.testPassFresh) {
+    missing.push(`evidence missing/stale: run the project's tests first, then retry — or record the run explicitly: node scripts/record-test-evidence.mjs --run <test command>. Project state: ${evidence.stale ? `${evidence.statePath} (stale — older than 30 minutes)` : evidence.statePath}`);
+  }
+  return { allow: false, reason: `tna-gate veto: "${hit}" is irreversible — ${missing.join('; ')}` };
+}
+
 function resolveCwd(event, ctx) {
   return ctx?.cwd || event?.cwd || process.cwd();
 }
@@ -948,6 +1272,52 @@ function runPassed(event) {
   return null;
 }
 
+/**
+ * Strip instruction blocks the HOST injects into the wire prompt before the
+ * capture seam judges it (omp fix-list #11b, measured live 2026-10-25): in a
+ * real pi/omp session `event.prompt` already carries the AGENTS.md block, so
+ * the raw wire value is NEVER exactly the approval token. The spec's
+ * exactness rule binds the USER's text — host-injected framework prose is not
+ * user prose. Deliberately narrow: only the two named host shapes, never
+ * arbitrary text — over-stripping would let crafted prose collapse into the
+ * bare token.
+ * Duplicated from tna-discipline.ts (self-contained doctrine).
+ */
+function stripHostInstructions(prompt) {
+  const text = String(prompt ?? '');
+  const lines = text.split(/\r?\n/);
+  const ROUTER_HEADING = /^\s*#{1,3}\s*(\d+\.\s*)?(Klasifikasi sebelum|Trigger matrix|Aturan inti|Discipline floor|Trust No Agent)\b/i;
+  const ANY_HEADING = /^\s*#{1,3}\s+\S/;
+  const kept = [];
+  let inside = false;
+  let sawBlank = false;
+
+  for (const line of lines) {
+    if (/^\s*Instructions from:/i.test(line)) { inside = true; sawBlank = false; continue; }
+    if (ROUTER_HEADING.test(line)) { inside = true; sawBlank = false; continue; }
+
+    if (inside) {
+      if (ANY_HEADING.test(line) && !ROUTER_HEADING.test(line)) {
+        inside = false;
+        kept.push(line);
+        sawBlank = false;
+        continue;
+      }
+      const structured = /^\s*(#{1,6}\s|\||[-*+]\s|\*\*|`|>\s|\d+\.\s)/.test(line);
+      if (line.trim() === '') { sawBlank = true; continue; }
+      if (sawBlank && !structured && !ROUTER_HEADING.test(line)) {
+        inside = false;
+        kept.push(line);
+        sawBlank = false;
+        continue;
+      }
+      sawBlank = false;
+      continue;
+    }
+    kept.push(line);
+  }
+  return kept.join('\n').trim();
+}
 export default function tnaVeto(pi) {
   pi.on("tool_call", async (event, ctx) => {
     const toolName = String(event?.toolName ?? "").toLowerCase();
@@ -978,8 +1348,8 @@ export default function tnaVeto(pi) {
     // Write/edit-family tools landing inside a shared user-level root
     // (canonical parity, commit-signoff ticket 02 / spec §4): the bytes are
     // the same bytes the installer writes — the tool they arrive through
-    // changes nothing about where they land. Evidence opens this like every
-    // irreversible action until the approval artifact lands (ticket 03).
+    // changes nothing about where they land. Sign-off plus fresh evidence
+    // open this exactly like every other covered action (ticket 05).
     {
       const patchShared = toolName === "apply_patch"
         ? patchTargets(event?.input?.command).find((t) => sharedRootHit(t, resolveCwd(event, ctx)))
@@ -988,13 +1358,18 @@ export default function tnaVeto(pi) {
       if (patchShared || directShared) {
         const cwd = resolveCwd(event, ctx);
         const evidence = readEvidence(cwd);
-        if (!evidence.testPassFresh) {
-          const target = patchShared ?? writtenPath(event?.input);
+        // The synthetic key is byte-identical to the canonical gate's
+        // (commit-signoff ticket 03/05): write/edit bind `<tool> <path>`,
+        // apply_patch binds the sorted target list — the exact spelling the
+        // canonical preparer accepts, so one artifact serves every surface.
+        const target = patchShared ?? writtenPath(event?.input);
+        const key = toolName === 'apply_patch'
+          ? `apply_patch ${patchTargets(event?.input?.command).slice().sort().join(' ')}`
+          : `${toolName} ${writtenPath(event?.input)}`;
+        const verdict = approvalVerdict(cwd, { hit: 'shared-root write', key }, evidence);
+        if (!verdict.allow) {
           logVeto(cwd, { tool: toolName, command: String(target ?? "") });
-          return {
-            block: true,
-            reason: `tna-gate veto: "shared-root write" — ${target} is inside a shared user-level root and this session has no fresh test evidence (run the project's tests first, then retry). Sign-off plus fresh evidence are required for shared-state writes.`,
-          };
+          return { block: true, reason: verdict.reason };
         }
       }
     }
@@ -1021,12 +1396,17 @@ export default function tnaVeto(pi) {
       if (!irreversible) return;
 
       const evidence = readEvidence(cwd);
-      if (evidence.testPassFresh) return; // fresh evidence: allow
+      // Sign-off + evidence, one-shot (commit-signoff ticket 05): evidence
+      // alone no longer opens a covered action — the interactive breaking
+      // change spec §7 announces. The key IS the exact command string, the
+      // same binding the canonical gate and preparer use.
+      const verdict = approvalVerdict(cwd, { hit: pattern, key: command }, evidence);
+      if (verdict.allow) return;
 
       logVeto(cwd, { tool: toolName, command });
       return {
         block: true,
-        reason: `tna-gate veto: "${pattern}" is irreversible and this session has no fresh test evidence (run the project's tests first, then retry — or record the run explicitly: node scripts/record-test-evidence.mjs --run <test command>). Project state: ${evidence.stale ? `${evidence.statePath} (stale — older than 30 minutes)` : evidence.statePath}`,
+        reason: verdict.reason,
       };
     }
 
@@ -1037,13 +1417,53 @@ export default function tnaVeto(pi) {
     if (!hit.irreversible) return;
     const cwd = resolveCwd(event, ctx);
     const evidence = readEvidence(cwd);
-    if (evidence.testPassFresh) return;
+    // Same composition for the non-shell paths (ticket 05): an eval cell binds
+    // the exact extracted candidate command; a delegation payload binds its
+    // exact instruction text. Both are preparable through the same canonical
+    // CLI — anything looser would re-open the very seam the shell path closed.
+    const key = CODE_TOOLS.has(toolName)
+      ? (commandsInCode(payloadText(event?.input)).find((c) => classifyCommand(c).irreversible) ?? payloadText(event?.input))
+      : payloadText(event?.input);
+    const verdict = approvalVerdict(cwd, { hit: hit.pattern, key }, evidence);
+    if (verdict.allow) return;
     logVeto(cwd, { tool: toolName, command: payloadText(event?.input) });
     return {
       block: true,
-      reason: `tna-gate veto: a ${toolName} payload runs "${hit.pattern}" — irreversible without fresh test evidence (run the project's tests first, then retry — or record the run explicitly: node scripts/record-test-evidence.mjs --run <test command>). Project state: ${evidence.statePath}`,
+      reason: `tna-gate veto: a ${toolName} payload runs "${hit.pattern}" — ${verdict.reason}`,
     };
   });
+
+  // The capture seam (commit-signoff ticket 05, spec §6.2): a prompt whose
+  // ENTIRE trimmed text is `TNA-APPROVE <24 lowercase hex>` records the
+  // matching pending request with approvedVia "prompt". Prose around the
+  // token never approves; an unknown fingerprint neither crashes nor writes
+  // (fail-open for the prompt path — the action itself remains denied).
+  // The artifact lookup is the session cwd only, mirroring the canonical
+  // ruling: cross-target approvals use the manual channel from the target.
+  pi.on('before_agent_start', (event, ctx) => {
+    try {
+      // Strip the host-injected block first (measured live, omp fix-list
+      // #11b): the wire prompt in a real session is never exactly the token —
+      // the USER's text is what exactness binds.
+      const raw = typeof event?.prompt === 'string' ? event.prompt : '';
+      const prompt = stripHostInstructions(raw).trim();
+      const m = /^TNA-APPROVE ([0-9a-f]{24})$/.exec(prompt);
+      if (!m) return;
+      const cwd = resolveCwd(event, ctx);
+      const rec = recordApproval(m[1], { root: cwd, via: 'prompt' });
+      if (!rec.ok) return;
+      const base = typeof event?.systemPrompt === 'string' ? event.systemPrompt : '';
+      // Append, never replace: pi chains before_agent_start handlers and
+      // later handlers observe the override, so the note survives alongside
+      // the discipline layer's own injection either ordering.
+      const note = `[tna-gate] approval ${m[1]} recorded — the covered action may proceed once with fresh evidence; the approval is consumed on use`;
+      return { systemPrompt: base === '' ? note : `${base}\n\n${note}` };
+    } catch {
+      /* fail-open: a capture failure never breaks the prompt path */
+    }
+  });
+
+
 
   // The recorder. Without it the gate has no way to open — see hole 3 above.
   pi.on("tool_result", async (event, ctx) => {

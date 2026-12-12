@@ -18,6 +18,7 @@ import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { installTrustedHome } from './test-support/trusted-home.mjs';
+import { makeGitRepo, seedApproval } from './test-fixtures/approval-fixture.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
@@ -190,8 +191,12 @@ function ompMerge(original, handlerResult) {
   check('O6a a 2020 state does not open the gate', stale?.block === true, JSON.stringify(stale));
 
   writeFileSync(STATE, JSON.stringify({ testPassFresh: true, updatedAt: new Date().toISOString() }));
+  // Ticket 05: sign-off AND evidence (spec §6.4) — the expiry check still
+  // grades the freshness dimension; the approval is the constant.
+  makeGitRepo(dir);
+  const o6Seed = seedApproval(dir);
   const fresh = await h.call('tool_call', { toolName: 'bash', input: { command: 'git commit -m x' } }, { cwd: dir });
-  check('O6b fresh evidence still opens it', fresh === undefined, JSON.stringify(fresh));
+  check(`O6b fresh evidence with valid sign-off opens it (seed ok=${o6Seed.ok})`, fresh === undefined, JSON.stringify(fresh));
   rmSync(dir, { recursive: true, force: true });
 }
 

@@ -39,6 +39,7 @@ import { mkdtempSync, rmSync, readFileSync, existsSync, mkdirSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { makeGitRepo, seedApproval } from './test-fixtures/approval-fixture.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
@@ -184,6 +185,11 @@ for (const name of ADAPTERS) {
 for (const name of ADAPTERS) {
   const mod = await loadAdapter(name);
   const dir = mkdtempSync(join(tmpdir(), `tna-rec-${name}-`));
+  // Ticket 05: sign-off AND evidence (spec §6.4) — a real git repo with a
+  // valid one-shot approval; the test still grades the recorder's prefix
+  // handling, not the approval dimension.
+  makeGitRepo(dir);
+  const recSeed = seedApproval(dir);
   if (name === 'dsh') {
     const listeners = new Map();
     const ctx = {
@@ -205,7 +211,7 @@ for (const name of ADAPTERS) {
       { isError: false, content: [{ type: 'text', text: 'ALL PASS\n' }] });
     check(`${name} V1 a prefixed green run writes the evidence file`, existsSync(join(dir, STATE_REL)));
     const gate = await fire('tools/pre-execute', { name: 'bash', agent, arguments: { command: 'git commit -m x' } });
-    check(`${name} V2 the gate OPENS after a prefixed green run`, gate?.kind === 'allow', JSON.stringify(gate));
+    check(`${name} V2 the gate OPENS after a prefixed green run with valid sign-off (seed ok=${recSeed.ok})`, gate?.kind === 'allow', JSON.stringify(gate));
   } else {
     const h = makePiHarness();
     mod.default(h.pi);
@@ -214,7 +220,7 @@ for (const name of ADAPTERS) {
     }, { cwd: dir });
     check(`${name} V1 a prefixed green run writes the evidence file`, existsSync(join(dir, STATE_REL)));
     const gate = await h.call('tool_call', { toolName: 'bash', input: { command: 'git commit -m x' } }, { cwd: dir });
-    check(`${name} V2 the gate OPENS after a prefixed green run`, gate === undefined, JSON.stringify(gate));
+    check(`${name} V2 the gate OPENS after a prefixed green run with valid sign-off (seed ok=${recSeed.ok})`, gate === undefined, JSON.stringify(gate));
   }
   rmSync(dir, { recursive: true, force: true });
 }
