@@ -25,6 +25,7 @@ import { createHash } from 'node:crypto';
 import { COMPONENTS, serializeStamp, parseStamp } from './onboarding-stamp.mjs';
 import { writeLiveHostProof, readLiveHostProof, formatLiveHostProof, terminalSafeText } from './live-host-proof.mjs';
 import { pluginHarnessLayerState } from './plugin-readiness.mjs';
+import { openCodeVetoInstallPlan } from './opencode-wiring.mjs';
 export { serializeStamp, parseStamp };
 
 const STOPWORDS = new Set(['skill', 'the', 'and', 'for', 'with', 'from', 'into', 'that', 'this', 'how', 'what', 'when', 'your', 'you']);
@@ -157,6 +158,7 @@ const PROJECT_MARKERS = [
   ['.opencode', 'opencode'], ['.omp', 'omp'], ['.pi', 'pi'], ['.dsh', 'dsh'], ['.devin', 'devin'],
 ];
 const PROJECT_FILE_MARKERS = [
+  ['opencode.json', 'opencode'], ['opencode.jsonc', 'opencode'],
   ['.agents/hooks.json', 'antigravity'], ['.gemini/settings.json', 'gemini'],
 ];
 
@@ -248,11 +250,10 @@ export function geminiConfigFile() { return join(homedir(), '.gemini', 'settings
  */
 export function tnaRuntimeDir() { return join(homedir(), '.tna'); }
 
-// gate-hook's dynamic-import closure in plugin/scripts (computed 2026-11-24:
-// every ./x.mjs reachable from gate-hook.mjs). If a new file joins the
-// closure, it joins this list — a missing file makes the gate fail-open on
-// every installed harness, silently.
-const GATE_RUNTIME = ['gate-hook', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'live-host-proof', 'plugin-readiness', 'receipt-enforcement', 'action-gate', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals'];
+// Shared gate-runtime modules copied beside installed adapters. If a new
+// runtime dependency joins these consumers, it joins this list — a missing
+// file makes the gate fail-open on every installed harness, silently.
+const GATE_RUNTIME = ['gate-hook', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'live-host-proof', 'plugin-readiness', 'codex-readiness', 'opencode-wiring', 'receipt-enforcement', 'action-gate', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals'];
 
 function tnaAdapterPairs(harness) {
   const tna = tnaRuntimeDir();
@@ -1264,7 +1265,7 @@ export function readinessBlockers(rows) {
   // installation surface — never by a harness limitation already named as
   // unsupported, nor by a deliberate user decline. Those states stay visible
   // in the rows without making every correct install partial by construction.
-  const defective = new Set(['missing', 'unverified', 'drift', 'unregistered', 'source-missing']);
+  const defective = new Set(['missing', 'unverified', 'drift', 'unregistered', 'source-missing', 'duplicate']);
   return rows.filter((r) => defective.has(r.state)).map((r) => `${r.label}=${r.state}`);
 }
 
@@ -2034,7 +2035,7 @@ function preflightFirstInstall({ cwd, components, mapSkills, families }) {
       }
     }
     for (const item of missing) errors.push(`missing required adapter source — ${item}`);
-    if (detectHarness(cwd) === 'opencode' && !existsSync(join(ROOT, '.opencode', 'plugins', 'tna-gate', 'index.js'))) {
+    if (families.includes('opencode') && !existsSync(join(ROOT, '.opencode', 'plugins', 'tna-gate', 'index.js'))) {
       errors.push(`missing required adapter source — opencode veto plugin: ${join(ROOT, '.opencode', 'plugins', 'tna-gate', 'index.js')}`);
     }
   }
@@ -2124,16 +2125,13 @@ async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = ''
     // pre-existing copy; record did.vetoPluginCopied for --undo.
     let vetoPluginCopied = false;
     const harness = detectHarness(cwd);
-    if (components.hooks && harness === 'opencode') {
-      const srcPlugin = join(ROOT, '.opencode', 'plugins', 'tna-gate');
-      const destPlugin = join(cwd, '.opencode', 'plugins', 'tna-gate');
-      if (existsSync(destPlugin)) {
-        console.log('Veto plugin: already present at .opencode/plugins/tna-gate (left untouched).');
-      } else {
-        copyTree(srcPlugin, destPlugin, tx);
+    if (components.hooks && families.includes('opencode')) {
+      const plan = openCodeVetoInstallPlan(cwd, ROOT);
+      if (plan.action === 'copy') {
+        copyTree(plan.source, plan.destination, tx);
         vetoPluginCopied = true;
-        console.log('Veto plugin: copied to .opencode/plugins/tna-gate (mid-session veto is ON).');
       }
+      console.log(terminalSafeText(plan.message));
     }
     const layers = { copiedAdapters: [], skippedAdapters: [], missingAdapters: [], refreshedAdapters: [], driftedAdapters: [], adapterHashes: {}, skillsCopied: [], skillsSkipped: [], skillsShared: [], wiredConfigs: [], unwiredConfigs: [] };
     for (const family of families) {

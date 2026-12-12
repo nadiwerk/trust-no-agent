@@ -132,7 +132,7 @@ Skill routing and AGENTS.md work on every harness above; the *veto* — refusing
 
 | Harness | Irreversible-action guarantee | Level |
 |---|---|---|
-| opencode V2 | `tool.execute.before` deny-by-throw + `execute.after` evidence recorder over `ctx.storage` | veto (proven live 2026-10-13 on v2.0.27: 4 denials + 1 post-evidence allow) |
+| opencode V2 | `execute.before` deny-by-throw + `execute.after` evidence (`ctx.storage`); one rule [doc](opencode-wiring.md) | veto (proven live 2026-10-13 v2.0.27: 4 denials + allowed) |
 |  Claude Code  |  `PreToolUse` exit-0 stdout-JSON `hookSpecificOutput.permissionDecision:"deny"` over the shared project state + `PostToolUse` evidence recorder (both wired by `plugin/hooks/hooks.json`; the manifest's `matcher` is `Bash` or `PowerShell` — see known limit 1)  | veto (**proven live** 2026-10-22/23 on the plugin payload; deny shape moved to hookSpecificOutput.permissionDecision and re-proven live 2026-11-03 on Claude 2.1.316 — receipts: docs/evidence/claude-veto.md) |
 | Codex | `PreToolUse` via the Codex-native manifest `plugin/.codex-plugin/plugin.json` (`"hooks": [ … ]`), shared project state | veto (**re-proven live** 2026-10-24 on codex 0.163.0 — PreToolUse denies, but PostToolUse never spawns on that build, so the gate opens through the explicit record-test-evidence door; re-probe on a credentialed machine is one command: scripts/codex-reprobe.mjs — receipts: docs/evidence/codex-veto.md) |
 | OMO | `load_skills` delegation load + ledger audit | audit-only (no tool veto known) |

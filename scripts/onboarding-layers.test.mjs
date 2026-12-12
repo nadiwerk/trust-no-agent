@@ -162,10 +162,11 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
   check('AC6a devin onboarding exits 0', r.status === 0, r.out.slice(-400));
   const hook = join(tna, 'veto-hooks', 'devin', 'hook.mjs');
   check('AC6b devin adapter installed under ~/.tna', existsSync(hook), r.out.slice(-300));
-  const RUNTIME = ['gate-hook', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'onboarding', 'receipt-enforcement', 'action-gate', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation'];
-  check('AC6c gate runtime installed beside it (the adapter resolves ../../plugin/scripts/)',
-    RUNTIME.every((f) => existsSync(join(tna, 'plugin', 'scripts', `${f}.mjs`))),
-    RUNTIME.filter((f) => !existsSync(join(tna, 'plugin', 'scripts', `${f}.mjs`))).join(','));
+  const imp = spawnSync(process.execPath, ['--input-type=module', '-e',
+    `await import(${JSON.stringify(pathToFileURL(join(tna, 'plugin', 'scripts', 'onboarding.mjs')).href)}); console.log('ok');`], { encoding: 'utf8', timeout: 30000 });
+  check('AC6c2 installed onboarding runtime resolves its complete module closure',
+    imp.status === 0 && /ok/.test(imp.stdout ?? ''),
+    `status=${imp.status} ${(imp.stderr ?? '').slice(0, 400)}`);
   check('AC6d scripts/reinject.mjs installed for the reinject target', existsSync(join(tna, 'scripts', 'reinject.mjs')));
   const cfgPath = join(home, 'devin', 'config.json');
   check('AC6e devin config.json written', existsSync(cfgPath), r.out.slice(-300));
@@ -243,7 +244,7 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     mkdirSync(join(repo, 'veto-hooks', 'pi'), { recursive: true });
     mkdirSync(join(repo, 'plugin', 'scripts'), { recursive: true });
     writeFileSync(join(repo, 'veto-hooks', 'pi', 'tna-veto.ts'), 'export const x = 1;\n');
-    for (const file of ['onboarding.mjs', 'onboarding-stamp.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs']) {
+    for (const file of ['onboarding.mjs', 'onboarding-stamp.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs']) {
       writeFileSync(join(repo, 'plugin', 'scripts', file), readFileSync(join(ROOT, 'scripts', file), 'utf8'));
     }
     const proj = join(dir, 'proj');
@@ -472,7 +473,7 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     const missingGateHook = join(home, '.tna', 'plugin', 'scripts', 'gate-hook.mjs');
     const missingReinject = join(home, '.tna', 'scripts', 'reinject.mjs');
     check('T02a runtime evidence makes every required missing runtime file visible',
-      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 25,
+      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 27,
       JSON.stringify(runtime ?? null).slice(0, 500));
     check('T02b missing runtime rows carry their exact destination paths',
       Boolean(runtime) && runtime.adapters.some((a) => a.state === 'missing' && a.path === missingGateHook)

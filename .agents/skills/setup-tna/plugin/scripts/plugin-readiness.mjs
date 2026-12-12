@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { codexHookStates, codexHookTrustRequirements, codexPluginEnablement } from './codex-readiness.mjs';
+import { inspectOpenCodeWiring } from './opencode-wiring.mjs';
 
 function fileHash(path) {
   try { return createHash('sha256').update(readFileSync(path)).digest('hex'); } catch { return ''; }
@@ -182,7 +183,20 @@ function treeLayerState(tree) {
 }
 
 export function pluginHarnessLayerState(key, harness, cwd, root) {
-  if (harness === 'opencode') return treeLayerState(opencodePluginState(root, cwd));
+  if (harness === 'opencode') {
+    const wiring = inspectOpenCodeWiring(cwd);
+    if (wiring.state === 'duplicate') return { state: 'duplicate', reason: wiring.reason };
+    if (wiring.state === 'unverified') return { state: 'unverified', reason: wiring.reason };
+    if (wiring.state === 'declined') return { state: 'declined', reason: wiring.reason };
+    if (wiring.state === 'explicit') {
+      const registration = wiring.registration;
+      if (!registration.target) return { state: 'unverified', reason: `explicit OpenCode registration ${registration.specifier} is not a local plugin directory, so byte currency cannot be inspected statically` };
+      if (!existsSync(registration.target)) return { state: 'missing', reason: `explicit OpenCode plugin target is absent at ${registration.target}` };
+      if (!registration.targetIsDirectory) return { state: 'unregistered', reason: `explicit OpenCode plugin target ${registration.target} is not a directory; OpenCode loads configured local plugin directories, so this registration is skipped` };
+      return treeLayerState(shippedTreeState(join(root, '.opencode', 'plugins', 'tna-gate'), registration.target));
+    }
+    return treeLayerState(opencodePluginState(root, cwd));
+  }
   if (harness === 'claude') {
     const payload = claudePluginState(root);
     const base = treeLayerState(payload);

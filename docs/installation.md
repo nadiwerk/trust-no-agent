@@ -147,11 +147,13 @@ stamp for `--undo`.
 
 Manual copy (equivalent, for installs without onboarding):
 ```bash
-# Copy the self-contained plugin dir (it imports nothing outside itself —
-# scripts/tna-portable.test.mjs proves a relocated copy loads and denies):
+# Self-contained plugin dir; scripts/tna-portable.test.mjs proves a relocated copy loads and denies:
 cp -r <trust-no-agent>/.opencode/plugins/tna-gate/ .opencode/plugins/tna-gate/
 # Autoloaded at startup; no config edit needed.
 ```
+
+**Wiring:** [wiring](opencode-wiring.md).
+
 Verify: `node <trust-no-agent>/scripts/tna-portable.test.mjs` exits 0 (proves the installed copy denies without evidence).
 
 ### [Claude Code] CLI

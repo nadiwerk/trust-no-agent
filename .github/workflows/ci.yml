@@ -358,6 +358,13 @@ jobs:
       - name: Doctor per-harness matrix and dormant states
         run: node scripts/doctor-readiness-matrix.test.mjs
 
+      - name: OpenCode wiring and duplicate registration detection
+        run: node scripts/opencode-wiring.test.mjs
+      - name: OpenCode config shapes and precedence
+        run: node scripts/opencode-wiring-config.test.mjs
+      - name: OpenCode ancestor/custom wiring and output boundary
+        run: node scripts/opencode-wiring-precedence.test.mjs
+
       - name: Evidence recorder door
         run: node scripts/record-evidence.test.mjs
 
