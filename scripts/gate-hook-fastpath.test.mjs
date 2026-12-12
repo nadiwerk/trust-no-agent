@@ -24,6 +24,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { IRREVERSIBLE_PATTERNS, matchesAnyCommand } from './action-gate.mjs';
 import { mayGatePreTool } from './gate-hook.mjs';
+import { TAXONOMY_CORPUS, TAXONOMY_TOOL_CASES } from './test-fixtures/action-corpus.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HOOK = join(HERE, 'gate-hook.mjs');
@@ -111,6 +112,27 @@ test('pre-filter is a strict superset of the real classifier (corpus)', () => {
     if (matchesAnyCommand(c) && !cmd(c)) misses.push(c);
   }
   assert.deepEqual(misses, [], `filter narrower than classifier on: ${misses.join(' | ')}`);
+});
+
+// The taxonomy corpus is the widened gate surface (commit-signoff ticket 02):
+// installer entrypoints, copy/move/rsync into shared roots, destructive git
+// families — none of them carry the old commit/push/publish needles, so a
+// filter pinned only to the literal spellings would let them skip the verdict
+// machinery entirely. Every positive must reach the classifier.
+test('pre-filter survives every taxonomy-corpus positive', () => {
+  const misses = [];
+  for (const { c, hit } of TAXONOMY_CORPUS) {
+    if (hit && !cmd(c)) misses.push(`${c} (${hit})`);
+  }
+  assert.deepEqual(misses, [], `filter dropped taxonomy positive(s): ${misses.join(' | ')}`);
+});
+
+test('pre-filter survives write-tool shared-root positives', () => {
+  const misses = [];
+  for (const { tool, args, hit } of TAXONOMY_TOOL_CASES) {
+    if (hit && !pre(args, tool)) misses.push(`${tool} ${args.filePath} (${hit})`);
+  }
+  assert.deepEqual(misses, [], `filter dropped write-tool positive(s): ${misses.join(' | ')}`);
 });
 
 test('ledger-targeting tool calls survive the pre-filter', () => {

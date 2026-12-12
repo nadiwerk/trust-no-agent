@@ -213,7 +213,7 @@ export default {
         throw new Error(`[tna-gate] ${dv.reason}`);
       }
 
-      const v = await decideBeforeWith(store, { tool, args });
+      const v = await decideBeforeWith(store, { tool, args, cwd: directory });
       if (!v.allow) {
         await logVetoWith(store, {
           harness: 'opencode-v2',

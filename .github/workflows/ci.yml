@@ -67,6 +67,12 @@ jobs:
       - name: Action-gate self-test
         run: node scripts/action-gate.test.mjs
 
+      - name: Action-taxonomy corpus self-test
+        run: node scripts/action-taxonomy.test.mjs
+
+      - name: Action-taxonomy cross-adapter parity self-test
+        run: node scripts/action-taxonomy-parity.test.mjs
+
       - name: TNA veto gate self-test
         run: node scripts/tna-gate.test.mjs
 

@@ -105,7 +105,10 @@ export function logVeto(dir, { harness = 'unknown', tool = '', command = '' } = 
  */
 export function decideBefore({ dir, tool = '', args = {}, env = process.env } = {}) {
   const state = readState(dir);
-  const v = classifyAction({ tool, args, evidence: { testPassFresh: state.testPassFresh === true } });
+  // cwd threads into the classifier (commit-signoff ticket 02): a relative
+  // copy/move/rsync destination only resolves against the directory the
+  // action runs in — the same `dir` the evidence is graded in.
+  const v = classifyAction({ tool, args, evidence: { testPassFresh: state.testPassFresh === true }, cwd: dir });
   // Unattended pre-authorization (xwf-07, docs/specs/unattended-runs.md): a
   // gated irreversible may still open when this session carries the inherited
   // run proof AND the action's verb is inside the run's allowedActions and
@@ -117,7 +120,7 @@ export function decideBefore({ dir, tool = '', args = {}, env = process.env } = 
     if (!selfAssignsProof(command)) {
       const auth = automationAuthorization({ env, root: dir });
       if (auth) {
-        const hit = command ? matchesAnyCommand(command) : null;
+        const hit = command ? matchesAnyCommand(command, dir) : null;
         const verb = actionVerb(hit);
         if (verb && auth.allowed.has(verb) && !auth.escalate.has(verb)) {
           return { allow: true, reason: `irreversible action (${hit}) pre-authorized by automation run "${auth.runId}" (${verb} in allowedActions, docs/specs/unattended-runs.md) — gate open`, automationAuthorized: true };
@@ -146,14 +149,16 @@ export function decideBefore({ dir, tool = '', args = {}, env = process.env } = 
  * V2, proven live 2026-10-12). Same boundary, same deny-safe defaults —
  * the store only changes WHERE evidence persists, never what gates.
  */
-export async function decideBeforeWith(store, { tool = '', args = {} } = {}) {
+export async function decideBeforeWith(store, { tool = '', args = {}, cwd = '' } = {}) {
   let state = { testPassFresh: false };
   try {
     state = await store.readState();
   } catch {
     /* unreadable store is not evidence */
   }
-  const v = classifyAction({ tool, args, evidence: { testPassFresh: state.testPassFresh === true } });
+  // cwd carries the same meaning as decideBefore's dir (ticket 02): the
+  // project the action runs in, so relative shared-root destinations resolve.
+  const v = classifyAction({ tool, args, evidence: { testPassFresh: state.testPassFresh === true }, cwd });
   return v.gated ? { allow: false, reason: v.reason } : { allow: true, reason: v.reason };
 }
 

@@ -151,6 +151,11 @@ const check = (label, cond, detail = '') => {
   const allCommands = [
     'git commit -m "feat: x"', 'git push origin master', 'npm publish', 'rm -rf dist',
     'pnpm publish', 'yarn publish', 'yarn npm publish', 'gh pr merge 12', 'gh release create v1',
+    // Widened with the ticket-02 taxonomy: every literal in the table must
+    // appear here so the F1 scan proves coverage exists for each one.
+    'git merge feature/x', 'git reset --hard', 'git clean -fd', 'git branch -d x',
+    'git tag -d v1', 'gh pr create --fill', 'gh release delete v1',
+    'npm unpublish pkg', 'pnpm unpublish pkg', 'yarn unpublish pkg',
   ].join(' ');
   const untested = [];
   for (const p of IRREVERSIBLE_PATTERNS) {
@@ -390,6 +395,11 @@ const check = (label, cond, detail = '') => {
     { cmd: 'gh pr merge 12 --squash', label: 'gh pr merge' },
     { cmd: 'gh pr merge --auto', label: 'gh pr merge --auto' },
     { cmd: 'gh release create v1 --notes x', label: 'gh release create' },
+    // Contract change (commit-signoff ticket 02, spec §4): `gh pr create` was
+    // classified reversible here before — a created PR is published state and
+    // un-take-back-able in exactly the way a merged one is, so it moved to
+    // the gated row by owner-approved spec, CS15.
+    { cmd: 'gh pr create --fill', label: 'gh pr create (covered since ticket 02)' },
     { cmd: 'cd repo && pnpm publish', label: 'after a cd' },
     { cmd: 'sudo gh pr merge 5', label: 'behind an executing wrapper' },
   ];
@@ -399,7 +409,6 @@ const check = (label, cond, detail = '') => {
   }
   const open = [
     { cmd: 'gh pr view 12', label: 'gh pr view' },
-    { cmd: 'gh pr create --fill', label: 'gh pr create (reversible)' },
     { cmd: 'gh release list', label: 'gh release list' },
     { cmd: 'gh repo view', label: 'gh repo view' },
     { cmd: 'pnpm install', label: 'pnpm install' },

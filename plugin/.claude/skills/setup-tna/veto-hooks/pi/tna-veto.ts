@@ -36,6 +36,7 @@
 //   anything else                      -> nothing recorded, nothing touched
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 const IRREVERSIBLE_PATTERNS = [
@@ -51,6 +52,20 @@ const IRREVERSIBLE_PATTERNS = [
   "gh pr merge",
   "gh release create",
   "rm -rf",
+  // Covered-action widening (commit-signoff ticket 02, canonical parity): the
+  // same actions the canonical gate added — a merged branch, a deleted tag, a
+  // created PR, an unpublished package — plus the flag-sensitive git families
+  // matched variant-by-variant through gitDestructiveAt below.
+  "git merge",
+  "git reset --hard",
+  "git clean -fd",
+  "git branch -d",
+  "git tag -d",
+  "gh pr create",
+  "gh release delete",
+  "npm unpublish",
+  "pnpm unpublish",
+  "yarn unpublish",
 ];
 
 /** Shell-execution tool names across harnesses (case-insensitive). */
@@ -467,6 +482,169 @@ function recursiveDeleteAt(program, words, start) {
 }
 
 /**
+ * Flag-sensitive destructive git families — ported from scripts/action-gate.mjs
+ * (commit-signoff ticket 02). Same doctrine as recursiveDeleteAt: the literal
+ * table carries the common spelling, this matcher keys on the ACTION —
+ * reset only with `--hard`, clean only with force and no dry-run, branch/tag
+ * on any `-d` cluster or `--delete`. `words` is the NORMALIZED row (git
+ * global options stripped), so words[0] is `git`, words[1] the subcommand.
+ */
+function gitDestructiveAt(words) {
+  if (words[0] !== 'git') return null;
+  const sub = String(words[1] ?? '').toLowerCase();
+  const args = words.slice(2).map((w) => String(w).toLowerCase());
+  const hasCluster = (letter) => args.some((a) => /^-[a-z]+$/.test(a) && a.includes(letter));
+  if (sub === 'reset') return args.includes('--hard') ? 'git reset --hard' : null;
+  if (sub === 'clean') {
+    const force = args.includes('--force') || hasCluster('f');
+    const dryrun = args.includes('--dry-run') || hasCluster('n');
+    return force && !dryrun ? 'git clean -fd' : null;
+  }
+  if (sub === 'branch') {
+    return args.includes('--delete') || hasCluster('d') ? 'git branch -d' : null;
+  }
+  if (sub === 'tag') {
+    return args.includes('--delete') || hasCluster('d') ? 'git tag -d' : null;
+  }
+  return null;
+}
+
+/**
+ * TNA installer entrypoints that write shared user-level state (canonical
+ * parity, ticket 02). Install/refresh/undo/chat-install and `--prune-owner …
+ * --apply` write `~/.tna`, the shared skill dirs, or harness configs; audit,
+ * dry-run prune, attest, and map-only do not. Unknown flags fail CLOSED — a
+ * future write mode must not sail through because the gate never learned its
+ * name.
+ */
+function tnaInstallerAt(program, words, start) {
+  if (program !== 'node' && program !== 'nodejs') return false;
+  const rest = words.slice(start + 1);
+  const scriptIdx = rest.findIndex((w) => {
+    const norm = String(w).replace(/\\/g, '/');
+    return norm === 'onboarding.mjs' || norm.endsWith('/onboarding.mjs');
+  });
+  if (scriptIdx < 0) return false;
+  const args = rest.slice(scriptIdx + 1);
+  if (args.includes('--ownership-audit')) return false;
+  if (args.includes('--map-only')) return false;
+  if (args.includes('--attest-live-host')) return false;
+  if (args.includes('--prune-owner') && !args.includes('--apply')) return false;
+  return true;
+}
+
+/**
+ * Shared user-level roots (canonical parity, spec §4). `~` expansion is pure
+ * string resolution — the gate grades what the shell WOULD write, never what
+ * exists on disk.
+ */
+const SHARED_ROOT_DIRS = [
+  '.tna', '.agents/skills', '.claude/skills', '.codex/skills', '.omp/agent',
+  '.pi/agent', '.config/opencode/skills', '.dsh/skills', '.gemini/config',
+];
+const SHARED_ROOT_FILES = ['.gemini/settings.json', '.config/devin/config.json'];
+
+function normalizeSlashes(p) {
+  return String(p ?? '').replace(/\\/g, '/').replace(/\/+$/, '');
+}
+
+/**
+ * Collapse `.` and `..` segments logically — pure string resolution, no
+ * filesystem access. The shell resolves traversal BEFORE the write, so the
+ * gate must collapse it BEFORE the containment check (roast r1, ticket 02):
+ * `~/.agents/../.tna/y` IS `~/.tna/y`, and a prefix match on the raw spelling
+ * read the evasion backwards both ways — missing the laundered target while
+ * false-firing on `~/.tna/../escape/y`, which really is outside. Absolute
+ * paths cannot traverse above the root; excess `..` simply drops.
+ */
+function collapseSegments(norm) {
+  const drive = /^[A-Za-z]:(\/|$)/.exec(norm)?.[0].slice(0, 2) ?? null;
+  const rest = drive ? norm.slice(2) : norm;
+  const parts = [];
+  for (const seg of rest.split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') { parts.pop(); continue; }
+    parts.push(seg);
+  }
+  const body = parts.join('/');
+  if (drive) return body ? `${drive}/${body}` : `${drive}/`;
+  return body ? `/${body}` : '/';
+}
+
+/** The absolute form of a user path: `~` expanded, relatives resolved against cwd, traversal collapsed. */
+function resolveUserPath(p, cwd) {
+  let raw = String(p ?? '');
+  if (!raw) return null;
+  if (raw === '~') raw = homedir();
+  else if (raw.startsWith('~/') || raw.startsWith('~\\')) raw = `${homedir()}/${raw.slice(2)}`;
+  const norm = normalizeSlashes(raw);
+  if (norm.startsWith('/') || /^[A-Za-z]:\//.test(norm)) return collapseSegments(norm);
+  if (!cwd) return null; // unresolvable without a cwd — documented residual, never a silent allow of a KNOWN absolute form
+  return collapseSegments(normalizeSlashes(resolve(String(cwd), raw)));
+}
+
+/**
+ * True when `p` IS one of the shared files or lands inside a shared dir.
+ * Drive-letter paths compare case-insensitively; posix paths exactly.
+ */
+function sharedRootHit(p, cwd = '') {
+  const abs = resolveUserPath(p, cwd);
+  if (!abs) return false;
+  const home = normalizeSlashes(homedir());
+  const ci = /^[A-Za-z]:\//.test(abs);
+  const fold = (s) => (ci ? s.toLowerCase() : s);
+  const target = fold(abs);
+  for (const rel of SHARED_ROOT_FILES) {
+    if (target === fold(normalizeSlashes(`${home}/${rel}`))) return true;
+  }
+  for (const rel of SHARED_ROOT_DIRS) {
+    const root = fold(normalizeSlashes(`${home}/${rel}`));
+    if (target === root || target.startsWith(`${root}/`)) return true;
+  }
+  return false;
+}
+
+/**
+ * Copy/move/rsync DESTINATION landing in a shared root (canonical parity,
+ * spec §4). Only the destination gates — copying OUT of a shared root is a
+ * read. `-t`/`--target-directory` names the dest; otherwise the last
+ * positional after flags and their values are skipped.
+ */
+const COPY_MOVE_PROGRAMS = new Set(['cp', 'copy', 'mv', 'move', 'rsync']);
+const COPY_VALUE_FLAGS = new Set(['-t', '--target-directory', '-S', '--suffix']);
+const RSYNC_VALUE_FLAGS = new Set([
+  '-e', '--rsh', '--exclude', '--include', '--filter', '--files-from', '--backup-dir',
+  '--temp-dir', '--partial-dir', '--link-dest', '--copy-dest', '--compare-dest',
+  '--out-format', '--log-file', '--bwlimit', '--max-size', '--min-size', '--iconv',
+  '--password-file', '--exclude-from', '--include-from', '--filter-file', '--chmod', '--chown',
+]);
+
+function copyMoveSharedDestAt(program, words, start, cwd) {
+  if (!COPY_MOVE_PROGRAMS.has(program)) return false;
+  const positional = [];
+  let targetDir = null;
+  for (let j = start + 1; j < words.length; j++) {
+    const w = String(words[j] ?? '');
+    const eq = w.indexOf('=');
+    const flagName = eq > 0 ? w.slice(0, eq) : w;
+    if ((program === 'copy' || program === 'move') && /^\/[a-zA-Z]$/.test(w)) continue;
+    if (w.startsWith('-') && w !== '-') {
+      if (eq < 0 && (COPY_VALUE_FLAGS.has(w) || (program === 'rsync' && RSYNC_VALUE_FLAGS.has(w)))) {
+        if (w === '-t' || w === '--target-directory') targetDir = words[j + 1] ?? null;
+        j++; // consume the value
+      } else if (eq > 0 && (flagName === '-t' || flagName === '--target-directory')) {
+        targetDir = w.slice(eq + 1);
+      }
+      continue;
+    }
+    positional.push(w);
+  }
+  const dest = targetDir ?? positional[positional.length - 1];
+  if (!dest) return false;
+  return sharedRootHit(dest, cwd);
+}
+
+/**
  * Options that CONSUME the next word, for the actions that have a documented
  * dry run. Used only to decide whether `--dry-run` is a FLAG or the VALUE of an
  * option — `git push -o --dry-run origin` pushes with a push-option literally
@@ -479,6 +657,10 @@ const DRY_RUN_VALUE_FLAGS: Record<string, Set<string>> = {
   'pnpm publish': new Set(['--tag', '--access', '--otp', '--registry', '--userconfig', '--workspace', '--report-summary', '--publish-branch']),
   'yarn publish': new Set(['--tag', '--access', '--otp', '--new-version', '--message']),
   'yarn npm publish': new Set(['--tag', '--access', '--otp', '--new-version', '--message']),
+  // Unpublish mirrors publish (canonical parity, ticket 02).
+  'npm unpublish': new Set(['--tag', '--access', '--otp', '--registry', '--userconfig', '--workspace', '-w']),
+  'pnpm unpublish': new Set(['--tag', '--access', '--otp', '--registry', '--userconfig', '--workspace']),
+  'yarn unpublish': new Set(['--tag', '--access', '--otp', '--new-version', '--message']),
 };
 
 /**
@@ -548,7 +730,7 @@ function splitWords(segment: string): string[] {
   return words;
 }
 
-export function classifyCommand(command, depth = 0) {
+export function classifyCommand(command, depth = 0, cwd = '') {
   if (depth > 3) return { irreversible: false, pattern: null };
   for (const raw of segments(command)) {
     const words = splitWords(raw.trim().replace(/[)`]+$/, ""));
@@ -586,12 +768,26 @@ export function classifyCommand(command, depth = 0) {
     if (recursiveDeleteAt(program, words, i)) {
       return { irreversible: true, pattern: "recursive delete" };
     }
+    // Same doctrine for the flag-sensitive git families (canonical parity,
+    // ticket 02): the literal catches the common spelling, this the variants.
+    if (program === 'git') {
+      const destructive = gitDestructiveAt(head);
+      if (destructive) return { irreversible: true, pattern: destructive };
+    }
+    // Installer entrypoints that write shared user-level state, and
+    // copy/move/rsync destinations inside a shared root (canonical parity).
+    if (tnaInstallerAt(program, words, i)) {
+      return { irreversible: true, pattern: "tna installer" };
+    }
+    if (copyMoveSharedDestAt(program, words, i, cwd)) {
+      return { irreversible: true, pattern: "shared-root write" };
+    }
 
     // `bash -c "git commit"`: the quoted payload is a command line, so follow it.
     if (INTERPRETERS.has(program)) {
       const payload = /['"]([\s\S]*)['"]/.exec(raw);
       if (payload) {
-        const nested = classifyCommand(payload[1], depth + 1);
+        const nested = classifyCommand(payload[1], depth + 1, cwd);
         if (nested.irreversible) return nested;
       }
     }
@@ -770,6 +966,30 @@ export default function tnaVeto(pi) {
       }
     }
 
+    // Write/edit-family tools landing inside a shared user-level root
+    // (canonical parity, commit-signoff ticket 02 / spec §4): the bytes are
+    // the same bytes the installer writes — the tool they arrive through
+    // changes nothing about where they land. Evidence opens this like every
+    // irreversible action until the approval artifact lands (ticket 03).
+    {
+      const patchShared = toolName === "apply_patch"
+        ? patchTargets(event?.input?.command).find((t) => sharedRootHit(t, resolveCwd(event, ctx)))
+        : null;
+      const directShared = toolName !== "apply_patch" && WRITE_TOOLS.has(toolName) && sharedRootHit(writtenPath(event?.input), resolveCwd(event, ctx));
+      if (patchShared || directShared) {
+        const cwd = resolveCwd(event, ctx);
+        const evidence = readEvidence(cwd);
+        if (!evidence.testPassFresh) {
+          const target = patchShared ?? writtenPath(event?.input);
+          logVeto(cwd, { tool: toolName, command: String(target ?? "") });
+          return {
+            block: true,
+            reason: `tna-gate veto: "shared-root write" — ${target} is inside a shared user-level root and this session has no fresh test evidence (run the project's tests first, then retry). Sign-off plus fresh evidence are required for shared-state writes.`,
+          };
+        }
+      }
+    }
+
     if (SHELL_TOOLS.has(toolName)) {
       const command = String(event.input?.command ?? "");
 
@@ -783,12 +1003,13 @@ export default function tnaVeto(pi) {
         };
       }
 
-      const { irreversible, pattern } = classifyCommand(command);
-      if (!irreversible) return;
       // cwd resolution (origin: omp deny-path report 2026-10-18): read the state
       // from the PROJECT the command runs in, never from a parent directory's
-      // stale state file.
+      // stale state file. The classifier needs it too — a relative copy/move
+      // destination resolves against the directory the shell stands in.
       const cwd = resolveCwd(event, ctx);
+      const { irreversible, pattern } = classifyCommand(command, 0, cwd);
+      if (!irreversible) return;
       const evidence = readEvidence(cwd);
       if (evidence.testPassFresh) return; // fresh evidence: allow
 
