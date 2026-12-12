@@ -135,6 +135,20 @@ const PAYLOAD_MAP = [
   // `--record-approval`) — an install without it carries refusals whose named
   // recovery command does not exist (the record-test-evidence hole class).
   ['plugin/scripts/would-deny.mjs', join(ROOT, 'scripts', 'would-deny.mjs')],
+  // doctor + its transitive closure: the install receipt's own verification
+  // door (`node scripts/doctor.mjs`). A self-contained payload whose named
+  // verification command does not exist cannot be verified in place — the
+  // same closure-hole class as the doors above, measured live 2026-12-12 when
+  // the user-level runtime carried the advice but not the module. The closure
+  // members (doctor-checks, harness-readiness-matrix, known-failures,
+  // corrective-tier, ledger-audit) are doctor's sibling imports/references —
+  // pinned together by the onboarding-layers AC6o scan.
+  ['plugin/scripts/doctor.mjs', join(ROOT, 'scripts', 'doctor.mjs')],
+  ['plugin/scripts/doctor-checks.mjs', join(ROOT, 'scripts', 'doctor-checks.mjs')],
+  ['plugin/scripts/harness-readiness-matrix.mjs', join(ROOT, 'scripts', 'harness-readiness-matrix.mjs')],
+  ['plugin/scripts/known-failures.mjs', join(ROOT, 'scripts', 'known-failures.mjs')],
+  ['plugin/scripts/corrective-tier.mjs', join(ROOT, 'scripts', 'corrective-tier.mjs')],
+  ['plugin/scripts/ledger-audit.mjs', join(ROOT, 'scripts', 'ledger-audit.mjs')],
   ['plugin/scripts/mandatory-gate.mjs', join(ROOT, 'scripts', 'mandatory-gate.mjs')],
   ['plugin/scripts/skill-matcher.mjs', join(ROOT, 'scripts', 'skill-matcher.mjs')],
   ['plugin/scripts/skill-registry.mjs', join(ROOT, 'scripts', 'skill-registry.mjs')],

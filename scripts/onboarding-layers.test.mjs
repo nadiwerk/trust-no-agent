@@ -29,7 +29,7 @@
 import { spawnSync } from 'node:child_process';
 import { prepareApproval, recordApproval } from './action-approval.mjs';
 import { gitSpawn } from './test-fixtures/hermetic-git.mjs';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -239,6 +239,24 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
   const fl = hookRun('reinject', { hook_event_name: 'SessionStart', cwd: dir });
   check('AC6m the floor reinjects as additionalContext on SessionStart',
     /additionalContext/.test(fl.stdout ?? ''), `status=${fl.status} out=${(fl.stdout ?? '').slice(0, 160)} err=${(fl.stderr ?? '').slice(0, 160)}`);
+
+  // Denial-text closure: when the gate blocks, its reason text tells the user
+  // to run `node scripts/<module>.mjs` — in an adopted install that spelling
+  // resolves to the installed payload's scripts dir. Every module so named
+  // must actually ship in the runtime set, or the instruction is a dead end
+  // exactly when the user is blocked (found live 2026-12-12: would-deny.mjs,
+  // the ONLY prepare/record channel, was absent from ~/.tna because nothing
+  // pinned GATE_RUNTIME membership against the text the user reads).
+  {
+    const scriptsDir = join(tna, 'plugin', 'scripts');
+    const referenced = new Set();
+    for (const f of readdirSync(scriptsDir).filter((x) => x.endsWith('.mjs'))) {
+      for (const m of readFileSync(join(scriptsDir, f), 'utf8').matchAll(/node scripts\/([a-z0-9-]+)\.mjs/g)) referenced.add(m[1]);
+    }
+    const missing = [...referenced].filter((mod) => !existsSync(join(scriptsDir, `${mod}.mjs`)));
+    check('AC6o every module named in the runtime denial text is itself installed',
+      missing.length === 0, `referenced but missing: ${missing.join(', ')}`);
+  }
 
   // Drift visibility: the doctor reads this table for the AD check.
   process.env.USERPROFILE = home; process.env.HOME = home; process.env.APPDATA = home;
@@ -494,8 +512,12 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     const runtime = scan.groups.find((g) => g.harness === 'tna-runtime');
     const missingGateHook = join(home, '.tna', 'plugin', 'scripts', 'gate-hook.mjs');
     const missingReinject = join(home, '.tna', 'scripts', 'reinject.mjs');
+    // 37 = one row per GATE_RUNTIME module (36) + the scripts/reinject row.
+    // The count is the hand-written install contract — growing GATE_RUNTIME
+    // without updating it fails here, deliberately (2026-12-12: +7 for the
+    // denial-text closure — would-deny, doctor and its transitive deps).
     check('T02a runtime evidence makes every required missing runtime file visible',
-      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 30,
+      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 37,
       JSON.stringify(runtime ?? null).slice(0, 500));
     check('T02b missing runtime rows carry their exact destination paths',
       Boolean(runtime) && runtime.adapters.some((a) => a.state === 'missing' && a.path === missingGateHook)

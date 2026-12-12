@@ -68,7 +68,8 @@ In this framework's own checkout that path is literal. In an **adopted**
 project, `scripts/` is the installed payload's scripts directory — resolve it
 as `<plugin-root>/scripts/would-deny.mjs` (plugin installs) or the harness
 payload's scripts dir, e.g. `.agents/skills/setup-tna/plugin/scripts/would-deny.mjs`
-for a skill-payload install. Everything else — arguments, artifact location
+for a skill-payload install or `~/.tna/plugin/scripts/would-deny.mjs` for the
+devin/antigravity/gemini user-level runtime. Everything else — arguments, artifact location
 (`<target>/.trust/action-approvals.json`), fingerprints — is identical.
 
 ## Automation
