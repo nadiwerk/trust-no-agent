@@ -1089,4 +1089,64 @@ The failing expectation goes first; this body must never be injected wholesale.
   rmSync(root, { recursive: true, force: true });
 }
 
+// ---- U. prompt-seam approval capture (commit-signoff ticket 04, spec §6.2) ----
+// A prompt event approves only when the ENTIRE trimmed prompt is exactly
+// `TNA-APPROVE <24 lowercase hex>`. Prose around the token does not approve.
+// The captured approval is one-shot: the next matching PreToolUse allows once.
+{
+  const gitSeed = (dir) => {
+    for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) gitSpawn(args, { cwd: dir });
+    writeFileSync(join(dir, 'seed.txt'), 'seed\n');
+    gitSpawn(['add', 'seed.txt'], { cwd: dir });
+    gitSpawn(['commit', '-q', '-m', 'seed'], { cwd: dir });
+  };
+  const runPrompt = (dir, prompt) => {
+    const r = spawnSync(process.execPath, [HOOK], {
+      input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt, cwd: dir }),
+      encoding: 'utf8', timeout: 30000,
+    });
+    return { status: r.status, out: String(r.stdout ?? ''), err: String(r.stderr ?? '') };
+  };
+  {
+    const repo = mkdtempSync(join(tmpdir(), 'tna-prompt-approve-'));
+    mkdirSync(join(repo, '.trust'), { recursive: true });
+    writeFileSync(join(repo, '.trust', 'tna-gate-state.json'), JSON.stringify({ testPassFresh: true, updatedAt: new Date().toISOString() }));
+    gitSeed(repo);
+    const prep = prepareApproval({ hit: 'git commit', command: 'git commit -m "wip"', target: repo });
+    const exact = runPrompt(repo, `TNA-APPROVE ${prep.fingerprint}`);
+    const art = JSON.parse(readFileSync(join(repo, '.trust', 'action-approvals.json'), 'utf8'));
+    check('U1 exact token prompt records the approval', art.requests[prep.fingerprint]?.status === 'approved' && art.requests[prep.fingerprint]?.approvedVia === 'prompt', JSON.stringify(art.requests[prep.fingerprint] ?? null));
+    check('U2 the capture emits a short confirmation note', /approval recorded/i.test(exact.out), exact.out.slice(0, 200));
+    const commit = spawnSync(process.execPath, [HOOK], {
+      input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git commit -m "wip"' }, cwd: repo }),
+      encoding: 'utf8', timeout: 30000,
+    });
+    check('U3 the captured approval lets the matching commit through once', !/"permissionDecision"\s*:\s*"deny"/.test(String(commit.stdout ?? '')), String(commit.stdout).slice(0, 200));
+    const again = spawnSync(process.execPath, [HOOK], {
+      input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git commit -m "wip"' }, cwd: repo }),
+      encoding: 'utf8', timeout: 30000,
+    });
+    check('U4 the second attempt is denied (one-shot consumed)', /"permissionDecision"\s*:\s*"deny"/.test(String(again.stdout ?? '')), String(again.stdout).slice(0, 200));
+    rmSync(repo, { recursive: true, force: true });
+  }
+  {
+    const repo = mkdtempSync(join(tmpdir(), 'tna-prompt-prose-'));
+    mkdirSync(join(repo, '.trust'), { recursive: true });
+    writeFileSync(join(repo, '.trust', 'tna-gate-state.json'), JSON.stringify({ testPassFresh: true, updatedAt: new Date().toISOString() }));
+    gitSeed(repo);
+    const prep = prepareApproval({ hit: 'git commit', command: 'git commit -m "wip"', target: repo });
+    runPrompt(repo, `please approve TNA-APPROVE ${prep.fingerprint} thanks`);
+    const art = JSON.parse(readFileSync(join(repo, '.trust', 'action-approvals.json'), 'utf8'));
+    check('U5 prose around the token does NOT approve', art.requests[prep.fingerprint]?.status === 'pending', JSON.stringify(art.requests[prep.fingerprint] ?? null));
+    rmSync(repo, { recursive: true, force: true });
+  }
+  {
+    const repo = mkdtempSync(join(tmpdir(), 'tna-prompt-unknown-'));
+    mkdirSync(join(repo, '.trust'), { recursive: true });
+    const r = runPrompt(repo, 'TNA-APPROVE 0123456789abcdef01234567');
+    check('U6 unknown fingerprint keeps the hook fail-open (exit 0, no crash)', r.status === 0, `status=${r.status} err=${r.err.slice(0, 200)}`);
+    rmSync(repo, { recursive: true, force: true });
+  }
+}
+
 process.exit(failures ? 1 : 0);

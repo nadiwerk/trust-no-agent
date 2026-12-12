@@ -200,14 +200,12 @@ function validEntry(e) {
   return true;
 }
 
-/** Strict read: malformed file or any malformed entry reads as no approval — never a partial trust. */
-export function readApprovals(root) {
-  let parsed;
-  try {
-    parsed = JSON.parse(readFileSync(join(String(root), ARTIFACT), 'utf8'));
-  } catch {
-    return { schema: 1, requests: {} };
-  }
+/**
+ * Strict sanitize of a parsed artifact — malformed shape or any malformed
+ * entry reads as no approval, never a partial trust. Pure; the FS reader and
+ * the store fallback both funnel through it (ticket 04).
+ */
+export function sanitizeApprovals(parsed) {
   if (!parsed || parsed.schema !== 1 || typeof parsed.requests !== 'object' || parsed.requests === null) {
     return { schema: 1, requests: {} };
   }
@@ -217,6 +215,17 @@ export function readApprovals(root) {
     if (validEntry(entry)) requests[key] = entry;
   }
   return { schema: 1, requests };
+}
+
+/** Strict read: malformed file or any malformed entry reads as no approval — never a partial trust. */
+export function readApprovals(root) {
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(join(String(root), ARTIFACT), 'utf8'));
+  } catch {
+    return { schema: 1, requests: {} };
+  }
+  return sanitizeApprovals(parsed);
 }
 
 function writeApprovals(root, data, now = new Date()) {
@@ -352,13 +361,21 @@ function temporalValidity(entry, now) {
  * Pure: never writes.
  */
 export function validateApproval({ hit, command, target, now = new Date() }) {
+  return validateIn(readApprovals(resolve(String(target ?? ''))), { hit, command, target, now });
+}
+
+/**
+ * Validate against an in-memory artifact (ticket 04): the V2 store path holds
+ * approvals in ctx.storage when hook FS writes vanish, so validation must run
+ * over the data, not the file. Pure — never writes.
+ */
+export function validateIn(data, { hit, command, target, now = new Date() }) {
   if (!hit || !target) return { valid: false, reason: 'missing hit or target' };
   const normTarget = resolve(String(target));
   const state = computeStateHash(hit, { command, target: normTarget });
   if (!state.hash) return { valid: false, reason: state.reason ?? 'state hash could not be computed' };
   const fingerprint = computeFingerprint({ hit, commandHash: hashCommand(command), stateHash: state.hash, target: normTarget });
-  const data = readApprovals(normTarget);
-  const entry = data.requests[fingerprint];
+  const entry = data?.requests?.[fingerprint];
   if (!entry) return { valid: false, fingerprint, reason: 'no approval matches this exact action and state — run --prepare-approval again' };
   if (entry.status === 'consumed') return { valid: false, fingerprint, reason: 'approval already consumed (one-shot) — re-prepare for a new attempt' };
   if (entry.status !== 'approved') return { valid: false, fingerprint, reason: `approval is ${entry.status}, not approved — reply exactly TNA-APPROVE ${fingerprint} or run --record-approval` };
@@ -379,14 +396,21 @@ export function consumeApproval({ fingerprint, root, now = new Date() }) {
   if (fd === null) return { ok: false, reason: 'approval store is locked by another process' };
   try {
     const data = readApprovals(normRoot);
-    const entry = data.requests[fingerprint];
-    if (!entry) return { ok: false, reason: 'no such approval' };
-    if (entry.status !== 'approved') return { ok: false, reason: `cannot consume a ${entry.status} approval` };
-    entry.status = 'consumed';
-    entry.consumedAt = now.toISOString();
-    writeApprovals(normRoot, data, now);
-    return { ok: true };
+    const r = consumeIn(data, { fingerprint, now });
+    if (r.ok) writeApprovals(normRoot, data, now);
+    return r;
   } finally {
     releaseLock(fd, normRoot);
   }
+}
+
+/** Consume against an in-memory artifact (ticket 04): flips status under the caller's serialization. */
+export function consumeIn(data, { fingerprint, now = new Date() }) {
+  if (!HEX24.test(String(fingerprint ?? ''))) return { ok: false, reason: 'fingerprint must be 24 lowercase hex chars' };
+  const entry = data?.requests?.[fingerprint];
+  if (!entry) return { ok: false, reason: 'no such approval' };
+  if (entry.status !== 'approved') return { ok: false, reason: `cannot consume a ${entry.status} approval` };
+  entry.status = 'consumed';
+  entry.consumedAt = now.toISOString();
+  return { ok: true };
 }

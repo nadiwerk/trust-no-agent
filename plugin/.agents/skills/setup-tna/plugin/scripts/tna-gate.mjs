@@ -28,7 +28,7 @@
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { classifyAction, SHELL_TOOLS, matchesAnyCommand, approvalKeyFor } from './action-gate.mjs';
-import { validateApproval, consumeApproval } from './action-approval.mjs';
+import { validateApproval, consumeApproval, validateIn, consumeIn } from './action-approval.mjs';
 import { automationAuthorization, actionVerb, selfAssignsProof } from './automation-auth.mjs';
 import { TEST_RUN, TEST_SKIP_LAUNDER } from './test-runners.mjs';
 
@@ -193,10 +193,48 @@ export async function decideBeforeWith(store, { tool = '', args = {}, cwd = '' }
   } catch {
     /* unreadable store is not evidence */
   }
+  const evidenceFresh = state.testPassFresh === true;
   // cwd carries the same meaning as decideBefore's dir (ticket 02): the
   // project the action runs in, so relative shared-root destinations resolve.
-  const v = classifyAction({ tool, args, evidence: { testPassFresh: state.testPassFresh === true }, cwd });
-  return v.gated ? { allow: false, reason: v.reason } : { allow: true, reason: v.reason };
+  // Evidence is forced off for the taxonomy answer (ticket 03 composition),
+  // exactly like the canonical decideBefore.
+  const v = classifyAction({ tool, args, evidence: { testPassFresh: false }, cwd });
+  if (!v.gated) return { allow: true, reason: v.reason };
+  // Evidence-independent denials (ledger overwrite) never open — CS13/CS14.
+  if (!/without fresh test evidence/.test(v.reason)) return { allow: false, reason: v.reason };
+  // One-shot sign-off through the store (commit-signoff ticket 04): the V2
+  // path enforces the same dimension as the canonical hook, with the
+  // approval artifact read FS-first and storage-fallback because hook FS
+  // writes vanish live; consumption writes back through the store.
+  const key = approvalKeyFor({ tool, args, cwd });
+  if (!key) return { allow: false, reason: `${v.reason} — no approval binding for this action shape; denied` };
+  let approvals = { schema: 1, requests: {} };
+  try {
+    if (typeof store.readApprovals === 'function') approvals = await store.readApprovals();
+  } catch {
+    /* unreadable approvals are no approval */
+  }
+  const approval = validateIn(approvals, { hit: key.hit, command: key.key, target: cwd });
+  if (approval.valid && evidenceFresh) {
+    const consumed = consumeIn(approvals, { fingerprint: approval.fingerprint });
+    if (consumed.ok) {
+      let written = false;
+      try {
+        if (typeof store.writeApprovals === 'function') written = await store.writeApprovals(approvals);
+      } catch {
+        /* a failed durable write must not turn an allow into a crash */
+      }
+      if (written) {
+        return { allow: true, reason: `irreversible action (${key.hit}) approved once (${approval.fingerprint}) with fresh test evidence — gate open; the approval is consumed` };
+      }
+      return { allow: false, reason: `irreversible action (${key.hit}) approval could not be durably consumed — denied; re-prepare if the action is intentional` };
+    }
+    return { allow: false, reason: `irreversible action (${key.hit}) approval consumption failed (${consumed.reason}) — denied` };
+  }
+  const missing = [];
+  if (!approval.valid) missing.push(`sign-off missing/invalid: ${approval.reason ?? 'no approval'} — prepare with: node scripts/would-deny.mjs --prepare-approval ${JSON.stringify(key.key)}`);
+  if (!evidenceFresh) missing.push('evidence missing/stale: run node scripts/record-test-evidence.mjs --run <test command>');
+  return { allow: false, reason: `irreversible action (${key.hit}) — ${missing.join('; ')}` };
 }
 
 export async function logVetoWith(store, entry = {}) {

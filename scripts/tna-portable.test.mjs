@@ -77,7 +77,7 @@ const fakeCtx = (directory) => {
       tool: 'shell', sessionID: 's', input: { command: 'git commit -m "feat: x"' },
     }));
     check('B1 relocated copy denies a commit without evidence',
-      typeof deny === 'string' && /fresh test/i.test(deny), String(deny));
+      typeof deny === 'string' && /evidence/i.test(deny) && /sign-off/i.test(deny), String(deny));
   }
 }
 

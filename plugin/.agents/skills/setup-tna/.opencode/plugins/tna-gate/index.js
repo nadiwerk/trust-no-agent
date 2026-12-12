@@ -20,6 +20,7 @@
  * Fail-closed is irreversible-only.
  */
 import { decideBeforeWith, logVeto, logVetoWith, observeAfterWith } from './tna-gate.mjs';
+import { recordApproval, readApprovals } from './action-approval.mjs';
 import { doneGateVerdict } from './done-gate.mjs';
 import { doneEnforcementVerdict, fingerprintClaim, ledgerTouchedInTurn, modifiedFilesInTurn, CORRECTION_KEY, CORRECTION_PROMPT, LEDGER_CORRECTION_PROMPT } from './done-enforce.mjs';
 import { stackSkillsForPrompt, mergeStackSkills } from './stack-select.mjs';
@@ -56,6 +57,33 @@ const RESTORE_PAIRS = [
   ['codegraph-cli.md', 'docs/agents/codegraph-cli.md'],
 ];
 
+/**
+ * Prompt-seam approval capture (commit-signoff ticket 04, spec §6.2): the
+ * V2 prompt hook approves only when the ENTIRE trimmed prompt is exactly
+ * `TNA-APPROVE <24 lowercase hex>`. The FS artifact write may vanish in a V2
+ * hook (proven live), so the artifact is mirrored into ctx.storage — the
+ * durable copy the execute.before composition reads back. Returns a short
+ * note for the prompt, or null when the prompt is not a token.
+ */
+function captureApprovalFromPrompt(text, directory, store) {
+  const m = /^TNA-APPROVE ([0-9a-f]{24})$/.exec(String(text ?? '').trim());
+  if (!m) return null;
+  const r = recordApproval(m[1], { root: directory, via: 'prompt' });
+  // The V2 prompt callback is SYNCHRONOUS (measured live 2026-11-17): the
+  // mutation must land before the handler returns, so the storage mirror is
+  // fire-and-forget — the FS record above is already durable for the
+  // canonical harnesses, and the mirror settles on the next ticks.
+  try {
+    const data = readApprovals(directory);
+    Promise.resolve(store?.writeApprovals?.(data)).catch(() => {});
+  } catch {
+    /* the storage mirror is redundancy — the FS record stands on its own */
+  }
+  return r.ok
+    ? `[tna] approval recorded: ${m[1]} — one-shot; fresh test evidence is still required`
+    : `[tna] approval NOT recorded: ${r.reason}`;
+}
+
 export default {
   id: 'tna-gate',
 
@@ -85,6 +113,11 @@ export default {
       promptRegistration = await ctx.session?.hook?.('prompt', (event) => {
         if (!event?.prompt || typeof event.prompt.text !== 'string') return;
         const originalText = event.prompt.text;
+        // Approval capture runs before decoration so the token is read raw.
+        const approvalNote = captureApprovalFromPrompt(originalText, directory, store);
+        if (approvalNote && !event.prompt.text.includes('[tna] approval')) {
+          event.prompt.text = `${event.prompt.text}\n\n${approvalNote}`;
+        }
         const gateDomain = promptGateVerdict(originalText).domain;
         const decorated = decoratePrompt(originalText);
         if (decorated !== event.prompt.text) event.prompt.text = decorated;
@@ -113,6 +146,9 @@ export default {
           }
         } catch {
           /* skill selection never breaks admission */
+        }
+        if (approvalNote && !event.prompt.text.includes('[tna] approval')) {
+          event.prompt.text = `${event.prompt.text}\n\n${approvalNote}`;
         }
       });
     } catch {

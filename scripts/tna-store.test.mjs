@@ -14,7 +14,7 @@
  * live 2026-10-12: deny fired, .trust/ never appeared). Fixtures use real
  * temp dirs + in-memory fake storage — never the repo's own .trust/.
  */
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeStore } from './tna-store.mjs';
@@ -83,6 +83,38 @@ const memStorage = () => {
   const st = await s.readState();
   check('E1 unreadable storage reads no-evidence (deny-safe)', st.testPassFresh === false, JSON.stringify(st));
   check('E2 unwritable storage returns false (never throws)', await s.logVeto({ tool: 'x', command: 'y' }) === false);
+}
+
+
+// ---- S. approval state (commit-signoff ticket 04) ----
+// The one-shot sign-off artifact needs a durable home in the V2 path too:
+// writes go to storage ALWAYS (hook FS writes vanish live), reads prefer the
+// FS copy (doctor/audit read it), falling back to storage.
+{
+  const mkEntry = (fp, over = {}) => ({
+    fingerprint: fp, hit: 'git commit', target: '/tmp/x',
+    commandHash: 'a'.repeat(64), stateHash: 'b'.repeat(64),
+    createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+    status: 'approved', approvedAt: new Date().toISOString(), approvedVia: 'manual', consumedAt: null,
+    ...over,
+  });
+  const fpA = 'a'.repeat(24);
+  const fpB = 'b'.repeat(24);
+  const dir = freshDir();
+  const storage = memStorage();
+  const s = makeStore({ fsDir: dir, storage });
+  const wrote = await s.writeApprovals({ schema: 1, requests: { [fpA]: mkEntry(fpA) } });
+  check('S1 writeApprovals persists to storage', wrote === true && (await storage.get('tna-action-approvals'))?.requests?.[fpA] !== undefined);
+  // An FS copy with a different request must win the read.
+  mkdirSync(join(dir, '.trust'), { recursive: true });
+  writeFileSync(join(dir, '.trust', 'action-approvals.json'), JSON.stringify({ schema: 1, requests: { [fpB]: mkEntry(fpB) } }));
+  const readFs = await s.readApprovals();
+  check('S2 FS copy is preferred when valid', readFs.requests?.[fpB] !== undefined && readFs.requests?.[fpA] === undefined, JSON.stringify(Object.keys(readFs.requests ?? {})));
+  // Corrupt FS → storage fallback.
+  writeFileSync(join(dir, '.trust', 'action-approvals.json'), '{{{{broken');
+  const readStore = await s.readApprovals();
+  check('S3 corrupt FS falls back to storage', readStore.requests?.[fpA] !== undefined, JSON.stringify(Object.keys(readStore.requests ?? {})));
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);

@@ -62,7 +62,7 @@
 let readFileSync, existsSync, writeSync;
 let dirname, join;
 let fileURLToPath;
-let buildReinject, decideBefore, logVeto, observeAfter, parseSkillOverlays, composeFloor, parseStamp, vetoVerdict, matchesAnyCommand, gitTargetDir;
+let buildReinject, decideBefore, logVeto, observeAfter, parseSkillOverlays, composeFloor, parseStamp, vetoVerdict, matchesAnyCommand, gitTargetDir, recordApproval;
 let LOAD_ERROR = null;
 try {
   ({ readFileSync, existsSync, writeSync } = await import('node:fs'));
@@ -140,6 +140,7 @@ async function loadGate() {
     ({ parseStamp } = await import('./onboarding-stamp.mjs'));
     ({ vetoVerdict } = await import('./receipt-enforcement.mjs'));
     ({ matchesAnyCommand, gitTargetDir } = await import('./action-gate.mjs'));
+    ({ recordApproval } = await import('./action-approval.mjs'));
   } catch (err) {
     LOAD_ERROR = err;
   }
@@ -517,6 +518,24 @@ function cwdFor(payload) {
  * proven to hold. Synchronous stdout write so the payload is flushed before
  * exit on Windows.
  */
+/**
+ * Prompt-seam approval capture (commit-signoff ticket 04, spec §6.2): a
+ * prompt approves only when the ENTIRE trimmed text is exactly
+ * `TNA-APPROVE <24 lowercase hex>`. Prose around the token does not approve —
+ * the seam accepts a token, never a sentence that contains one. Returns a
+ * short note for the emitted context, or null when the prompt is not a token.
+ */
+export function capturePromptApproval(prompt, cwd) {
+  const text = String(prompt ?? '').trim();
+  const m = /^TNA-APPROVE ([0-9a-f]{24})$/.exec(text);
+  if (!m) return null;
+  if (typeof recordApproval !== 'function') return null; // module load failed — the fail-open contract owns this
+  const r = recordApproval(m[1], { root: cwd, via: 'prompt' });
+  return r.ok
+    ? `[trust-no-agent] approval recorded: ${m[1]} — the next matching action may run once; fresh test evidence is still required.`
+    : `[trust-no-agent] approval NOT recorded: ${r.reason}`;
+}
+
 function denyPreTool(reason) {
   writeSync(1, JSON.stringify({
     hookSpecificOutput: {
@@ -563,7 +582,9 @@ async function main() {  // Opt-in reporting path: the harness never passes --se
       if (LOAD_ERROR) emitLoadFailure();
       const { consent, hooksOff } = consentChecked();
       if (hooksOff) process.exit(0);
-      emit(event, buildPromptContext(String(payload.prompt || ''), cwdFor(payload)));
+      const promptText = String(payload.prompt || '');
+      const approvalNote = capturePromptApproval(promptText, cwdFor(payload));
+      emit(event, [approvalNote, buildPromptContext(promptText, cwdFor(payload))].filter(Boolean).join('\n\n'));
     } else if (event === 'SessionStart') {
       await loadGate();
       if (LOAD_ERROR) emitLoadFailure();

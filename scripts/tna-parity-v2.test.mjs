@@ -164,13 +164,25 @@ if (rc) {
   check('B8 ordinary read is not blocked by a mid-turn claim', ordinary, 'ordinary tool call was denied');
 
   messages = full;
+  // Ticket 04: the allow arm also needs a real repository and a one-shot
+  // sign-off — evidence alone no longer opens (spec §7).
+  {
+    const { gitSpawn } = await import('./test-fixtures/hermetic-git.mjs');
+    const { prepareApproval, recordApproval } = await import('./action-approval.mjs');
+    for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) gitSpawn(args, { cwd: projDir });
+    writeFileSync(join(projDir, 'seed.txt'), 'seed\n');
+    gitSpawn(['add', 'seed.txt'], { cwd: projDir });
+    gitSpawn(['commit', '-q', '-m', 'seed'], { cwd: projDir });
+    const prep = prepareApproval({ hit: 'git commit', command: 'git commit -m "docs: x"', target: projDir });
+    if (prep.ok) recordApproval(prep.fingerprint, { root: projDir });
+  }
   let allowed = true;
   try {
     await before({ tool: 'shell', input: { command: 'git commit -m "docs: x"' } });
   } catch (e) {
     allowed = false;
   }
-  check('B7 plugin allows the same commit with a complete receipt', allowed, 'denied with full receipt');
+  check('B7 plugin allows the same commit with a complete receipt and sign-off', allowed, 'denied with full receipt');
 }
 
 // ---- C. Four stacks installed on OpenCode (Claude four-stacks parity)
@@ -290,3 +302,4 @@ const { default: pluginF } = await import(plug('index.js'));
 }
 
 console.log(failures === 0 ? 'ALL GREEN' : `${failures} FAILURE(S)`);
+process.exit(failures === 0 ? 0 : 1);
