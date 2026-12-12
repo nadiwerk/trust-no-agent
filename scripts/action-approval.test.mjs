@@ -99,6 +99,25 @@ if (mod) {
     rmSync(repo, { recursive: true, force: true });
   }
 
+  // ---- B2x. prepare survives a staged diff larger than 1MB ----
+  // Found live 2026-12-12, first real use of the gate: the runtime-closure
+  // commit (71 mirrored payload files, 1.25MB staged diff) could not be
+  // prepared at all — gitOut's spawnSync hit Node's default 1MB maxBuffer,
+  // the read returned null, and prepare refused with "could not read staged
+  // diff". Every fixture in this corpus staged kilobytes, so the ceiling
+  // was invisible. A commit's size is not the owner's mistake to route
+  // around — large mirrored payloads are the framework's own shape.
+  {
+    const repo = gitRepo();
+    writeFileSync(join(repo, 'large.txt'), 'x'.repeat(1_300_000) + '\n');
+    git(repo, ['add', 'large.txt']);
+    const r = prepareApproval({ hit: 'git commit', command: 'git commit -m "big"', target: repo });
+    check('B2x1 prepare succeeds with a staged diff over 1MB',
+      r?.ok === true && /^[0-9a-f]{24}$/.test(r.fingerprint ?? ''),
+      JSON.stringify(r).slice(0, 200));
+    rmSync(repo, { recursive: true, force: true });
+  }
+
   // ---- C. record-approval marks approved; garbage refused ----
   {
     const repo = gitRepo();

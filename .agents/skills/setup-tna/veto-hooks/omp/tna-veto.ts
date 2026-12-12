@@ -935,7 +935,7 @@ function computeFingerprint({ hit, commandHash, stateHash, target }) {
 
 function gitOut(dir, args) {
   try {
-    const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8', timeout: 15000 });
+    const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8', timeout: 15000, maxBuffer: 64 * 1024 * 1024 });
     if (r.error || r.status !== 0) return null;
     return r.stdout ?? '';
   } catch {
