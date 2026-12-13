@@ -98,6 +98,19 @@ export function transformPayload(target, payload) {
       if (tr.success === false && tr.metadata?.error === undefined) {
         tr.metadata = { ...(tr.metadata ?? {}), error: typeof tr.error === 'string' && tr.error ? tr.error : true };
       }
+      // Devin's exec envelope ends with the harness's own marker line
+      // `Exit code: N` — measured live 2026-12-13 (upstream adopter report):
+      // tool_response.output is "Output from command in shell <id>:\n...\n\nExit code: 0".
+      // Extract ONLY the final line (trailing whitespace tolerated): the
+      // harness appends it AFTER the command's own output, so an earlier
+      // matching line is command output — spoofable — while the final one is
+      // the harness's numeric truth. This is extraction, never inference:
+      // `success` alone still fabricates nothing, and a missing/truncated
+      // marker simply records nothing (strict stays strict).
+      if (tr.exitCode === undefined && typeof tr.stdout === 'string') {
+        const tail = /(?:^|\n)Exit code: (-?\d+)$/.exec(tr.stdout.replace(/\s+$/, ''));
+        if (tail) tr.exitCode = Number(tail[1]);
+      }
       p.tool_response = tr;
     }
   } else if (target === 'impeccable' && typeof p.tool_name === 'string') {

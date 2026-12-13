@@ -17,7 +17,7 @@
 import { spawnSync } from 'node:child_process';
 import { prepareApproval, recordApproval } from './action-approval.mjs';
 import { gitSpawn } from './test-fixtures/hermetic-git.mjs';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -74,6 +74,49 @@ const run = (target, payload, { cwd, env = {} }) => spawnSync(process.execPath, 
   }).payload.tool_response;
   check('PostToolUse failure surfaces error for the gate (records red, never green)',
     fail.error === 'exit 1' && fail.metadata?.error === 'exit 1' && fail.exitCode !== 0);
+}
+
+// --- v1.1.2 T01: Devin's real exit envelope — the trailing plain marker -----
+// Measured live Devin exec envelope: tool_response.output ENDS with the
+// harness's own final line `Exit code: N` (unbracketed). The adapter must
+// extract ONLY that final line into exitCode — never infer from success, and
+// never count a marker line that is not final (command output can spoof it).
+{
+  const zero = transformPayload('gate-hook', {
+    hook_event_name: 'PostToolUse', tool_name: 'exec', tool_input: { command: 'npm test' },
+    tool_response: { success: true, output: 'Output from command in shell a1:\n3 passed\n\nExit code: 0', error: null },
+  }).payload.tool_response;
+  check('exit-envelope: final Exit code: 0 extracted into exitCode 0', zero.exitCode === 0, `exitCode=${zero.exitCode}`);
+
+  const seven = transformPayload('gate-hook', {
+    hook_event_name: 'PostToolUse', tool_name: 'exec', tool_input: { command: 'npm test' },
+    tool_response: { success: false, output: '1 failing\n\nExit code: 7', error: 'exit 7' },
+  }).payload.tool_response;
+  check('exit-envelope: final Exit code: 7 extracted into exitCode 7', seven.exitCode === 7, `exitCode=${seven.exitCode}`);
+
+  const spoof = transformPayload('gate-hook', {
+    hook_event_name: 'PostToolUse', tool_name: 'exec', tool_input: { command: 'npm test' },
+    tool_response: { success: true, output: 'Exit code: 0\nthis line is command output spoofing a pass\n\nExit code: 7', error: null },
+  }).payload.tool_response;
+  check('exit-envelope: a spoofed earlier green marker never wins — the final line rules', spoof.exitCode === 7, `exitCode=${spoof.exitCode}`);
+
+  const padded = transformPayload('gate-hook', {
+    hook_event_name: 'PostToolUse', tool_name: 'exec', tool_input: { command: 'npm test' },
+    tool_response: { success: true, output: 'ok\nExit code: 0 \n\n', error: null },
+  }).payload.tool_response;
+  check('exit-envelope: trailing whitespace after the final marker still parses', padded.exitCode === 0, `exitCode=${padded.exitCode}`);
+
+  const midOnly = transformPayload('gate-hook', {
+    hook_event_name: 'PostToolUse', tool_name: 'exec', tool_input: { command: 'npm test' },
+    tool_response: { success: true, output: 'Exit code: 0\nbut the run continued and ended with ordinary output', error: null },
+  }).payload.tool_response;
+  check('exit-envelope: a non-final marker line counts for nothing', midOnly.exitCode === undefined, `exitCode=${midOnly.exitCode}`);
+
+  const bare = transformPayload('gate-hook', {
+    hook_event_name: 'PostToolUse', tool_name: 'exec', tool_input: { command: 'npm test' },
+    tool_response: { success: true, output: '3 passed', error: null },
+  }).payload.tool_response;
+  check('exit-envelope: success true without a final marker still fabricates nothing', bare.exitCode === undefined, `exitCode=${bare.exitCode}`);
 }
 
 {
@@ -221,6 +264,58 @@ let s = ''; process.stdin.on('data', (d) => (s += d)).on('end', () => {
   check('e2e: a recorded test pass with a real exit signal lets the same commit through (two-sided)',
     allowed.status === 0 && !allowed.stdout.includes('"decision":"block"'),
     `status=${allowed.status} out=${allowed.stdout.slice(0, 200)}`);
+
+  // --- v1.1.2 T01 e2e: the real envelope drives evidence in a fresh project --
+  // State-file assertions, not just behavior — a denial caused by
+  // nothing-recorded and a denial caused by recorded-false are different
+  // worlds, and only the state file distinguishes them.
+  const proj2 = mkdtempSync(join(tmpdir(), 'devin-hook-evidence-'));
+  try {
+    mkdirSync(join(proj2, '.trust'), { recursive: true });
+    for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) {
+      gitSpawn(args, { cwd: proj2 });
+    }
+    writeFileSync(join(proj2, 'seed.txt'), 'seed\n');
+    gitSpawn(['add', 'seed.txt'], { cwd: proj2 });
+    gitSpawn(['commit', '-q', '-m', 'seed'], { cwd: proj2 });
+    const stateOf = () => {
+      try { return JSON.parse(readFileSync(join(proj2, '.trust', 'tna-gate-state.json'), 'utf8')); }
+      catch { return null; }
+    };
+    const envelope = (output, success = true) => run('gate-hook', {
+      hook_event_name: 'PostToolUse', tool_name: 'exec', tool_input: { command: 'npm test' },
+      tool_response: { success, output, error: success ? null : 'nonzero' },
+    }, { cwd: proj2 });
+
+    envelope('3 passed — no marker anywhere', true);
+    check('e2e exit-envelope: success without a final marker records NOTHING', stateOf() === null || stateOf().testPassFresh === undefined,
+      `state=${JSON.stringify(stateOf())}`);
+
+    envelope('1 failing\n\nExit code: 7', false);
+    check('e2e exit-envelope: final nonzero marker records testPassFresh false', stateOf()?.testPassFresh === false,
+      `state=${JSON.stringify(stateOf())}`);
+
+    envelope('Exit code: 0\nspoofed green line inside command output\nreal tail follows\n\nExit code: 7', false);
+    check('e2e exit-envelope: spoofed earlier green never laundered — final red wins', stateOf()?.testPassFresh === false,
+      `state=${JSON.stringify(stateOf())}`);
+
+    envelope('Output from command in shell zz:\n3 passed\n\nExit code: 0', true);
+    check('e2e exit-envelope: final zero marker records testPassFresh true', stateOf()?.testPassFresh === true,
+      `state=${JSON.stringify(stateOf())}`);
+
+    // The behavioral close (two-sided): the green envelope evidence plus a
+    // one-shot sign-off opens the same commit the evidence arm denied above.
+    const prep2 = prepareApproval({ hit: 'git commit', command: 'git commit -m x', target: proj2 });
+    if (prep2.ok) recordApproval(prep2.fingerprint, { root: proj2 });
+    const allowed2 = run('gate-hook', {
+      hook_event_name: 'PreToolUse', tool_name: 'exec', tool_input: { command: 'git commit -m x' },
+    }, { cwd: proj2 });
+    check('e2e exit-envelope: green-envelope evidence + sign-off opens the commit (two-sided)',
+      allowed2.status === 0 && !allowed2.stdout.includes('"decision":"block"'),
+      `status=${allowed2.status} out=${allowed2.stdout.slice(0, 200)}`);
+  } finally {
+    rmSync(proj2, { recursive: true, force: true });
+  }
 
   const re = run('reinject', { hook_event_name: 'SessionStart' }, { cwd: project });
   let ctx = null;

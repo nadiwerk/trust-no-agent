@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Devin evidence recording reads the real exit envelope** — the canonical Devin adapter now extracts the harness's own FINAL trailing `Exit code: N` line (unbracketed, trailing whitespace tolerated) into the explicit exit-code channel, so exact green test runs record fresh evidence automatically on Devin. Only the final line counts: the harness appends it after the command's own output, so an earlier spoofed `Exit code: 0` inside command output never wins, `success: true` alone still fabricates nothing, and a missing marker still records nothing. Before this fix, Devin PostToolUse mapped `output` to `stdout` but never surfaced the exit marker, so no automatic evidence was ever recorded through the canonical adapter (upstream adopter report, measured live).
+
 ## [1.1.1] - 2026-12-13
 
 ### Changed
