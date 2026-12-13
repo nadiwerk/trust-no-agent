@@ -157,7 +157,7 @@ const PAYLOAD_MAP = [
 
 // Modules shared by plugin/scripts and scripts/ are paired — one forgotten
 // half is the import-closure hole this generator prevents.
-for (const file of ['reinject.mjs', 'resume-brief.mjs', 'onboarding-stamp.mjs', 'ownership-registry.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs', 'upgrade-migration.mjs']) {
+for (const file of ['reinject.mjs', 'resume-brief.mjs', 'onboarding-stamp.mjs', 'ownership-registry.mjs', 'hook-composition.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs', 'upgrade-migration.mjs']) {
   for (const prefix of ['plugin/scripts', 'scripts']) {
     PAYLOAD_MAP.push([`${prefix}/${file}`, join(ROOT, 'scripts', file)]);
   }

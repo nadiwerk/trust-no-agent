@@ -188,7 +188,16 @@ export function decideBefore({ dir, tool = '', args = {}, env = process.env, con
   if (!approval.valid) {
     // key.key, not the raw command: file-tool actions have no command string —
     // their synthetic key IS the exact spelling the preparer accepts.
-    missing.push(`sign-off missing/invalid: ${approval.reason ?? 'no approval'} — prepare with: node scripts/would-deny.mjs --prepare-approval ${JSON.stringify(key.key)} in ${target}`);
+    let signoff = `sign-off missing/invalid: ${approval.reason ?? 'no approval'} — prepare with: node scripts/would-deny.mjs --prepare-approval ${JSON.stringify(key.key)} in ${target}`;
+    // Composition honesty (v1.1.2 T05): when the approval IS present but
+    // already consumed, the plausible cause is not carelessness but a second
+    // approval-consuming hook firing after the first — measured live on real
+    // adopters. An unexplained "already consumed" reads as a broken approval;
+    // the denial must name the composition possibility and the diagnostic.
+    if (/already consumed/.test(approval.reason ?? '')) {
+      signoff += ' — if you did not just run this action, a duplicate approval-consuming hook may be wired for this event (the first hook consumed the one-shot approval); run node scripts/doctor.mjs — it reports duplicate-hook composition with the exact repair';
+    }
+    missing.push(signoff);
   }
   if (!evidenceFresh) {
     missing.push(`evidence missing/stale: run node scripts/record-test-evidence.mjs --run <test command> — evidence graded in ${dir} (.trust/tna-gate-state.json); earn it where the action lands`);

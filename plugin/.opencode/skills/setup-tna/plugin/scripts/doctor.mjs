@@ -37,6 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { checkStarve, checkStale, DEFAULT_GRACE_DAYS } from './corrective-tier.mjs';
+import { scanHookComposition, defaultCompositionInputs, formatCompositionFinding } from './hook-composition.mjs';
 import { hookVerdict, repositoryHookCoverageVerdict, pickLedgerPath, blindSpotWarning, gateVerdict, manifestVerdict, overlayVerdict, grandfatherVerdict, payloadDriftVerdict, installedPluginVerdict, shimHookVerdict, collectPayloadPairs, extractHookTargets, hookTargetVerdict, floorVerdict, resolveFloor, ROUTER_CANDIDATES, resolveHooksDir } from './doctor-checks.mjs';
 import { loadPins, matchPin, pinExpired } from './known-failures.mjs';
 import { parseStamp } from './onboarding.mjs';
@@ -283,6 +284,21 @@ try {
   const res = hookTargetVerdict({ missing, checked: targets.filter((t) => !t.optional).length, files: found });
   if (res.level === 'fail') fail(res.message);
   else pass(res.message);
+}
+
+// ---- C15. duplicate-hook composition (v1.1.2 T05) — one-shot approvals make
+// overlapping approval-consuming hooks a broken-approval machine: the first
+// hook consumes, the second denies. Detection + classification + the exact
+// safe repair; the operator owns the edit, nothing is ever silently disabled.
+{
+  const inputs = defaultCompositionInputs({ cwd });
+  const findings = scanHookComposition(inputs);
+  const consuming = findings.filter((f) => f.consuming);
+  const intentional = findings.filter((f) => f.classification === 'intentional-composition');
+  for (const f of consuming) warn(formatCompositionFinding(f));
+  for (const f of intentional) pass(formatCompositionFinding(f));
+  if (findings.length === 0) pass('hook composition: single approval-consuming owner per event');
+  else if (consuming.length === 0) pass(`hook composition: no approval-consuming overlap (${intentional.length} intentional composition(s))`);
 }
 
 // ---- C8. mandatory-gate: the mechanical boundary of MANDATORY routing ----

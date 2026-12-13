@@ -1,0 +1,215 @@
+#!/usr/bin/env node
+/**
+ * Fail-first test for duplicate-hook composition detection (v1.1.2 hardening
+ * T05, upstream gap report 2026-12-13, P1).
+ *
+ * Measured upstream AND on the reference machine itself: a canonical
+ * user-level TNA hook and a compatibility/overlay adapter are wired for the
+ * same lifecycle event (this machine's own ~/.config/devin/config.json wires
+ * .tna/veto-hooks/devin/hook.mjs gate-hook AND .config/devin/scripts/hook.mjs
+ * gate-hook on the same PreToolUse/UserPromptSubmit). Because approvals are
+ * one-shot, the first hook consumes and the second denies — the operator
+ * experiences a broken approval despite signing off.
+ *
+ * Required invariant:
+ *   - doctor/setup detects duplicate TNA gate wiring per harness+event+target
+ *   - findings classify exact-duplicate vs canonical+overlay vs intentional
+ *   - approval-consuming surfaces (PreToolUse/UserPromptSubmit gate-hook)
+ *     must have one clear owner — overlaps are reported with the safe repair
+ *   - PostToolUse composition is intentional/acceptable, reported as such
+ *   - a consumed-approval denial must EXPLAIN the composition possibility
+ *   - user wiring is never silently disabled
+ *
+ * Zero dependencies. Run: node scripts/hook-composition.test.mjs
+ */
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+let failures = 0;
+const check = (label, cond, detail = '') => {
+  if (cond) console.log(`ok - ${label}`);
+  else { failures++; console.log(`FAIL - ${label}${detail ? ` :: ${detail}` : ''}`); }
+};
+
+let scan = null;
+let scanError = null;
+try {
+  scan = await import('./hook-composition.mjs');
+} catch (e) { scanError = e; }
+
+const CANONICAL = '/home/user/.tna/veto-hooks/devin/hook.mjs';
+const COMPAT = '/home/user/.config/devin/scripts/hook.mjs';
+
+function devinConfig(entries) {
+  const dir = mkdtempSync(join(tmpdir(), 'tna-t05-cfg-'));
+  const file = join(dir, 'config.json');
+  writeFileSync(file, JSON.stringify({ version: 1, hooks: entries }, null, 2));
+  return { dir, file, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+const group = (cmds) => ({ hooks: cmds.map((command) => ({ type: 'command', command })) });
+const gh = (path) => `node "${path}" gate-hook`;
+
+// ---- D-series: devin config scanning ----
+{
+  // D1: exact duplicate canonical wiring on PreToolUse
+  const fx = devinConfig({ PreToolUse: [group([gh(CANONICAL), gh(CANONICAL)])] });
+  const findings = scan ? scan.scanHookComposition({ configPath: fx.file }) : [];
+  const dup = findings.filter((f) => f.event === 'PreToolUse' && f.classification === 'exact-duplicate');
+  check('D1a an exact duplicate consuming registration is detected', dup.length >= 1, JSON.stringify(findings));
+  check('D1b the finding is on an approval-consuming surface', dup[0]?.consuming === true);
+  check('D1c the repair names the file the operator edits', dup[0]?.repair?.includes(fx.file) || dup[0]?.repair?.includes('config.json'), dup[0]?.repair);
+  fx.cleanup();
+}
+{
+  // D2: canonical + compatibility overlay (the measured machine composition)
+  const fx = devinConfig({
+    PreToolUse: [group([gh(CANONICAL)]), group([gh(COMPAT), `node "${COMPAT}" orchestrator-brief`])],
+    UserPromptSubmit: [group([gh(CANONICAL), gh(COMPAT)])],
+  });
+  const findings = scan ? scan.scanHookComposition({ configPath: fx.file }) : [];
+  const pre = findings.filter((f) => f.event === 'PreToolUse' && f.classification === 'canonical-overlay');
+  const ups = findings.filter((f) => f.event === 'UserPromptSubmit' && f.classification === 'canonical-overlay');
+  check('D2a the canonical+overlay overlap is detected on PreToolUse', pre.length === 1, JSON.stringify(findings));
+  check('D2b the canonical+overlay overlap is detected on UserPromptSubmit', ups.length === 1);
+  check('D2c both competing commands are named', pre[0]?.consumers?.length === 2 && pre[0].consumers.some((c) => c.includes('.tna')) && pre[0].consumers.some((c) => c.includes('.config')), JSON.stringify(pre[0]?.consumers));
+  check('D2d non-consuming verbs (orchestrator-brief) never count as a competing owner',
+    !findings.some((f) => JSON.stringify(f.consumers ?? []).includes('orchestrator-brief')));
+  check('D2e the repair tells the operator to keep exactly one owner — never silently disable',
+    /one|remove|delete|edit/i.test(pre[0]?.repair ?? ''), pre[0]?.repair);
+  fx.cleanup();
+}
+{
+  // D3: intentional PostToolUse composition is reported as acceptable
+  const fx = devinConfig({
+    PostToolUse: [group([gh(CANONICAL), gh(COMPAT), `node "${CANONICAL}" done-gate`])],
+  });
+  const findings = scan ? scan.scanHookComposition({ configPath: fx.file }) : [];
+  const post = findings.filter((f) => f.event === 'PostToolUse');
+  check('D3a PostToolUse composition is classified intentional, not a consuming overlap',
+    post.length >= 1 && post.every((f) => f.classification === 'intentional-composition'), JSON.stringify(post));
+  check('D3b intentional composition is not consuming', post.every((f) => f.consuming !== true));
+  fx.cleanup();
+}
+{
+  // D4: canonical-only wiring stays clean (control)
+  const fx = devinConfig({
+    PreToolUse: [group([gh(CANONICAL)])],
+    UserPromptSubmit: [group([gh(CANONICAL)])],
+    PostToolUse: [group([gh(CANONICAL)])],
+  });
+  const findings = scan ? scan.scanHookComposition({ configPath: fx.file }) : [];
+  check('D4 canonical-only wiring produces zero findings (control)',
+    scanError == null && findings.length === 0, scanError ? String(scanError).slice(0, 120) : JSON.stringify(findings));
+  fx.cleanup();
+}
+{
+  // D5: a well-formed config with NO tna wiring produces zero findings
+  const fx = devinConfig({ PreToolUse: [group(['node "/x/other.mjs" thing'])] });
+  const findings = scan ? scan.scanHookComposition({ configPath: fx.file }) : [];
+  check('D5 non-tna wiring produces zero findings', scanError == null && findings.length === 0, scanError ? 'module absent — vacuous' : JSON.stringify(findings));
+  fx.cleanup();
+}
+
+// ---- P-series: pi/omp filesystem overlap ----
+{
+  const dir = mkdtempSync(join(tmpdir(), 'tna-t05-pi-'));
+  const home = join(dir, 'home');
+  mkdirSync(join(home, '.pi', 'agent', 'extensions'), { recursive: true });
+  mkdirSync(join(dir, 'proj', '.pi', 'extensions'), { recursive: true });
+  writeFileSync(join(home, '.pi', 'agent', 'extensions', 'tna-veto.ts'), '// user copy');
+  writeFileSync(join(dir, 'proj', '.pi', 'extensions', 'tna-veto.ts'), '// project copy');
+  const findings = scan ? scan.scanHookComposition({ cwd: join(dir, 'proj'), home }) : [];
+  const pi = findings.filter((f) => f.harness === 'pi');
+  check('P1a pi user+project copies are detected as an overlay composition', pi.length >= 1, JSON.stringify(findings));
+  check('P1b the pi finding is on an approval-consuming surface', pi[0]?.consuming === true);
+  check('P1c the pi finding names both copies', JSON.stringify(pi[0]?.consumers ?? []).includes('user') || pi[0]?.consumers?.length === 2, JSON.stringify(pi[0]));
+  // control: project copy only
+  rmSync(join(home, '.pi', 'agent', 'extensions', 'tna-veto.ts'));
+  const solo = scan ? scan.scanHookComposition({ cwd: join(dir, 'proj'), home }) : [];
+  check('P2 a project-only pi install produces no pi finding (control)', scanError == null && !solo.some((f) => f.harness === 'pi'), scanError ? 'module absent — vacuous' : JSON.stringify(solo));
+  rmSync(dir, { recursive: true, force: true });
+}
+
+// ---- E-series: the consumed-approval denial explains the composition ----
+{
+  const { decideBefore } = await import('./tna-gate.mjs');
+  const { prepareApproval, recordApproval, consumeApproval } = await import('./action-approval.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'tna-t05-deny-'));
+  mkdirSync(join(dir, '.trust'), { recursive: true });
+  writeFileSync(join(dir, '.trust', 'tna-gate-state.json'), JSON.stringify({ testPassFresh: true, recordedAt: new Date().toISOString() }));
+  // The approval fingerprint binds the staged-diff state hash, so the fixture
+  // must be a git repository whose staged state never changes between
+  // prepare and the second evaluation — otherwise validation never reaches
+  // the consumed tombstone this scenario exists to exercise.
+  const { spawnSync: spawn } = await import('node:child_process');
+  spawn('git', ['init', '-q'], { cwd: dir });
+  writeFileSync(join(dir, 'x.txt'), 'x\n');
+  spawn('git', ['add', 'x.txt'], { cwd: dir });
+  // Prepare + approve + consume an approval for an exact commit, then evaluate
+  // the same action again — the second evaluation is the second hook firing.
+  const command = 'git commit -m x';
+  const prep = prepareApproval({ hit: 'git commit', command, target: dir });
+  recordApproval(prep.fingerprint, { root: dir });
+  consumeApproval({ fingerprint: prep.fingerprint, root: dir });
+  const verdict = decideBefore({ dir, tool: 'exec', args: { command } });
+  check('E1a the second evaluation still denies (one-shot is never weakened)', verdict.allow === false, JSON.stringify(verdict));
+  check('E1b the denial EXPLAINS the composition possibility and names doctor',
+    /consumed/.test(verdict.reason) && /duplicate|second hook|composition/i.test(verdict.reason) && /doctor/.test(verdict.reason),
+    verdict.reason);
+  rmSync(dir, { recursive: true, force: true });
+}
+
+// ---- G-series: doctor integration ----
+{
+  const { scanHookComposition } = scan ?? {};
+  const doctorSrc = readFileSync(join(HERE, 'doctor.mjs'), 'utf8');
+  const checksSrc = readFileSync(join(HERE, 'doctor-checks.mjs'), 'utf8');
+  check('G1 doctor consumes the composition scan (integration wiring exists)',
+    /hook-composition/.test(doctorSrc) || /hook-composition/.test(checksSrc),
+    'neither doctor.mjs nor doctor-checks.mjs references hook-composition');
+}
+{
+  // G2: end-to-end — doctor run in a fixture project with a composition-laden
+  // user config reports the overlap and the repair, never silent.
+  const { spawnSync } = await import('node:child_process');
+  const dir = mkdtempSync(join(tmpdir(), 'tna-t05-doc-'));
+  const home = join(dir, 'home');
+  mkdirSync(join(home, '.config', 'devin'), { recursive: true });
+  mkdirSync(join(dir, 'proj', '.trust'), { recursive: true });
+  writeFileSync(join(dir, 'proj', 'AGENTS.md'), '# fixture\n');
+  writeFileSync(join(home, '.config', 'devin', 'config.json'), JSON.stringify({
+    version: 1,
+    hooks: { PreToolUse: [group([gh(CANONICAL)]), group([gh(COMPAT)])] },
+  }));
+  const r = spawnSync(process.execPath, [join(HERE, 'doctor.mjs')], {
+    cwd: join(dir, 'proj'), encoding: 'utf8', timeout: 120000,
+    env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'nope') },
+  });
+  const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+  const compositionLines = out.split('\n').filter((l) => /composition|canonical-overlay/.test(l));
+  check('G2a doctor reports the canonical-overlay overlap end-to-end',
+    /canonical-overlay/.test(out), compositionLines.join(' | ').slice(0, 400) || out.slice(-300));
+  check('G2b the doctor output carries the repair guidance',
+    /keep exactly one gate-hook owner/.test(out), compositionLines.join(' | ').slice(0, 400));
+  check('G2c control: a clean home produces no overlap warning',
+    (() => {
+      const clean = mkdtempSync(join(tmpdir(), 'tna-t05-docclean-'));
+      mkdirSync(join(clean, 'proj', '.trust'), { recursive: true });
+      writeFileSync(join(clean, 'proj', 'AGENTS.md'), '# fixture\n');
+      const r2 = spawnSync(process.execPath, [join(HERE, 'doctor.mjs')], {
+        cwd: join(clean, 'proj'), encoding: 'utf8', timeout: 120000,
+        env: { ...process.env, HOME: join(clean, 'home'), USERPROFILE: join(clean, 'home') },
+      });
+      const out2 = `${r2.stdout ?? ''}${r2.stderr ?? ''}`;
+      rmSync(clean, { recursive: true, force: true });
+      return !/canonical-overlay/.test(out2);
+    })());
+  rmSync(dir, { recursive: true, force: true });
+}
+
+console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
+process.exit(failures === 0 ? 0 : 1);

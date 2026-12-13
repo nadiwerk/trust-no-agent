@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Duplicate-hook composition is detected, classified, and explained (T05).** One-shot approvals made overlapping approval-consuming hooks a broken-approval machine: the first hook consumed, the second denied, and the operator read it as a lost sign-off. Doctor now scans devin hook configs (user-level and project-level) plus the pi/omp user+project copy overlap and reports per-event findings classified as `exact-duplicate`, `canonical-overlay`, or `intentional-composition` — PostToolUse recording layers compose legitimately and are reported as supported, never as a conflict. Every consuming finding names the exact file, the competing registrations, and the safe repair; nothing is ever silently disabled. And when a denial does hit an already-consumed approval, the message itself now names the duplicate-hook possibility and points at doctor — an explained denial, not a mystery.
+
+
 - **Refresh backfills and re-evaluates repository git-hook coverage (T04).** A stamp written before the structured `did.repositoryHooks` field existed no longer reads `unverified` forever: `--refresh` now re-evaluates the layer on every run — wiring `core.hooksPath` when consent, a git tree, and complete executable hooks line up (that wiring is the legacy backfill) and recording `declined`/`absent`/`unsupported` with the precise reason otherwise. The refresh receipt presents the freshly evaluated state, and the harness-level and repository verdicts remain separate lines. Doctor's stamp/filesystem disagreement reporting is unchanged — disagreement is a read-time state, healing is a refresh-time act.
 
 
