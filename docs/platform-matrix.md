@@ -30,6 +30,18 @@ surface is named `unsupported`; it is never treated as enforcement.
 | Gemini | bash only (`run_shell_command` is mapped to bash) | supported | supported | tier-2 |
 | OMO | no mechanical shell veto | unsupported | unsupported | unsupported |
 
+## Runtime requirement for the pi/omp trust-boundary proof
+
+The pi/omp adapters are TypeScript. Their harnesses load `.ts` through the
+harness's own loader, so adoption has no node constraint — but the
+**proof** (`node scripts/hook-trust-boundary.test.mjs`) imports the adapters
+under bare node, which requires type stripping: **node >= 22.18, or any node
+24+**. The test probes the capability mechanically rather than parsing a
+version string. On an unsupported runtime pi/omp report `inconclusive` —
+loudly labeled, exit code 2 — never a pass: negative evidence from a child
+that died at import time is evidence of nothing. dsh (plain `.mjs`) is
+proven on any supported node. CI runs the proof on node 24.
+
 Named unsupported states:
 
 - Unknown OS → `unsupported` with the supported/tier-2 list named.

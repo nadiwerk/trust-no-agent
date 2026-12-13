@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **pi/omp trust-boundary proof is runtime-honest (T06).** On node 20 the v1.1.1 proof died at import time and still printed green for the negative security checks — "the malicious module never executes" was vacuously true because nothing executed at all. The proof now probes TypeScript-import capability mechanically: on an unsupported runtime pi/omp report a loudly labeled `inconclusive` state (exit 2, never ALL PASS) naming the requirement (node >= 22.18 or 24+, documented in `docs/platform-matrix.md`); a child that fails to start on a supported runtime fails the harness case and the negative checks are labeled inconclusive rather than vacuously green. On node 24 the full pi/omp/dsh proof runs unchanged: the project-controlled module never executes, the trusted runtime still serves recommendations, project-controlled output is absent.
+
+
 - **Duplicate-hook composition is detected, classified, and explained (T05).** One-shot approvals made overlapping approval-consuming hooks a broken-approval machine: the first hook consumed, the second denied, and the operator read it as a lost sign-off. Doctor now scans devin hook configs (user-level and project-level) plus the pi/omp user+project copy overlap and reports per-event findings classified as `exact-duplicate`, `canonical-overlay`, or `intentional-composition` — PostToolUse recording layers compose legitimately and are reported as supported, never as a conflict. Every consuming finding names the exact file, the competing registrations, and the safe repair; nothing is ever silently disabled. And when a denial does hit an already-consumed approval, the message itself now names the duplicate-hook possibility and points at doctor — an explained denial, not a mystery.
 
 

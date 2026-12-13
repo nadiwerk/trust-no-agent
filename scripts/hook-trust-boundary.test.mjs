@@ -7,7 +7,10 @@
  * submitting a prompt through each adapter must not run it, while the trusted
  * user-level installation runtime must still recommend project skills as DATA.
  *
- * Zero dependencies. Run with Node 24+ (the pi/omp adapters are TypeScript):
+ * Zero dependencies. The pi/omp adapters are TypeScript: proving them under
+ * bare node requires type stripping (node >= 22.18, or node 24+ — probed
+ * mechanically, see docs/platform-matrix.md). On a lesser runtime they report
+ * INCONCLUSIVE (exit 2), never a vacuous pass. Run:
  *   node scripts/hook-trust-boundary.test.mjs
  */
 import { copyFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,10 +30,40 @@ const ADAPTERS = {
 };
 
 let failures = 0;
+let inconclusive = 0;
 const check = (label, cond, detail = '') => {
   if (cond) console.log(`ok - ${label}`);
   else { failures++; console.log(`FAIL - ${label}${detail ? ` :: ${detail}` : ''}`); }
 };
+// A proof that never ran is NOT a pass (v1.1.2 T06, upstream report P1): on
+// v1.1.1 a node20 child died at import time and the negative security checks
+// still printed green — "the malicious module never executes" was vacuously
+// true because nothing executed at all. Inconclusive is a first-class,
+// loudly labeled state here: never ok, never silently counted.
+const skip = (label, why) => {
+  inconclusive++;
+  console.log(`inconclusive - ${label} :: ${why}`);
+};
+
+/**
+ * Mechanical runtime declaration (T06): the pi/omp adapters are TypeScript
+ * and the proof imports them under bare node — that requires type stripping
+ * (node >= 22.18, or any node 24+; docs/platform-matrix.md). The probe is a
+ * real capability test, not a version parse: a node with a loader hook or a
+ * patched stripper passes even when its version string would not.
+ */
+function probeTypeScriptSupport() {
+  const dir = mkdtempSync(join(tmpdir(), 'tna-tsprobe-'));
+  const probe = join(dir, 'probe.ts');
+  writeFileSync(probe, 'export const x: number = 1;\n');
+  const driverFile = join(dir, 'drive.mjs');
+  writeFileSync(driverFile, 'import(process.argv[2]).then(() => process.exit(0)).catch(() => process.exit(1));\n');
+  const r = spawnSync(process.execPath, [driverFile, probe], { encoding: 'utf8' });
+  rmSync(dir, { recursive: true, force: true });
+  return r.status === 0;
+}
+const TS_SUPPORT = probeTypeScriptSupport();
+const TS_REQUIREMENT = 'node >= 22.18 or 24+ (TypeScript type stripping)';
 
 /* The child driver is generated so every adapter sees a HOME captured at module
  * load inside its own process. Static project test imports cannot reproduce that
@@ -172,11 +205,28 @@ for (const [harness, adapter] of Object.entries(ADAPTERS)) {
   installTrustedRuntime(home);
   installProjectFixture(project, canary);
 
+  const isTypeScript = adapter.endsWith('.ts');
+  if (isTypeScript && !TS_SUPPORT) {
+    skip(`${harness}: trust-boundary proof`, `runtime cannot import TypeScript adapters — requires ${TS_REQUIREMENT}; the harness's own loader is not simulated here, and negative evidence from a dead child is never a pass`);
+    rmSync(fixture, { recursive: true, force: true });
+    continue;
+  }
   const run = spawnSync(process.execPath, [driver, harness, adapter, project], {
     env: { ...process.env, HOME: home, USERPROFILE: home },
     encoding: 'utf8',
   });
-  check(`${harness}: adapter harness child exits zero`, run.status === 0, `status=${run.status} stderr=${String(run.stderr || '').slice(0, 500)}`);
+  if (run.status !== 0) {
+    check(`${harness}: adapter harness child exits zero`, false, `status=${run.status} stderr=${String(run.stderr || '').slice(0, 500)}`);
+    // The child died before or during the proof — every negative check would
+    // be vacuously true (nothing ran, so nothing executed). They are labeled
+    // inconclusive, never ok: a dead child is evidence of NOTHING.
+    skip(`${harness}: project-controlled recommendation module never executes`, 'child never ran — negative evidence vacuous');
+    skip(`${harness}: trusted runtime still serves recommendations`, 'child never ran');
+    skip(`${harness}: project-controlled output is absent`, 'child never ran — negative evidence vacuous');
+    rmSync(fixture, { recursive: true, force: true });
+    continue;
+  }
+  check(`${harness}: adapter harness child exits zero`, true);
   const text = (() => {
     try { return String(JSON.parse(String(run.stdout || '{}')).text || ''); } catch { return ''; }
   })();
@@ -187,5 +237,16 @@ for (const [harness, adapter] of Object.entries(ADAPTERS)) {
 }
 
 rmSync(scratch, { recursive: true, force: true });
-console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
-process.exit(failures === 0 ? 0 : 1);
+if (failures > 0) {
+  console.log(`\n${failures} FAILURE(S)`);
+  process.exit(1);
+}
+if (inconclusive > 0) {
+  // INCONCLUSIVE is not a pass: the banner never reads ALL PASS and the exit
+  // code is a distinct 2, so CI/operators can tell "proven" apart from
+  // "could not be proven on this runtime" at a glance.
+  console.log(`\nINCONCLUSIVE — ${inconclusive} check(s) could not run on this runtime; security proof incomplete (requires ${TS_REQUIREMENT} for TypeScript adapters)`);
+  process.exit(2);
+}
+console.log('\nALL PASS');
+process.exit(0);
