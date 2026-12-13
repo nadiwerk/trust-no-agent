@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-13
+
 ### Changed
 
 **BREAKING — commit sign-off hardening: interactive covered actions now need sign-off AND fresh evidence — evidence alone no longer opens them, and this is intentional.** Before this batch, a green test run inside its TTL opened the originally covered actions (`git commit`, `git push`, publishes) by itself, while merges, destructive git, installer refresh, and shared-root writes were not gated at all. The owner incident that motivated the batch: a slice-it batch approval was read as covering one irreversible commit, and no prose rule could prevent the drift. Now:
@@ -2203,7 +2205,8 @@ is pinned by a test that was observed failing before the fix.
   git hooks, CI, and full docs (design, philosophy, installation,
   compatibility, rule-inheritance, per-skill pages).
 
-[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.71...HEAD
+[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.71...v1.1.0
 [0.1.71]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.70...v0.1.71
 [0.1.70]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.69...v0.1.70
