@@ -361,6 +361,9 @@ jobs:
       - name: Onboarding install-state honesty
         run: node scripts/onboarding-install-state.test.mjs
 
+      - name: Packaged-install entrypoint honesty
+        run: node scripts/packaged-entrypoint.test.mjs
+
       - name: Readiness verdict separation
         run: node scripts/readiness-verdicts.test.mjs
 

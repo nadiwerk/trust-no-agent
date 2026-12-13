@@ -20,7 +20,7 @@ import { join, dirname, basename, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { COMPONENTS, serializeStamp, parseStamp } from './onboarding-stamp.mjs';
 import { writeLiveHostProof, readLiveHostProof, formatLiveHostProof, terminalSafeText } from './live-host-proof.mjs';
@@ -119,6 +119,69 @@ export function planOnboarding({ discovered = [], canonicalNames = new Set(), ex
 // consent is a human act, never an agent-driven one.
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+// ---- Packaged-layout payload resolution (v1.1.2 hardening T02) ----
+// The packaged plugin-cache layout is NOT the source-checkout layout: the
+// cache root carries flat runtime skills (skills/<skill>/SKILL.md) and no
+// top-level veto-hooks — the complete install payload sits nested at
+// .agents/skills/setup-tna (and byte-identical mirrors). Measured on the
+// v1.1.1 devin plugin cache (ed26de6): the visible root entrypoint hard-failed
+// with misleading "missing required source" errors for bytes that were present
+// in the nested payload, never named the canonical entrypoint, and doctor run
+// from the cache root reported 'source-missing' for correctly installed
+// adapters. The resolution rule is shared by every consumer below: a root is
+// the payload when it carries the canonical shape itself; otherwise the first
+// shape-complete nested mirror is the payload; otherwise the package is
+// incomplete and must fail loudly — never silently copy zero skills.
+const NESTED_PAYLOAD_CANDIDATES = [
+  join('.agents', 'skills', 'setup-tna'),
+  join('.claude', 'skills', 'setup-tna'),
+  join('.opencode', 'skills', 'setup-tna'),
+  join('copilot', '.agents', 'skills', 'setup-tna'),
+  join('skills', 'setup-tna'),
+];
+
+function payloadShapeComplete(dir) {
+  return existsSync(join(dir, 'skills', 'discipline'))
+    && existsSync(join(dir, 'veto-hooks'))
+    && existsSync(join(dir, 'scripts', 'onboarding.mjs'));
+}
+
+/** Flat runtime shape: skills/<skill>/SKILL.md one level deep — the signature
+ * of a packaged cache root, never of a correct payload (whose skills live one
+ * category deeper). A damaged payload with skills/ partial or absent does NOT
+ * carry this shape — it is the preflight's precise per-file failure domain. */
+function hasFlatRuntimeSkillsShape(root) {
+  try {
+    for (const entry of readdirSync(join(root, 'skills'), { withFileTypes: true })) {
+      if (entry.isDirectory() && existsSync(join(root, 'skills', entry.name, 'SKILL.md'))) return true;
+    }
+  } catch { /* no skills dir at all */ }
+  return false;
+}
+
+/**
+ * @returns {{kind: 'self'} | {kind: 'nested', nested: string} | {kind: 'incomplete'} | {kind: 'unresolved'}}
+ *   self       — root carries the canonical payload shape (source checkout, or
+ *                the nested setup-tna payload itself);
+ *   nested     — root is a packaged-layout root and a shape-complete nested
+ *                payload exists at the returned absolute path;
+ *   incomplete — root carries the flat runtime shape of a packaged cache but
+ *                no complete nested payload: the package cannot install
+ *                honestly and must say so in layout terms;
+ *   unresolved — none of these (typically a damaged payload): existing
+ *                preflight failures name the precise missing files.
+ */
+function resolvePackagedPayload(root) {
+  if (payloadShapeComplete(root)) return { kind: 'self' };
+  for (const candidate of NESTED_PAYLOAD_CANDIDATES) {
+    const nested = join(root, candidate);
+    if (payloadShapeComplete(nested)) return { kind: 'nested', nested };
+  }
+  if (hasFlatRuntimeSkillsShape(root)) return { kind: 'incomplete' };
+  return { kind: 'unresolved' };
+}
+
 const COMPONENT_LABELS = {
   floor: 'the session floor (Iron Laws + MANDATORY skills quoted into every session)',
   hooks: 'the mechanical hooks (session injection + commit veto before they run)',
@@ -864,7 +927,16 @@ function shippedHash(srcPath) {
   if (direct) return direct;
   const rel = relative(ROOT, srcPath);
   if (!rel || rel.startsWith('..')) return '';
-  return fileHash(join(ROOT, '..', rel));
+  const rebased = fileHash(join(ROOT, '..', rel));
+  if (rebased) return rebased;
+  // Packaged-layout fallback (v1.1.2 T02): in a plugin cache the reference
+  // bytes live only inside the nested setup-tna payload — without this, doctor
+  // run from the cache root reported every correct install 'source-missing'.
+  for (const candidate of NESTED_PAYLOAD_CANDIDATES) {
+    const nested = fileHash(join(ROOT, candidate, rel));
+    if (nested) return nested;
+  }
+  return '';
 }
 
 /**
@@ -2248,6 +2320,34 @@ function runRefreshInstall(args) {
 async function main() {
   const args = process.argv.slice(2);
   const cwd = process.cwd();
+
+  // Packaged-layout entrypoint honesty (v1.1.2 hardening T02). When this copy
+  // sits at a packaged cache root — flat runtime skills, no top-level payload —
+  // it is not the canonical entrypoint. If the complete nested setup-tna
+  // payload is present, re-dispatch to it verbatim (same argv, same cwd — the
+  // bytes are identical, so every verb behaves exactly as if invoked there);
+  // if it is absent, fail loudly naming the layout problem rather than
+  // mislabeling nested payload bytes as missing files. The recursion guard
+  // keeps a corrupt nested copy from re-dispatching forever.
+  const payloadResolution = resolvePackagedPayload(ROOT);
+  if (payloadResolution.kind === 'nested' && !process.env.TNA_ONBOARDING_REDISPATCHED) {
+    const canonical = join(payloadResolution.nested, 'scripts', 'onboarding.mjs');
+    console.error(`Packaged layout: this entrypoint does not carry the install payload at its own root.`);
+    console.error(`Re-dispatching to the canonical packaged entrypoint: ${canonical}`);
+    const child = spawnSync(process.execPath, [canonical, ...args], {
+      cwd, stdio: 'inherit',
+      env: { ...process.env, TNA_ONBOARDING_REDISPATCHED: '1' },
+    });
+    process.exit(child.status === null ? 1 : child.status);
+  }
+  const payloadIndependentVerbs = ['--undo', '--ownership-audit', '--prune-owner', '--attest-live-host', '--help', '--map-only'];
+  if (payloadResolution.kind === 'incomplete' && !payloadIndependentVerbs.some((f) => args.includes(f))) {
+    console.error('Install impossible: this copy does not carry the canonical setup-tna payload —');
+    console.error(`  no category-shaped skills tree, no veto-hooks, and no complete nested payload at ${join(ROOT, '.agents', 'skills', 'setup-tna')} (or its mirrors).`);
+    console.error('  The package is incomplete — reinstall or update the plugin so the full setup-tna payload is present, then run the canonical entrypoint:');
+    console.error(`  node <plugin-cache>/.agents/skills/setup-tna/scripts/onboarding.mjs`);
+    process.exit(1);
+  }
 
   // Ownership registry lifecycle: read-only audit and explicit dead-owner
   // pruning live in the ownership module; onboarding stays orchestration.

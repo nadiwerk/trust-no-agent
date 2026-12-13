@@ -396,6 +396,25 @@ node <trust-no-agent>/scripts/onboarding.mjs
 node <trust-no-agent>/scripts/onboarding.mjs --from-chat '{"components":{"floor":true,"hooks":true,"overlays":false,"evidenceGate":true},"mapSkills":[]}'
 ```
 
+**Which `<trust-no-agent>` — the packaged plugin-cache entrypoint.** In a
+source checkout the canonical entrypoint is the repo-root
+`scripts/onboarding.mjs`. Inside a packaged plugin cache the layout differs:
+the cache root carries flat runtime skills and no top-level payload, while the
+complete install payload sits nested. There the canonical packaged entrypoint
+is:
+
+```bash
+node <plugin-cache>/.agents/skills/setup-tna/scripts/onboarding.mjs
+```
+
+Since v1.1.2 the visible cache-root `scripts/onboarding.mjs` is honest about
+this: when the nested payload is present it re-dispatches to the canonical
+entrypoint verbatim (same arguments, same project) and says so; when the
+package is incomplete it fails loudly naming the problem instead of
+mislabeling nested payload bytes as missing files. Doctor shares the same
+payload resolution, so a correct packaged install is never reported
+`source-missing` merely because the payload is nested.
+
 The receipt prints a `Layers:` line naming what actually landed, because
 "hooks=consented" alone used to hide a one-of-four install. Verify with
 `node scripts/onboarding-layers.test.mjs` (install contract, per harness) and
