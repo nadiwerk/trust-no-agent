@@ -30,6 +30,11 @@ irreversible commit, and prose rules proved unable to prevent it.
    atomically at the moment it opens the gate; the second identical attempt is
    denied and needs a new approval.
 
+   Composition semantics: on the canonical hook the consumption happens after
+   every independent layer has agreed to open — a denial from the receipt veto
+   (or any other layer) leaves the approval unspent, so fixing the other hole
+   and retrying works with the approval you already made.
+
 ## What the fingerprint binds
 
 The fingerprint is a hash over canonical JSON: action family, exact command

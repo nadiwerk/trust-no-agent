@@ -62,7 +62,7 @@
 let readFileSync, existsSync, writeSync;
 let dirname, join;
 let fileURLToPath;
-let buildReinject, decideBefore, logVeto, observeAfter, parseSkillOverlays, composeFloor, parseStamp, vetoVerdict, matchesAnyCommand, gitTargetDir, recordApproval;
+let buildReinject, decideBefore, logVeto, observeAfter, parseSkillOverlays, composeFloor, parseStamp, vetoVerdict, matchesAnyCommand, gitTargetDir, recordApproval, consumeApproval;
 let LOAD_ERROR = null;
 try {
   ({ readFileSync, existsSync, writeSync } = await import('node:fs'));
@@ -140,7 +140,7 @@ async function loadGate() {
     ({ parseStamp } = await import('./onboarding-stamp.mjs'));
     ({ vetoVerdict } = await import('./receipt-enforcement.mjs'));
     ({ matchesAnyCommand, gitTargetDir } = await import('./action-gate.mjs'));
-    ({ recordApproval } = await import('./action-approval.mjs'));
+    ({ recordApproval, consumeApproval } = await import('./action-approval.mjs'));
   } catch (err) {
     LOAD_ERROR = err;
   }
@@ -436,7 +436,7 @@ function buildPreToolVerdict(payload) {
   // commit in a different repo. A target that does not exist is not evidence
   // either — the cwd state is the only state on record.
   const dir = targetDirFor(input, cwd);
-  return decideBefore({ dir, tool: toolName, args: input });
+  return decideBefore({ dir, tool: toolName, args: input, consumeOnAllow: false });
 }
 
 /**
@@ -634,6 +634,19 @@ async function main() {  // Opt-in reporting path: the harness never passes --se
         if (denied.length) {
           logVeto(payload.cwd, { harness: 'gate-hook', tool: String(payload.tool_name ?? payload.tool ?? ''), command: String(payload.tool_input?.command ?? payload.args?.command ?? '') });
           denyPreTool(denied.map((v) => v.reason).join(' — and — '));
+        }
+        // Composition-time consumption (2026-12-13): the verdict validated
+        // WITHOUT spending the approval, so the independent receipt denial
+        // above can never burn it — the spec's "consumed at the moment it
+        // opens the gate" is this moment, after every layer agreed to open.
+        // A lost concurrent race fails closed: exactly one spender wins.
+        if (verdict && verdict.allow && verdict.consumeFingerprint) {
+          const consumed = consumeApproval({ fingerprint: verdict.consumeFingerprint, root: verdict.consumeTarget });
+          if (!consumed.ok) {
+            logVeto(payload.cwd, { harness: 'gate-hook', tool: String(payload.tool_name ?? payload.tool ?? ''), command: String(payload.tool_input?.command ?? payload.args?.command ?? '') });
+            const cmd = String(payload.tool_input?.command ?? payload.args?.command ?? '');
+            denyPreTool(`irreversible action — approval consumption failed at the final allow (${consumed.reason}) — a concurrent spender won or the artifact drifted; re-prepare with: node scripts/would-deny.mjs --prepare-approval ${JSON.stringify(cmd)}`);
+          }
         }
         // Positive allow evidence (roast r1 F6): silent exit-0 cannot tell an
         // evaluated allow from a crashed fail-open, so stderr carries the

@@ -104,7 +104,7 @@ export function logVeto(dir, { harness = 'unknown', tool = '', command = '' } = 
  * Classify a pending tool call against the recorded evidence.
  * @returns {{allow: boolean, reason: string}} fresh object per call
  */
-export function decideBefore({ dir, tool = '', args = {}, env = process.env } = {}) {
+export function decideBefore({ dir, tool = '', args = {}, env = process.env, consumeOnAllow = true } = {}) {
   const state = readState(dir);
   const evidenceFresh = state.testPassFresh === true;
   // cwd threads into the classifier (commit-signoff ticket 02): a relative
@@ -162,6 +162,22 @@ export function decideBefore({ dir, tool = '', args = {}, env = process.env } = 
   const target = dir;
   const approval = validateApproval({ hit: key.hit, command: key.key, target });
   if (approval.valid && evidenceFresh) {
+    // Consumption composition (2026-12-13, the burn measured live twice): the
+    // spec binds consumption to "the moment it opens the gate" — the FINAL
+    // allow — but the canonical hook composes independent layers (the receipt
+    // veto) after this verdict, and a denial there used to find the approval
+    // already spent here. With consumeOnAllow:false the validation stays
+    // pure and the caller consumes atomically only after every layer agrees
+    // to open; the consumption fields then travel with the verdict. The
+    // default preserves the single-layer behavior every other surface needs.
+    if (!consumeOnAllow) {
+      return {
+        allow: true,
+        consumeFingerprint: approval.fingerprint,
+        consumeTarget: target,
+        reason: `irreversible action (${key.hit}) approval valid (${approval.fingerprint}) with fresh test evidence — consumption deferred to the composition's final allow`,
+      };
+    }
     const consumed = consumeApproval({ fingerprint: approval.fingerprint, root: target });
     if (consumed.ok) {
       return { allow: true, reason: `irreversible action (${key.hit}) approved once (${approval.fingerprint}) with fresh test evidence — gate open; the approval is consumed` };

@@ -257,6 +257,27 @@ const passedDir = () => {
     code === 0 && /record-receipt/.test(out), `exit=${code} out=${JSON.stringify(out.slice(0, 200))}`);
 }
 {
+  // Consumption-ordering burn (measured live 2026-12-12, twice in one hour):
+  // evidence fresh + approval valid + receipt missing -> the composition
+  // denies — but the approval was ALREADY consumed inside the first layer's
+  // validation, so the retry the denial itself instructs cannot succeed
+  // without a brand-new prepare. Spec contract (docs/commit-signoff.md):
+  // the approval is consumed "at the moment it opens the gate" — a gate that
+  // never opened consumed nothing. The pin: after the denial, the artifact's
+  // entry is NOT consumed.
+  const d = passedDir();
+  const art = () => { try { return JSON.parse(readFileSync(join(d, '.trust', 'action-approvals.json'), 'utf8')); } catch { return null; } };
+  const fpBefore = Object.entries(art()?.requests ?? {}).filter(([, v]) => v?.status === 'approved').map(([k]) => k);
+  const { code, out } = runPre({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git commit -m "feat: x"' }, cwd: d });
+  check('H3x the receipt-layer denial still fires (compose preserved)',
+    code === 0 && /record-receipt/.test(out), `exit=${code} out=${JSON.stringify(out.slice(0, 200))}`);
+  const entry = fpBefore.length ? art()?.requests?.[fpBefore[0]] : null;
+  check('H3y an approval burned by a gate that never opened is NOT consumed',
+    entry && entry.status !== 'consumed',
+    `status=${entry?.status ?? '(missing)'} consumedAt=${entry?.consumedAt ?? '-'}`);
+  rmSync(d, { recursive: true, force: true });
+}
+{
   // The realistic passing project: fresh evidence AND a valid receipted
   // ledger entry citing the project's declared gate.
   const d = passedDir();
@@ -268,6 +289,19 @@ const passedDir = () => {
   // Positive allow evidence (roast r1 F6): a silent exit 0 cannot tell an
   // evaluated allow from a crashed fail-open, so the hook names the outcome.
   check('H3b commit with fresh evidence AND a valid receipt exits 0 with an evaluated allow signal', code === 0 && out.trim() === '[tna] evaluated: allow', `exit=${code} out=${JSON.stringify(out.slice(0, 160))}`);
+  // One-shot at the composition seam (2026-12-13): consumption moved out of
+  // validation to the composition's final allow — a consumption that silently
+  // never fires would open the gate REPEATEDLY with no test noticing. The
+  // pin pair: the artifact shows the spend after the allow, and the second
+  // identical attempt is denied.
+  const artAfter = JSON.parse(readFileSync(join(d, '.trust', 'action-approvals.json'), 'utf8'));
+  const spent = Object.values(artAfter.requests ?? {}).filter((v) => v?.status === 'consumed');
+  check('H3z the composition-time allow actually consumed the approval',
+    spent.length === 1, `consumed=${spent.length}`);
+  const second = runPre({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git commit -m "feat: x"' }, cwd: d });
+  check('H3z2 the second identical attempt is denied through the composition (one-shot)',
+    /deny|consumed|sign-off/i.test(second.out) && second.out.trim() !== '[tna] evaluated: allow',
+    `out=${JSON.stringify(second.out.slice(0, 160))}`);
   rmSync(d, { recursive: true, force: true });
 }
 {
