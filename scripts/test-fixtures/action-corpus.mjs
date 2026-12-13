@@ -134,6 +134,38 @@ export const TAXONOMY_CORPUS = [
   { c: 'cp x ~/.agents/../.tna/y', hit: 'shared-root write', why: 'dot-dot collapse cannot launder a shared dest' },
   { c: 'cp x ~/.tna/../escape/y', hit: null, why: 'dot-dot escaping the root really is outside' },
   { c: 'cp x ~/.agents/skills/../../.tna/y', hit: 'shared-root write', why: 'multi-level traversal still lands inside' },
+
+  // ---- shared-root writes via shell redirection and in-place editors ----
+  // (redirection ticket: the residual the ticket-02 ruling named — write
+  // tools were covered but the shell's own write spellings were not, and the
+  // bytes land in the same shared root either way).
+  { c: 'echo x > ~/.tna/y', hit: 'shared-root write', why: 'truncate redirection into a shared root' },
+  { c: 'echo x >> ~/.tna/y', hit: 'shared-root write', why: 'append redirection is still a write' },
+  { c: 'echo x 2> ~/.gemini/config/err', hit: 'shared-root write', why: 'fd-prefixed redirection writes the same target' },
+  { c: 'echo x &> ~/.tna/y', hit: 'shared-root write', why: 'bash both-fd redirection form' },
+  { c: '> ~/.tna/y', hit: 'shared-root write', why: 'programless redirection truncates in place' },
+  { c: 'echo x>~/.tna/y', hit: 'shared-root write', why: 'glued operator needs no whitespace' },
+  { c: 'cat x | tee ~/.tna/y', hit: 'shared-root write', why: 'tee writes every positional target' },
+  { c: 'sudo tee ~/.config/opencode/skills/x/y', hit: 'shared-root write', why: 'wrapper parity over tee' },
+  { c: 'tee -a ~/.tna/y', hit: 'shared-root write', why: 'tee append flag still writes' },
+  { c: 'dd if=/dev/zero of=~/.tna/y bs=1 count=1', hit: 'shared-root write', why: 'dd of= names the write target' },
+  { c: 'install -m 644 x ~/.tna/y', hit: 'shared-root write', why: 'install destination writes shared state' },
+  { c: 'install -t ~/.tna x', hit: 'shared-root write', why: 'install -t target-directory form' },
+  { c: 'sed -i s/a/b/ ~/.tna/y', hit: 'shared-root write', why: 'sed in-place writes the file it names' },
+  { c: 'sed -i.bak -e s/a/b/ ~/.gemini/config/hooks.json', hit: 'shared-root write', why: 'backup-suffixed in-place still writes' },
+  { c: 'sed --in-place s/a/b/ ~/.tna/y', hit: 'shared-root write', why: 'long in-place spelling' },
+  { c: 'ed ~/.tna/y', hit: 'shared-root write', why: 'ed edits the named file in place on w' },
+  { c: 'patch -d ~/.tna < x.diff', hit: 'shared-root write', why: 'patch -d writes inside the named directory' },
+  { c: 'bash -c "echo x > ~/.tna/y"', hit: 'shared-root write', why: 'interpreter payload recursion reaches the redirection' },
+  { c: 'echo x > ~/.agents/../.tna/y', hit: 'shared-root write', why: 'traversal cannot launder a redirected write' },
+  { c: 'echo x > /tmp/y', hit: null, why: 'redirection outside shared roots is ordinary work' },
+  { c: 'echo x 2>&1', hit: null, why: 'fd duplication writes no file' },
+  { c: 'echo x > /dev/null', hit: null, why: 'the null device is not shared state' },
+  { c: 'echo "a > b"', hit: null, why: 'a quoted operator is data' },
+  { c: 'echo x > ~/.tna/../escape/y', hit: null, why: 'traversal escaping the root really is outside' },
+  { c: 'sed s/a/b/ ~/.tna/y', hit: null, why: 'sed without -i writes stdout only' },
+  { c: 'patch --dry-run -d ~/.tna < x.diff', hit: null, why: 'dry-run prints, never writes' },
+  { c: 'echo x >> project-relative.log', hit: null, why: 'project-relative redirect is ordinary work' },
 ];
 
 /**

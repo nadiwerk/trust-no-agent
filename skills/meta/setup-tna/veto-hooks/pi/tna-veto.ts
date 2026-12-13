@@ -732,6 +732,133 @@ function splitWords(segment: string): string[] {
   return words;
 }
 
+/**
+ * Shell write spellings the copy/move table cannot see (redirection ticket —
+ * the ticket-02 residual): redirection operators, tee/dd/install targets, and
+ * the in-place editors. The bytes land in the same shared roots the write
+ * tools write, so the containment question is the same — only the extraction
+ * differs. Two passes per segment: a universal operator scan (a redirection
+ * writes regardless of which program it decorates, even with no program at
+ * all) and a program-aware positional scan.
+ */
+
+/**
+ * Words of one segment with redirection operators emitted as their own
+ * tokens. Same quote semantics as splitWords; the operator forms recognized
+ * are the shell's write/read redirectors (`>`, `>>`, `<`, `<<`) with optional
+ * fd or `&` prefixes glued (`2>`, `&>>`). Glued targets split off the way the
+ * shell splits them: `x>file` is word+operator+word.
+ */
+function splitShellTokens(segment) {
+  const tokens = [];
+  let cur = '';
+  let quote = null;
+  let has = false;
+  const DQ_ESCAPES = new Set(['$', '`', '"', '\\', '\n']);
+  const flush = () => { if (cur || has) tokens.push(cur); cur = ''; has = false; };
+  for (let i = 0; i < segment.length; i++) {
+    const ch = segment[i];
+    if (quote === '"') {
+      if (ch === '\\' && i + 1 < segment.length && DQ_ESCAPES.has(segment[i + 1])) { cur += segment[++i]; has = true; continue; }
+      if (ch === '"') { quote = null; has = true; continue; }
+      cur += ch; has = true; continue;
+    }
+    if (quote === "'") {
+      if (ch === "'") { quote = null; has = true; continue; }
+      cur += ch; has = true; continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; has = true; continue; }
+    if (ch === '\\' && i + 1 < segment.length) { cur += segment[++i]; has = true; continue; }
+    if (/\s/.test(ch)) { flush(); continue; }
+    if (ch === '>' || ch === '<') {
+      // fd/& prefixes glue onto the operator: `2>file` `&>file`. A cur that is
+      // anything else is the preceding WORD (`x>file` — x is data, not an fd).
+      let op = '';
+      if (/^[0-9]+$/.test(cur) || cur === '&') { op = cur; cur = ''; has = false; } else flush();
+      op += ch;
+      if (segment[i + 1] === ch) { op += ch; i++; }
+      tokens.push(op);
+      continue;
+    }
+    cur += ch; has = true;
+  }
+  flush();
+  return tokens;
+}
+
+/**
+ * The first shell-spelling write target inside a shared root, or null.
+ * `tokens` is the operator-aware row, `words`/`i`/`prog` the program position
+ * the matcher loop already computed, `cwd` the resolution base. Read
+ * redirections never write; fd duplications (`2>&1`) write no file; process
+ * substitutions (`>(cmd)`) create pipes, not filesystem entries.
+ */
+function shellWriteTargetAt(prog, words, i, segment, cwd) {
+  const tokens = splitShellTokens(segment);
+  for (let j = 0; j < tokens.length; j++) {
+    const t = tokens[j];
+    if (!/^(?:[0-9]+|&)?>>?$/.test(t)) continue;
+    const target = tokens[j + 1];
+    if (!target) continue;
+    if (target.startsWith('&') || target.startsWith('(')) continue;
+    if (sharedRootHit(target, cwd)) return target;
+  }
+  const args = words.slice(i + 1);
+  const positionals = [];
+  const valueFlags = new Set();
+  if (prog === 'sed') {
+    const inPlace = args.some((a) => a === '--in-place' || a.startsWith('--in-place=') || /^-i/.test(a) || (/^-[a-z]+$/.test(a) && a.includes('i')));
+    if (!inPlace) return null;
+    const scriptFlagged = args.some((a) => a === '-e' || a === '--expression' || a === '-f' || a === '--file' || a.startsWith('--expression=') || a.startsWith('--file='));
+    let skippedScript = false;
+    for (const a of args) {
+      if (a.startsWith('-')) { if (a === '-e' || a === '--expression' || a === '-f' || a === '--file') valueFlags.add('next'); continue; }
+      if (valueFlags.has('next')) { valueFlags.delete('next'); continue; }
+      if (!scriptFlagged && !skippedScript) { skippedScript = true; continue; }
+      positionals.push(a);
+    }
+  } else if (prog === 'ed') {
+    for (const a of args) {
+      if (a.startsWith('-')) { if (a === '-p') valueFlags.add('next'); continue; }
+      if (valueFlags.has('next')) { valueFlags.delete('next'); continue; }
+      positionals.push(a);
+    }
+  } else if (prog === 'tee') {
+    for (const a of args) if (!a.startsWith('-')) positionals.push(a);
+  } else if (prog === 'dd') {
+    for (const a of args) { const m = /^of=(.+)$/.exec(a); if (m) positionals.push(m[1]); }
+  } else if (prog === 'install') {
+    let tDir = null;
+    let dashD = false;
+    const instValue = new Set(['-m', '-o', '-g', '-t', '--mode', '--owner', '--group', '--target-directory']);
+    for (let k = 0; k < args.length; k++) {
+      const a = args[k];
+      if (a === '-d' || a === '--directory') { dashD = true; continue; }
+      if (a === '-t' || a === '--target-directory') { tDir = args[k + 1]; k++; continue; }
+      if (a.startsWith('--target-directory=')) { tDir = a.slice('--target-directory='.length); continue; }
+      if (instValue.has(a)) { k++; continue; }
+      if (a.startsWith('-')) continue;
+      positionals.push(a);
+    }
+    if (tDir && sharedRootHit(tDir, cwd)) return tDir;
+    if (dashD) { /* -d positionals ARE the directories created */ } else positionals.splice(0, Math.max(0, positionals.length - 1));
+  } else if (prog === 'patch') {
+    if (args.some((a) => a === '--dry-run')) return null;
+    for (let k = 0; k < args.length; k++) {
+      const a = args[k];
+      if (a === '-d' || a === '--directory') { const v = args[k + 1]; if (v && sharedRootHit(v, cwd)) return v; k++; continue; }
+      if (a.startsWith('--directory=')) { const v = a.slice('--directory='.length); if (sharedRootHit(v, cwd)) return v; continue; }
+    }
+    return null; // patch positional forms name the diff source, and the targets live inside the diff — documented residual
+  } else {
+    return null;
+  }
+  for (const p of positionals) {
+    if (sharedRootHit(p, cwd)) return p;
+  }
+  return null;
+}
+
 export function classifyCommand(command, depth = 0, cwd = '') {
   if (depth > 3) return { irreversible: false, pattern: null };
   for (const raw of segments(command)) {
@@ -782,6 +909,9 @@ export function classifyCommand(command, depth = 0, cwd = '') {
       return { irreversible: true, pattern: "tna installer" };
     }
     if (copyMoveSharedDestAt(program, words, i, cwd)) {
+      return { irreversible: true, pattern: "shared-root write" };
+    }
+    if (shellWriteTargetAt(program, words, i, raw.trim().replace(/[)`]+$/, ""), cwd)) {
       return { irreversible: true, pattern: "shared-root write" };
     }
 

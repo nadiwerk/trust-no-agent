@@ -48,7 +48,7 @@ fingerprint — the approval silently does not match:
 - other git families = HEAD + refs.
 - publish/PR families add the package manifest.
 - installer refresh binds the installer script bytes and destination root.
-- deletion/shared-root families bind the command, home, and cwd.
+- deletion/shared-root families bind the command, home, and cwd. The family covers write/edit/apply_patch tools, copy/move/rsync destinations, and the shell write spellings — redirection (`>`/`>>`), `tee`, `dd of=`, `install`, and the in-place editors (`sed -i`, `ed`, `patch -d`) — when the target lands inside a shared root.
 
 Approvals expire after **10 minutes**; future-dated records are rejected. The
 artifact schema is strict — a malformed file reads as *no approval* — never as partial trust. Raw commands are never stored, only hashes.
