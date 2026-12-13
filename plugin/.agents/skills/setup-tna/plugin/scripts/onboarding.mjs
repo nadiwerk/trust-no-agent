@@ -2291,8 +2291,18 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
   const routerVersion = readRouterVersion();
   mkdirInstall(tx, join(cwd, '.trust'));
   const versionMarkerWritten = writeVersionMarker(tx, cwd, routerVersion);
+  // Re-evaluate the repository git-hook layer on every refresh (v1.1.2 T04):
+  // a stamp that predates the structured field would otherwise read
+  // `unverified` forever, and a state recorded long ago goes stale as the
+  // tree changes. The evaluation wires core.hooksPath when consent, a git
+  // tree, and complete executable hooks line up — that wiring IS the legacy
+  // backfill — and records declined/absent/unsupported with the precise
+  // reason when they do not.
+  const repositoryHooks = wireRepositoryHookLayer({ cwd, components: existing.components, tx });
   const did = {
     ...existing.did,
+    hooksPathSet: repositoryHooks.hooksPathSet,
+    repositoryHooks,
     copiedAdapters: [...new Set([...(existing.did.copiedAdapters || []), ...layers.copiedAdapters])],
     refreshedAdapters: layers.refreshedAdapters,
     driftedAdapters: layers.driftedAdapters,
@@ -2314,11 +2324,14 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
   const refreshHarnessState = harnessEnforcementState(refreshReadinessRows, existing.components);
   const refreshLiveHostProof = readLiveHostProof(cwd, { harness: existing.harness, expectedVersion: routerVersion });
   const refreshReadinessLines = formatLayerReadiness(refreshReadinessRows, { adapterSelfTest: 'not run by refresh', liveHostProof: refreshLiveHostProof });
-  const recordedRepositoryState = existing.did?.repositoryHooks?.state || (existing.did?.hooksPathSet ? 'active' : 'unverified');
-  const recordedRepositoryReason = existing.did?.repositoryHooks?.reason ? ` — ${existing.did.repositoryHooks.reason}` : '';
-  const repositoryLine = recordedRepositoryState === 'active' && !currentRepositoryHooksActive(cwd)
+  // The receipt presents the freshly re-evaluated state, never the stale
+  // record it just replaced — after this line 'unverified' cannot appear in
+  // a refresh receipt, because refresh itself is the evaluation.
+  const freshRepositoryState = repositoryHooks.state;
+  const freshRepositoryReason = repositoryHooks.reason ? ` — ${repositoryHooks.reason}` : '';
+  const repositoryLine = freshRepositoryState === 'active' && !currentRepositoryHooksActive(cwd)
     ? 'active recorded, but no complete hook currently resolves — stamp and filesystem disagree'
-    : recordedRepositoryState;
+    : freshRepositoryState;
   return m.formatRefreshReceipt({
     consentedAt,
     refreshedCount: layers.refreshedAdapters.length,
@@ -2330,7 +2343,7 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
     skillsSkipped: layers.skillsSkipped.length,
     harnessState: refreshHarnessState,
     repositoryLine,
-    recordedRepositoryReason,
+    recordedRepositoryReason: freshRepositoryReason,
     readinessLines: refreshReadinessLines,
   });
 }

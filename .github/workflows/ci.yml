@@ -360,6 +360,8 @@ jobs:
 
       - name: Ownership migration repair
         run: node scripts/ownership-migration.test.mjs
+      - name: Refresh repositoryHooks backfill
+        run: node scripts/refresh-hooks-backfill.test.mjs
 
       - name: Onboarding install-state honesty
         run: node scripts/onboarding-install-state.test.mjs

@@ -156,23 +156,30 @@ function stampOf(dir) {
     check('AC8n doctor does not report non-executable hook files as active git hooks',
       !/git hooks active \(core\.hooksPath=scripts\/hooks\)/.test(drifted.out),
       drifted.out.slice(-1200));
-    const refresh = run(process.execPath, [ONB, '--refresh'], fx);
-    check('AC8p refresh does not repeat a recorded active state after the hook layer stops resolving',
-      !/Repository git-hook enforcement:\s*active\s*$/im.test(refresh.out)
-        && /no complete hook currently resolves|stamp and filesystem disagree/i.test(refresh.out),
-      refresh.out.slice(-1000));
-  }
+    // A custom hook in .git/hooks is not proof that the installer-wired
+    // scripts/hooks layer is still active. This scenario runs BEFORE the
+    // refresh below: the stamp still records active, so doctor must report
+    // the stamp/filesystem disagreement instead of laundering the state
+    // through hooksWired. (Pre-T04 ordering ran it after the refresh — back
+    // then refresh never touched the stamp; now refresh re-evaluates and
+    // heals it, which is exactly what AC8p pins.)
+    const unsetHooksPath = spawnSync('git', ['config', '--unset', 'core.hooksPath'], { cwd: fx.dir, encoding: 'utf8' });
+    writeFileSync(join(fx.dir, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\n# unrelated project hook\nexit 0\n');
+    const customHookDoctor = run(process.execPath, [DOCTOR], fx);
+    check('AC8j a custom hook does not masquerade as the recorded scripts/hooks layer',
+      unsetHooksPath.status === 0 && /repository git-hook enforcement: active recorded, but no complete hook currently resolves/i.test(customHookDoctor.out),
+      customHookDoctor.out.slice(-1200));
 
-  // A custom hook in .git/hooks is not proof that the installer-wired
-  // scripts/hooks layer is still active. Remove core.hooksPath, add an
-  // unrelated custom hook, and doctor must report the stamp/filesystem
-  // disagreement instead of laundering the state through hooksWired.
-  const unsetHooksPath = spawnSync('git', ['config', '--unset', 'core.hooksPath'], { cwd: fx.dir, encoding: 'utf8' });
-  writeFileSync(join(fx.dir, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\n# unrelated project hook\nexit 0\n');
-  const drifted = run(process.execPath, [DOCTOR], fx);
-  check('AC8j a custom hook does not masquerade as the recorded scripts/hooks layer',
-    unsetHooksPath.status === 0 && /repository git-hook enforcement: active recorded, but no complete hook currently resolves/i.test(drifted.out),
-    drifted.out.slice(-1200));
+    const refresh = run(process.execPath, [ONB, '--refresh'], fx);
+    check('AC8p refresh re-evaluates instead of repeating the recorded active state',
+      !/Repository git-hook enforcement:\s*active\s*$/im.test(refresh.out)
+        && /Repository git-hook enforcement: absent — scripts\/hooks is not executable/i.test(refresh.out),
+      refresh.out.slice(-1000));
+    check('AC8q the re-evaluated stamp heals to absent with the precise reason',
+      stampOf(fx.dir)?.did?.repositoryHooks?.state === 'absent'
+        && /not executable/.test(stampOf(fx.dir)?.did?.repositoryHooks?.reason ?? ''),
+      JSON.stringify(stampOf(fx.dir)?.did?.repositoryHooks ?? null));
+  }
   fx.cleanup();
 }
 
