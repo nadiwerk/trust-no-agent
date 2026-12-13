@@ -704,8 +704,9 @@ function installSkills(dir, { onlyMissing = true, tx = null, refresh = false, ad
   const copied = [];
   const skipped = [];
   const refreshed = [];
+  const reRegistered = [];
   const source = join(ROOT, 'skills');
-  if (!existsSync(source)) return { copied, skipped, refreshed, missingSource: source };
+  if (!existsSync(source)) return { copied, skipped, refreshed, reRegistered, missingSource: source };
   mkdirInstall(tx, dir);
   // Refresh reasons from the ownership registry: a copy whose installed bytes
   // still match the recorded hash was never touched by the user and is safe to
@@ -723,13 +724,31 @@ function installSkills(dir, { onlyMissing = true, tx = null, refresh = false, ad
       if (existsSync(to)) {
         if (!refresh) { skipped.push({ name: entry.name, reason: 'already present' }); continue; }
         const record = registry?.resources?.[dirResourceKey(to)];
-        if (record && dirHash(to) === record.hash) {
-          rmSync(to, { recursive: true, force: true });
-          copyTree(from, to, tx);
-          refreshed.push(to);
+        if (record) {
+          // Three-way ownership migration repair (v1.1.2 T03, upstream P1):
+          // after a mixed/manual repair the installed bytes can be exactly the
+          // shipped canonical bytes while the recorded hash is still the old
+          // release's — the copy was never user-modified, yet every future
+          // refresh misclassifies it as customized and refuses it forever.
+          // Compare against BOTH references: canonical bytes re-register (the
+          // record heals, nothing is replaced), recorded bytes refresh, and
+          // bytes differing from both stay preserved as customized.
+          const installedHash = dirHash(to);
+          const shippedHash = dirHash(from);
+          if (installedHash === shippedHash) {
+            if (record.hash !== shippedHash) reRegistered.push(to);
+            else skipped.push({ name: entry.name, reason: 'already current' });
+            continue;
+          }
+          if (installedHash === record.hash) {
+            rmSync(to, { recursive: true, force: true });
+            copyTree(from, to, tx);
+            refreshed.push(to);
+            continue;
+          }
+          skipped.push({ name: entry.name, reason: 'modified locally — left untouched' });
           continue;
         }
-        if (record) { skipped.push({ name: entry.name, reason: 'modified locally — left untouched' }); continue; }
         if (adoptLegacy) {
           rmSync(to, { recursive: true, force: true });
           copyTree(from, to, tx);
@@ -743,7 +762,7 @@ function installSkills(dir, { onlyMissing = true, tx = null, refresh = false, ad
       copied.push(to);
     }
   }
-  return { copied, skipped, refreshed };
+  return { copied, skipped, refreshed, reRegistered };
 }
 
 /** Recursive copy (Node has no copyDirSync). Files only — skills carry no links. */
@@ -806,10 +825,15 @@ function registerSharedOwnership({ cwd, families, components, layers, tx }) {
   // copy was written or skipped-present; a NEW resource is created only for
   // copies this install actually wrote (layers.skillsCopied).
   const copiedSet = new Set((layers.skillsCopied || []).map(normalizePathKey));
+  // Re-registered copies (v1.1.2 T03): bytes already canonical, nothing was
+  // written — but the recorded hash was stale and must heal onto the live
+  // canonical bytes, or every future refresh misclassifies the copy as a
+  // local modification. Owners are never touched by the heal.
+  const reRegisteredSet = new Set((layers.skillsReRegistered || []).map(normalizePathKey));
   // Project-local copies register too: the record is what --refresh reasons
   // from when it decides a copy is untouched and safe to replace. Shared copies
   // keep their multi-owner semantics; a project-local copy simply has one owner.
-  for (const raw of new Set([...(layers.skillsShared || []), ...(layers.skillsCopied || [])])) {
+  for (const raw of new Set([...(layers.skillsShared || []), ...(layers.skillsCopied || []), ...(layers.skillsReRegistered || [])])) {
     const target = String(raw);
     const key = dirResourceKey(target);
     const hash = dirHash(target);
@@ -817,7 +841,7 @@ function registerSharedOwnership({ cwd, families, components, layers, tx }) {
     const existing = registry.resources[key];
     if (existing) {
       if (!existing.owners.includes(owner)) { existing.owners.push(owner); touched = true; }
-      if (copiedSet.has(normalizePathKey(target)) && existing.hash !== hash) { existing.hash = hash; touched = true; }
+      if ((copiedSet.has(normalizePathKey(target)) || reRegisteredSet.has(normalizePathKey(target))) && existing.hash !== hash) { existing.hash = hash; touched = true; }
     } else if (copiedSet.has(normalizePathKey(target))) {
       registry.resources[key] = { kind: 'dir', owners: [owner], hash };
       touched = true;
@@ -835,7 +859,14 @@ function registerSharedOwnership({ cwd, families, components, layers, tx }) {
       const existing = registry.resources[key];
       if (existing) {
         if (!existing.owners.includes(owner)) { existing.owners.push(owner); touched = true; }
-        if (written.has(normalizePathKey(dest)) && existing.hash !== current) { existing.hash = current; touched = true; }
+        // Heal when the copy was written by this run — or when the live bytes
+        // are verified canonical this run (adapterHashes carries the shipped
+        // hash for exactly the adapters the refresh loop compared byte-for-byte).
+        // Without the second arm a manual byte repair traps the file record in
+        // the same stale state T03 fixed for skill dirs: the skip path never
+        // writes, so the record never heals and audit reports drift forever.
+        const verifiedCanonical = layers.adapterHashes?.[dest] === current;
+        if ((written.has(normalizePathKey(dest)) || verifiedCanonical) && existing.hash !== current) { existing.hash = current; touched = true; }
       } else if (written.has(normalizePathKey(dest))) {
         registry.resources[key] = { kind: 'file', owners: [owner], hash: current };
         touched = true;
@@ -1991,6 +2022,7 @@ function installLayers({ cwd, harness, components, refresh, adoptLegacy = false,
   // directory THIS harness reads; a pre-existing skill is never overwritten.
   const skillsCopied = [];
   const skillsSkipped = [];
+  const skillsReRegistered = [];
   const skillsShared = [];
   const skillsMissingSource = [];
   if (components.floor) {
@@ -2006,9 +2038,11 @@ function installLayers({ cwd, harness, components, refresh, adoptLegacy = false,
       // Refreshed copies were written by this install, so they register and
       // re-hash exactly like fresh copies — the record must track what landed.
       for (const p of r.refreshed || []) { skillsCopied.push(p); if (shared) skillsShared.push(p); }
+      for (const p of r.reRegistered || []) { skillsReRegistered.push(p); if (shared) skillsShared.push(p); }
       for (const n of r.skipped) { skillsSkipped.push(n.name); if (shared) skillsShared.push(join(dir, n.name)); }
       if (r.copied.length) console.log(`Skills: ${r.copied.length} installed into ${dir}.`);
       if (r.refreshed?.length) console.log(`Skills: ${r.refreshed.length} refreshed in ${dir} (replaced with the shipped copy).`);
+      if (r.reRegistered?.length) console.log(`Skills: ${r.reRegistered.length} re-registered in ${dir} (bytes already canonical — ownership record healed).`);
       for (const n of r.skipped) console.log(`Skills: skipped ${n.name} in ${dir} — ${n.reason}.`);
     }
     // A payload install (running from ~/.dsh/skills/setup-tna/) has no skills/
@@ -2024,7 +2058,7 @@ function installLayers({ cwd, harness, components, refresh, adoptLegacy = false,
   if (unwiredConfigs.length) {
     throw new Error(`invalid harness config(s): ${unwiredConfigs.join(', ')}`);
   }
-  return { copiedAdapters, skippedAdapters, missingAdapters, refreshedAdapters, driftedAdapters, customizedAdapters, adapterHashes, skillsCopied, skillsSkipped, skillsShared, wiredConfigs, unwiredConfigs };
+  return { copiedAdapters, skippedAdapters, missingAdapters, refreshedAdapters, driftedAdapters, customizedAdapters, adapterHashes, skillsCopied, skillsSkipped, skillsShared, skillsReRegistered, wiredConfigs, unwiredConfigs };
 }
 
 /**
@@ -2160,7 +2194,7 @@ async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = ''
       }
       console.log(terminalSafeText(plan.message));
     }
-    const layers = { copiedAdapters: [], skippedAdapters: [], missingAdapters: [], refreshedAdapters: [], driftedAdapters: [], adapterHashes: {}, skillsCopied: [], skillsSkipped: [], skillsShared: [], wiredConfigs: [], unwiredConfigs: [] };
+    const layers = { copiedAdapters: [], skippedAdapters: [], missingAdapters: [], refreshedAdapters: [], driftedAdapters: [], adapterHashes: {}, skillsCopied: [], skillsSkipped: [], skillsShared: [], skillsReRegistered: [], wiredConfigs: [], unwiredConfigs: [] };
     for (const family of families) {
       const r = installLayers({ cwd, harness: family, components, refresh, adoptLegacyAdapters, tx });
       layers.copiedAdapters.push(...r.copiedAdapters);
@@ -2172,6 +2206,7 @@ async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = ''
       layers.skillsCopied.push(...r.skillsCopied);
       layers.skillsSkipped.push(...r.skillsSkipped);
       layers.skillsShared.push(...r.skillsShared);
+      layers.skillsReRegistered.push(...(r.skillsReRegistered || []));
       layers.wiredConfigs.push(...r.wiredConfigs);
       layers.unwiredConfigs.push(...r.unwiredConfigs);
     }
@@ -2233,7 +2268,7 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
   // were all behind).
   const families = new Set(detectHarnessFamilies(cwd));
   for (const g of detectInstalledAdapters(cwd).groups) families.add(g.harness);
-  const layers = { copiedAdapters: [], refreshedAdapters: [], driftedAdapters: [], customizedAdapters: [], adapterHashes: {}, skillsCopied: [], skillsSkipped: [], skillsShared: [], wiredConfigs: [] };
+  const layers = { copiedAdapters: [], refreshedAdapters: [], driftedAdapters: [], customizedAdapters: [], adapterHashes: {}, skillsCopied: [], skillsSkipped: [], skillsShared: [], skillsReRegistered: [], wiredConfigs: [] };
   for (const family of families) {
     const r = installLayers({ cwd, harness: family, components, refresh: true, adoptLegacy, adoptLegacyAdapters, recordedAdapterHashes: existing.did?.adapterHashes || null, tx });
     layers.copiedAdapters.push(...r.copiedAdapters);
@@ -2244,6 +2279,7 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
     layers.skillsCopied.push(...r.skillsCopied);
     layers.skillsSkipped.push(...r.skillsSkipped);
     layers.skillsShared.push(...r.skillsShared);
+    layers.skillsReRegistered.push(...(r.skillsReRegistered || []));
     layers.wiredConfigs.push(...r.wiredConfigs);
   }
   const currentDests = new Set([...families].flatMap((family) => adaptersFor(family, cwd).map(({ dest }) => normalizePathKey(dest))));

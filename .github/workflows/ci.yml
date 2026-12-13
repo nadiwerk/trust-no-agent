@@ -358,6 +358,9 @@ jobs:
       - name: Conservative v1.1.0 upgrade migration
         run: node scripts/upgrade-migration.test.mjs
 
+      - name: Ownership migration repair
+        run: node scripts/ownership-migration.test.mjs
+
       - name: Onboarding install-state honesty
         run: node scripts/onboarding-install-state.test.mjs
 
