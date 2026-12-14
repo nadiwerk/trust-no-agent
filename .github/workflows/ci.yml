@@ -391,6 +391,9 @@ jobs:
       - name: TypeScript runtime honesty
         run: node scripts/ts-runtime-honesty.test.mjs
 
+      - name: Presence circularity
+        run: node scripts/presence-circularity.test.mjs
+
       - name: Readiness verdict separation
         run: node scripts/readiness-verdicts.test.mjs
 

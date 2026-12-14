@@ -1,10 +1,10 @@
 // Per-harness installation-readiness matrix construction and rendering.
 // Kept outside doctor.mjs so the CLI remains an orchestration surface while
 // presence/dormant/readiness composition is independently testable.
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { detectHarnessFamilies, hasDshProfileAt, inspectLayerReadiness, formatLayerReadiness, installationReadinessVerdict } from './onboarding.mjs';
+import { detectHarnessFamilies, hasDshProfileAt, inspectLayerReadiness, formatLayerReadiness, installationReadinessVerdict, unwireConfig } from './onboarding.mjs';
 import { readLiveHostProof, proofRunbook, formatProofRunbook } from './live-host-proof.mjs';
 import { adapterVerdict } from './doctor-checks.mjs';
 
@@ -125,18 +125,108 @@ function anyExisting(paths) {
   return paths.filter((p) => existsSync(p));
 }
 
+// ---- presence-circularity guard (v1.1.3 T06, upstream P1) ----
+// TNA wires its veto hooks into the very config files presence detection
+// reads. Measured live on the upstream reporter's machine class (2026-12-14):
+// ~/.gemini/settings.json existed with content consisting ENTIRELY of TNA
+// hook entries — no gemini/agy binary anywhere — and the matrix counted the
+// file as independent gemini presence. Presence by self-certification is
+// circular: dormant/residue collapses into active. The rule: a config whose
+// whole meaningful content is TNA-owned wiring is residue, never evidence.
+// The canonical definition of TNA-owned already exists — unwireConfig strips
+// exactly our marker-matching entries while foreign entries survive; what is
+// left after the strip decides.
+function pruneEmptyContainers(value) {
+  if (Array.isArray(value)) {
+    const out = value.map(pruneEmptyContainers).filter((v) => v !== undefined);
+    return out.length ? out : undefined;
+  }
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value).map(([k, v]) => [k, pruneEmptyContainers(v)]).filter(([, v]) => v !== undefined);
+    return entries.length ? Object.fromEntries(entries) : undefined;
+  }
+  return value;
+}
+
+/**
+ * Classify one config file as presence evidence:
+ *   'absent'       — not there at all
+ *   'independent'  — content TNA never wrote (unparseable, foreign keys/hooks)
+ *   'tna-residue'  — nothing meaningful beyond TNA-owned wiring (or vacuous)
+ * A vacuous file ({} carries zero independent information) and a pure-TNA
+ * file land in the same non-evidence class; the dormancy narrative is driven
+ * by payload residue separately, so the distinction never misleads there.
+ */
+export function configEvidenceClass(harness, path) {
+  if (!existsSync(path)) return 'absent';
+  let cfg;
+  try { cfg = JSON.parse(readFileSync(path, 'utf8')); }
+  catch { return 'independent'; } // TNA never writes corrupt JSON — not ours
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return 'independent';
+  // A bare empty object is never TNA-authored: install writes only merged
+  // configs with entries, and undo's strip preserves the document shape —
+  // so {} existence implies foreign origin, weak but independent. What IS
+  // TNA-authored residue is the undo shape: hooks arrays stripped empty
+  // (or a wired config whose every entry was ours) — prune decides below.
+  if (Object.keys(cfg).length === 0) return 'independent';
+  let stripped;
+  try { stripped = unwireConfig(harness, JSON.parse(JSON.stringify(cfg))); }
+  catch { return 'independent'; }
+  return pruneEmptyContainers(stripped) === undefined ? 'tna-residue' : 'independent';
+}
+
+// A directory is evidence only when something inside it is not itself
+// residue — a dir holding nothing but a residue config is the same
+// circularity one level up (antigravity's ~/.gemini/config, devin's ~/.devin).
+function dirEvidenceClass(harness, dir, residueFiles = []) {
+  if (!existsSync(dir)) return 'absent';
+  let names = [];
+  try { names = readdirSync(dir); } catch { return 'independent'; }
+  const meaningful = names.filter((name) => !residueFiles.includes(name));
+  if (meaningful.length) return 'independent';
+  for (const name of residueFiles) {
+    if (names.includes(name) && configEvidenceClass(harness, join(dir, name)) === 'independent') return 'independent';
+  }
+  return 'tna-residue'; // empty or residue-only: either way the dir itself proves nothing
+}
+
+function evidencePaths(home, harness, env, specs) {
+  // specs: [{ path, kind: 'config'|'dir'|'bare', residueFiles? }] — only
+  // independent entries count as evidence; residue is filtered out here so
+  // presence can never be self-certified by our own wiring.
+  const out = [];
+  for (const spec of specs) {
+    if (spec.kind === 'config') {
+      if (configEvidenceClass(harness, spec.path) === 'independent') out.push(spec.path);
+    } else if (spec.kind === 'dir') {
+      if (dirEvidenceClass(harness, spec.path, spec.residueFiles ?? []) === 'independent') out.push(spec.path);
+    } else if (existsSync(spec.path)) out.push(spec.path);
+  }
+  return out;
+}
+
 function homeConfigEvidence(home, harness, env) {
   if (harness === 'devin') {
     const appData = env.APPDATA || join(home, 'AppData', 'Roaming');
-    return anyExisting([
-      join(appData, 'devin', 'config.json'),
-      join(home, '.config', 'devin', 'config.json'),
-      join(home, '.devin', 'config.json'),
-      join(home, '.devin'),
+    return evidencePaths(home, harness, env, [
+      { path: join(appData, 'devin', 'config.json'), kind: 'config' },
+      { path: join(home, '.config', 'devin', 'config.json'), kind: 'config' },
+      { path: join(home, '.devin', 'config.json'), kind: 'config' },
+      // The bare ~/.devin dir: devin's own state (sessions, logs) is real
+      // evidence, but a dir holding only a residue config.json is circular.
+      { path: join(home, '.devin'), kind: 'dir', residueFiles: ['config.json'] },
     ]);
   }
-  if (harness === 'antigravity') return anyExisting([join(home, '.gemini', 'config'), join(home, '.gemini', 'antigravity')]);
-  if (harness === 'gemini') return anyExisting([join(home, '.gemini', 'settings.json')]);
+  if (harness === 'antigravity') return evidencePaths(home, harness, env, [
+    // ~/.gemini/config exists because TNA writes hooks.json there — the dir
+    // is evidence only when it carries anything else.
+    { path: join(home, '.gemini', 'config'), kind: 'dir', residueFiles: ['hooks.json'] },
+    // ~/.gemini/antigravity: TNA never writes there — bare existence counts.
+    { path: join(home, '.gemini', 'antigravity'), kind: 'bare' },
+  ]);
+  if (harness === 'gemini') return evidencePaths(home, harness, env, [
+    { path: join(home, '.gemini', 'settings.json'), kind: 'config' },
+  ]);
   if (harness === 'claude') return anyExisting([join(home, '.claude', 'settings.json'), join(home, '.claude', 'plugins', 'installed_plugins.json')]);
   if (harness === 'codex') return anyExisting([join(home, '.codex', 'config.toml')]);
   if (harness === 'opencode') return anyExisting([join(home, '.config', 'opencode', 'opencode.json'), join(home, '.config', 'opencode', 'opencode.jsonc')]);
