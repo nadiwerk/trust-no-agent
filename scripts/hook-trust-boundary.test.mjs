@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { probeTypeScriptSupport, TS_REQUIREMENT } from './test-fixtures/ts-capability.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
@@ -48,22 +49,12 @@ const skip = (label, why) => {
 /**
  * Mechanical runtime declaration (T06): the pi/omp adapters are TypeScript
  * and the proof imports them under bare node — that requires type stripping
- * (node >= 22.18, or any node 24+; docs/platform-matrix.md). The probe is a
- * real capability test, not a version parse: a node with a loader hook or a
- * patched stripper passes even when its version string would not.
+ * (node >= 22.18, or any node 24+; docs/platform-matrix.md). v1.1.3 T05 moved
+ * the probe into test-fixtures/ts-capability.mjs — one probe, every suite;
+ * the local copy here was the original implementation the shared one
+ * generalizes.
  */
-function probeTypeScriptSupport() {
-  const dir = mkdtempSync(join(tmpdir(), 'tna-tsprobe-'));
-  const probe = join(dir, 'probe.ts');
-  writeFileSync(probe, 'export const x: number = 1;\n');
-  const driverFile = join(dir, 'drive.mjs');
-  writeFileSync(driverFile, 'import(process.argv[2]).then(() => process.exit(0)).catch(() => process.exit(1));\n');
-  const r = spawnSync(process.execPath, [driverFile, probe], { encoding: 'utf8' });
-  rmSync(dir, { recursive: true, force: true });
-  return r.status === 0;
-}
 const TS_SUPPORT = probeTypeScriptSupport();
-const TS_REQUIREMENT = 'node >= 22.18 or 24+ (TypeScript type stripping)';
 
 /* The child driver is generated so every adapter sees a HOME captured at module
  * load inside its own process. Static project test imports cannot reproduce that

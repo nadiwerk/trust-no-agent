@@ -31,6 +31,13 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeGitRepo, seedApproval } from './test-fixtures/approval-fixture.mjs';
+import { probeTypeScriptSupport, exitSuiteInconclusive } from './test-fixtures/ts-capability.mjs';
+
+// Whole-suite TypeScript-adapter dependency (v1.1.3 T05): every check here
+// keys off the pi/omp .ts adapters, so an incapable runtime is inconclusive
+// for the suite as a whole — never a raw ERR_UNKNOWN_FILE_EXTENSION crash,
+// never vacuous green. Measured pre-fix on node20.20.2: exit 1 at load.
+if (!probeTypeScriptSupport()) exitSuiteInconclusive('veto-tool-coverage');
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');

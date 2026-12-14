@@ -30,6 +30,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { prepareApproval, recordApproval, readApprovals } from './action-approval.mjs';
 import { makeGitRepo, seedEvidence, seedApproval } from './test-fixtures/approval-fixture.mjs';
+import { probeTypeScriptSupport, TS_REQUIREMENT } from './test-fixtures/ts-capability.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
@@ -38,6 +39,20 @@ let failures = 0;
 const check = (label, cond, detail = '') => {
   if (cond) console.log(`ok - ${label}`);
   else { failures++; console.log(`FAIL - ${label}${detail ? ` :: ${detail}` : ''}`); }
+};
+
+// Mixed-suite TypeScript honesty (v1.1.3 T05): the pi/omp adapter proofs in
+// this file need type stripping; the canonical/doctor/plugin sections do not.
+// An incapable runtime skips the TS-bound checks inconclusively — never a raw
+// ERR_UNKNOWN_FILE_EXTENSION crash mid-run, never vacuous green (the banner
+// never reads ALL PASS when anything was skipped). Measured pre-fix on
+// node20.20.2: the suite died at the first TS import, exit 1.
+const TS_SUPPORT = probeTypeScriptSupport();
+const tsWhy = `runtime cannot import TypeScript adapters — requires ${TS_REQUIREMENT}; negative evidence from a dead import is never a pass`;
+let inconclusive = 0;
+const skip = (label, why) => {
+  inconclusive++;
+  console.log(`inconclusive - ${label} :: ${why}`);
 };
 
 const STATE_REL = join('.trust', 'tna-gate-state.json');
@@ -119,7 +134,8 @@ async function wireVeto(harness, dir) {
 // =====================================================================
 // #2 — a RED suite must never be recorded as green (pi, omp)
 // =====================================================================
-for (const harness of ['pi', 'omp']) {
+if (!TS_SUPPORT) for (const harness of ['pi', 'omp']) skip(`${harness}: this section's adapter proof`, tsWhy);
+for (const harness of (TS_SUPPORT ? ['pi', 'omp'] : [])) {
   const dir = mkdtempSync(join(tmpdir(), `tna-gen2-${harness}-`));
   const w = await wireVeto(harness, dir);
 
@@ -142,7 +158,8 @@ for (const harness of ['pi', 'omp']) {
 // =====================================================================
 // #3 — evidence expires (pi, omp)
 // =====================================================================
-for (const harness of ['pi', 'omp']) {
+if (!TS_SUPPORT) for (const harness of ['pi', 'omp']) skip(`${harness}: this section's adapter proof`, tsWhy);
+for (const harness of (TS_SUPPORT ? ['pi', 'omp'] : [])) {
   const dir = mkdtempSync(join(tmpdir(), `tna-gen3-${harness}-`));
   mkdirSync(join(dir, '.trust'), { recursive: true });
   writeFileSync(join(dir, STATE_REL), JSON.stringify({ testPassFresh: true, command: 'node x.test.mjs', updatedAt: '2020-01-01T00:00:00.000Z' }));
@@ -155,7 +172,7 @@ for (const harness of ['pi', 'omp']) {
 // =====================================================================
 // #10 — wrapper / interpreter shapes (pi)
 // =====================================================================
-{
+if (TS_SUPPORT) {
   const dir = mkdtempSync(join(tmpdir(), 'tna-gen10-'));
   const w = await wireVeto('pi', dir);
   for (const command of [
@@ -174,12 +191,15 @@ for (const harness of ['pi', 'omp']) {
     check(`pi #10 allows: ${command}`, gate.kind === 'allow', JSON.stringify(gate));
   }
   rmSync(dir, { recursive: true, force: true });
+} else {
+  skip('pi #10 wrapper/interpreter shapes', tsWhy);
 }
 
 // =====================================================================
 // #13 — ledger append-only on the SHELL path (pi, omp)
 // =====================================================================
-for (const harness of ['pi', 'omp']) {
+if (!TS_SUPPORT) for (const harness of ['pi', 'omp']) skip(`${harness}: this section's adapter proof`, tsWhy);
+for (const harness of (TS_SUPPORT ? ['pi', 'omp'] : [])) {
   const dir = mkdtempSync(join(tmpdir(), `tna-gen13-${harness}-`));
   mkdirSync(join(dir, '.trust'), { recursive: true });
   // Fresh evidence, so ONLY the ledger rule can block.
@@ -207,7 +227,8 @@ for (const harness of ['pi', 'omp']) {
 // =====================================================================
 // #13b — a denial is logged so the meter can count it (pi, omp)
 // =====================================================================
-for (const harness of ['pi', 'omp']) {
+if (!TS_SUPPORT) for (const harness of ['pi', 'omp']) skip(`${harness}: this section's adapter proof`, tsWhy);
+for (const harness of (TS_SUPPORT ? ['pi', 'omp'] : [])) {
   const dir = mkdtempSync(join(tmpdir(), `tna-gen13b-${harness}-`));
   const w = await wireVeto(harness, dir);
   await w.call('bash', { command: 'git commit -m x' });
@@ -230,7 +251,8 @@ for (const harness of ['pi', 'omp']) {
   const SHAPES = ['tool-call', 'tool_use', 'toolCall'];
 
   // pi: agent_before_settle
-  {
+  if (!TS_SUPPORT) skip('pi #12 block-shape evidence', tsWhy);
+  else {
     const mod = await import(pathToFileURL(join(ROOT, 'veto-hooks', 'pi', 'tna-discipline.ts')).href);
     const h = makePiHarness();
     mod.default(h.pi);
@@ -248,7 +270,8 @@ for (const harness of ['pi', 'omp']) {
   }
 
   // omp: session_stop
-  {
+  if (!TS_SUPPORT) skip('omp #12 block-shape evidence', tsWhy);
+  else {
     const mod = await import(pathToFileURL(join(ROOT, 'veto-hooks', 'omp', 'tna-receipts-gate.ts')).href);
     for (const shape of SHAPES) {
       const h = makePiHarness();
@@ -498,7 +521,8 @@ for (const harness of ['pi', 'omp']) {
 // exact fingerprint the canonical preparer wrote, over the same hit label,
 // the same command string, and the same target.
 {
-  for (const harness of ['pi', 'omp', 'dsh']) {
+  if (!TS_SUPPORT) for (const harness of ['pi', 'omp']) skip(`${harness}: this section's adapter proof`, tsWhy);
+  for (const harness of (TS_SUPPORT ? ['pi', 'omp', 'dsh'] : ['dsh'])) {
     // P1: fresh evidence without approval is DENIED (the breaking change).
     {
       const dir = makeGitRepo(mkdtempSync(join(tmpdir(), `tna-parity1-${harness}-`)));
@@ -549,7 +573,8 @@ for (const harness of ['pi', 'omp']) {
   // binds different state — refs, deletion targets, manifests, shared-root
   // destinations — and a drift in any one of them means canonical-prepared
   // approvals silently never validate in the adapters.
-  for (const harness of ['pi', 'omp', 'dsh']) {
+  if (!TS_SUPPORT) for (const harness of ['pi', 'omp']) skip(`${harness}: this section's adapter proof`, tsWhy);
+  for (const harness of (TS_SUPPORT ? ['pi', 'omp', 'dsh'] : ['dsh'])) {
     for (const [label, hit, command] of [
       ['P5 git push (HEAD+refs binding)', 'git push', 'git push origin master'],
       ['P6 rm -rf (destination binding)', 'rm -rf', 'rm -rf dist'],
@@ -574,7 +599,8 @@ for (const harness of ['pi', 'omp']) {
   // pi/omp capture at before_agent_start (event.prompt); dsh captures at
   // agent/pre-step reading the newest user message. In all three the ENTIRE
   // trimmed prompt must be exactly the token — prose never approves.
-  for (const harness of ['pi', 'omp', 'dsh']) {
+  if (!TS_SUPPORT) for (const harness of ['pi', 'omp']) skip(`${harness}: this section's adapter proof`, tsWhy);
+  for (const harness of (TS_SUPPORT ? ['pi', 'omp', 'dsh'] : ['dsh'])) {
     const fireCapture = async (w, text) => {
       if (harness === 'dsh') {
         return w.fireEvent('agent/pre-step', {
@@ -639,5 +665,16 @@ for (const harness of ['pi', 'omp']) {
   }
 }
 
-console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
-process.exitCode = failures === 0 ? 0 : 1;
+if (failures > 0) {
+  console.log(`\n${failures} FAILURE(S)`);
+  process.exitCode = 1;
+} else if (inconclusive > 0) {
+  // INCONCLUSIVE is not a pass (v1.1.3 T05): the banner never reads ALL PASS
+  // and the exit code is a distinct 2 — "proven" and "could not be proven on
+  // this runtime" are distinguishable at a glance.
+  console.log(`\nINCONCLUSIVE — ${inconclusive} check(s) could not run on this runtime; proof incomplete (requires ${TS_REQUIREMENT} for TypeScript adapters)`);
+  process.exitCode = 2;
+} else {
+  console.log('\nALL PASS');
+  process.exitCode = 0;
+}

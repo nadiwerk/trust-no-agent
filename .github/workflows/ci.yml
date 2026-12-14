@@ -388,6 +388,9 @@ jobs:
       - name: Proof-instruction honesty
         run: node scripts/proof-instruction-honesty.test.mjs
 
+      - name: TypeScript runtime honesty
+        run: node scripts/ts-runtime-honesty.test.mjs
+
       - name: Readiness verdict separation
         run: node scripts/readiness-verdicts.test.mjs
 
