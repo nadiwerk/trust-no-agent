@@ -26,7 +26,7 @@ import { COMPONENTS, serializeStamp, parseStamp } from './onboarding-stamp.mjs';
 import { writeLiveHostProof, readLiveHostProof, formatLiveHostProof, terminalSafeText, proofRunbook, formatProofRunbook } from './live-host-proof.mjs';
 import { pluginHarnessLayerState } from './plugin-readiness.mjs';
 import { openCodeVetoInstallPlan } from './opencode-wiring.mjs';
-import { normalizePathKey, ownershipRegistryPath, readOwnershipRegistry, serializeOwnershipRegistry, runOwnershipCli } from './ownership-registry.mjs';
+import { normalizePathKey, ownershipRegistryPath, readOwnershipRegistry, serializeOwnershipRegistry, runOwnershipCli, dirHash, dirResourceKey, fileResourceKey } from './ownership-registry.mjs';
 import * as m from './upgrade-migration.mjs';
 export { serializeStamp, parseStamp };
 
@@ -814,6 +814,31 @@ function setupTnaSelfPayloadDamaged() {
   return present.some(Boolean) && !setupTnaSelfPayload();
 }
 
+/** OpenCode veto-plugin install/migration, shared by the first-install and
+ * refresh paths (v1.1.3 T02 — the refresh path previously never ran this at
+ * all, so installer-owned stale plugin bytes survived every upgrade). Byte
+ * migration applies whenever the destination exists; creation additionally
+ * requires the opencode family. Returns the migration record for ownership
+ * registration, or null when nothing canonical was verified or written. */
+function installVetoPlugin({ cwd, refresh, tx, allowCreate }) {
+  const destination = join(cwd, '.opencode', 'plugins', 'tna-gate');
+  if (!existsSync(destination) && !allowCreate) return { migration: null, copied: false };
+  const plan = openCodeVetoInstallPlan(cwd, ROOT, { refresh, registry: readOwnershipRegistry().registry });
+  let copied = false;
+  if (plan.action === 'copy') {
+    copyTree(plan.source, plan.destination, tx);
+    copied = true;
+  } else if (plan.action === 'refresh') {
+    rmSync(plan.destination, { recursive: true, force: true });
+    copyTree(plan.source, plan.destination, tx);
+  }
+  console.log(terminalSafeText(plan.message));
+  const migration = (plan.action === 'copy' || plan.action === 'refresh' || plan.action === 're-register')
+    ? { destination: plan.destination, written: plan.action !== 're-register', canonical: true }
+    : null;
+  return { migration, copied };
+}
+
 /** Recursive copy (Node has no copyDirSync). Files only — skills carry no links. */
 function copyTree(from, to, tx = null) {
   mkdirInstall(tx, to);
@@ -828,28 +853,6 @@ function copyTree(from, to, tx = null) {
 /** sha256 of a file's bytes — the drift record the stamp carries. */
 function fileHash(path) {
   try { return createHash('sha256').update(readFileSync(path)).digest('hex'); } catch { return ''; }
-}
-
-/** sha256 over a directory tree (sorted paths + file bytes) — the drift record for directory resources. */
-function dirHash(root) {
-  const h = createHash('sha256');
-  const walk = (dir, prefix) => {
-    const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    for (const entry of entries) {
-      const p = join(dir, entry.name);
-      if (entry.isDirectory()) walk(p, `${prefix}${entry.name}/`);
-      else if (entry.isFile()) { h.update(prefix + entry.name); h.update(readFileSync(p)); }
-    }
-  };
-  try { walk(root, ''); return h.digest('hex'); } catch { return ''; }
-}
-
-function fileResourceKey(path) {
-  return `file:${normalizePathKey(path)}`;
-}
-
-function dirResourceKey(path) {
-  return `dir:${normalizePathKey(path)}`;
 }
 
 function configResourceKey(harness, file) {
@@ -894,6 +897,27 @@ function registerSharedOwnership({ cwd, families, components, layers, tx }) {
     } else if (copiedSet.has(normalizePathKey(target))) {
       registry.resources[key] = { kind: 'dir', owners: [owner], hash };
       touched = true;
+    }
+  }
+  // OpenCode veto-plugin payload (v1.1.3 T02): the copy is a directory
+  // resource exactly like a skill copy. Whenever this run verified the bytes
+  // canonical — written fresh, refreshed, or re-registered in place — the
+  // record is created/healed to the true hash. Without it the three-way
+  // migration has nothing to reason from on the next upgrade, which is the
+  // exact trap the upstream report measured.
+  const vetoMigration = layers.vetoPluginMigration;
+  if (vetoMigration?.canonical) {
+    const key = dirResourceKey(vetoMigration.destination);
+    const hash = dirHash(vetoMigration.destination);
+    if (hash) {
+      const existing = registry.resources[key];
+      if (existing) {
+        if (!existing.owners.includes(owner)) { existing.owners.push(owner); touched = true; }
+        if (existing.hash !== hash) { existing.hash = hash; touched = true; }
+      } else {
+        registry.resources[key] = { kind: 'dir', owners: [owner], hash };
+        touched = true;
+      }
     }
   }
   if (!components.hooks) {
@@ -2260,15 +2284,13 @@ async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = ''
     // pre-existing copy; record did.vetoPluginCopied for --undo.
     let vetoPluginCopied = false;
     const harness = detectHarness(cwd);
-    if (components.hooks && families.includes('opencode')) {
-      const plan = openCodeVetoInstallPlan(cwd, ROOT);
-      if (plan.action === 'copy') {
-        copyTree(plan.source, plan.destination, tx);
-        vetoPluginCopied = true;
-      }
-      console.log(terminalSafeText(plan.message));
+    let vetoPluginMigration = null;
+    if (components.hooks) {
+      const veto = installVetoPlugin({ cwd, refresh, tx, allowCreate: families.includes('opencode') });
+      vetoPluginCopied = veto.copied;
+      vetoPluginMigration = veto.migration;
     }
-    const layers = { copiedAdapters: [], skippedAdapters: [], missingAdapters: [], refreshedAdapters: [], driftedAdapters: [], adapterHashes: {}, skillsCopied: [], skillsSkipped: [], skillsShared: [], skillsReRegistered: [], wiredConfigs: [], unwiredConfigs: [] };
+    const layers = { copiedAdapters: [], skippedAdapters: [], missingAdapters: [], refreshedAdapters: [], driftedAdapters: [], adapterHashes: {}, skillsCopied: [], skillsSkipped: [], skillsShared: [], skillsReRegistered: [], wiredConfigs: [], unwiredConfigs: [], vetoPluginMigration };
     for (const family of families) {
       const r = installLayers({ cwd, harness: family, components, refresh, adoptLegacyAdapters, tx });
       layers.copiedAdapters.push(...r.copiedAdapters);
@@ -2342,7 +2364,17 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
   // were all behind).
   const families = new Set(detectHarnessFamilies(cwd));
   for (const g of detectInstalledAdapters(cwd).groups) families.add(g.harness);
-  const layers = { copiedAdapters: [], refreshedAdapters: [], driftedAdapters: [], customizedAdapters: [], adapterHashes: {}, skillsCopied: [], skillsSkipped: [], skillsShared: [], skillsReRegistered: [], wiredConfigs: [] };
+  const layers = { copiedAdapters: [], refreshedAdapters: [], driftedAdapters: [], customizedAdapters: [], adapterHashes: {}, skillsCopied: [], skillsSkipped: [], skillsShared: [], skillsReRegistered: [], wiredConfigs: [], vetoPluginMigration: null };
+  // The OpenCode veto-plugin payload migrates on refresh exactly like the
+  // skill copies — v1.1.3 T02: before this, the refresh path never ran the
+  // plugin plan at all, so installer-owned stale bytes survived every upgrade
+  // while the refresh exited 0 (the upstream report's measured P0).
+  let vetoCopiedOnRefresh = false;
+  if (components.hooks) {
+    const veto = installVetoPlugin({ cwd, refresh: true, tx, allowCreate: families.has('opencode') });
+    layers.vetoPluginMigration = veto.migration;
+    vetoCopiedOnRefresh = veto.copied;
+  }
   for (const family of families) {
     const r = installLayers({ cwd, harness: family, components, refresh: true, adoptLegacy, adoptLegacyAdapters, recordedAdapterHashes: existing.did?.adapterHashes || null, tx });
     layers.copiedAdapters.push(...r.copiedAdapters);
@@ -2377,6 +2409,7 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
     ...existing.did,
     hooksPathSet: repositoryHooks.hooksPathSet,
     repositoryHooks,
+    vetoPluginCopied: existing.did.vetoPluginCopied === true || vetoCopiedOnRefresh,
     copiedAdapters: [...new Set([...(existing.did.copiedAdapters || []), ...layers.copiedAdapters])],
     refreshedAdapters: layers.refreshedAdapters,
     driftedAdapters: layers.driftedAdapters,

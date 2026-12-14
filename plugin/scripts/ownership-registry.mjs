@@ -15,6 +15,14 @@ import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { terminalSafeText } from './live-host-proof.mjs';
 
+export function dirResourceKey(path) {
+  return `dir:${normalizePathKey(path)}`;
+}
+
+export function fileResourceKey(path) {
+  return `file:${normalizePathKey(path)}`;
+}
+
 export function normalizePathKey(path) {
   return resolve(String(path)).replace(/\\/g, '/');
 }
@@ -23,9 +31,10 @@ function fileHash(path) {
   try { return createHash('sha256').update(readFileSync(path)).digest('hex'); } catch { return ''; }
 }
 
-/** Byte-identical algorithm to the installer's dirHash — the audit compares
- * recorded installer hashes, so the algorithms may never drift apart. */
-function dirHash(root) {
+/** Canonical tree hash for directory resources — the installer, the wiring
+ * planners, and the audit all reason about the same bytes through this one
+ * implementation, so the algorithms can never drift apart. */
+export function dirHash(root) {
   const h = createHash('sha256');
   const walk = (dir, prefix) => {
     const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));

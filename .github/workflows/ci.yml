@@ -382,6 +382,9 @@ jobs:
       - name: Packaged setup-tna self-refresh
         run: node scripts/packaged-self-refresh.test.mjs
 
+      - name: OpenCode plugin payload migration
+        run: node scripts/opencode-plugin-refresh.test.mjs
+
       - name: Readiness verdict separation
         run: node scripts/readiness-verdicts.test.mjs
 

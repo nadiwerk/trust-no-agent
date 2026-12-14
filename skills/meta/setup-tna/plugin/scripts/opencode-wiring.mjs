@@ -10,6 +10,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { dirHash, dirResourceKey } from './ownership-registry.mjs';
 
 // ---- OpenCode wiring boundary ----
 // TNA's installer owns the project auto-discovery copy at
@@ -325,18 +326,70 @@ export function inspectOpenCodeWiring(cwd, { home = homedir() } = {}) {
   return { state: autoLoaded ? 'auto' : 'none', autoRoot, registrations, foreignAuto };
 }
 
-export function openCodeVetoInstallPlan(cwd, root) {
+export function openCodeVetoInstallPlan(cwd, root, { refresh = false, registry = null, knownHashes = KNOWN_TNA_GATE_TREE_HASHES } = {}) {
   const source = join(root, '.opencode', 'plugins', 'tna-gate');
   const destination = join(cwd, '.opencode', 'plugins', 'tna-gate');
-  if (existsSync(destination)) {
+  if (!existsSync(destination)) {
+    const wiring = inspectOpenCodeWiring(cwd);
+    if (wiring.registrations.length || wiring.state === 'unverified' || wiring.state === 'duplicate') {
+      const detail = wiring.registrations.length
+        ? `explicit registration ${wiring.registrations[0].specifier} in ${wiring.registrations[0].file}`
+        : `${wiring.state} wiring (${wiring.reason})`;
+      return { action: 'skip', message: `Veto plugin: OpenCode ${detail}; canonical auto-discovery copy skipped so the gate cannot execute twice.` };
+    }
+    return { action: 'copy', source, destination, message: 'Veto plugin: copied to .opencode/plugins/tna-gate (mid-session veto is ON).' };
+  }
+  // The destination exists. Byte migration is orthogonal to wiring composition:
+  // refreshing the canonical copy never creates a second execution path, so the
+  // duplicate/explicit protection above guards only the create decision.
+  if (!refresh) {
     return { action: 'keep', message: 'Veto plugin: already present at .opencode/plugins/tna-gate (left untouched).' };
   }
-  const wiring = inspectOpenCodeWiring(cwd);
-  if (wiring.registrations.length || wiring.state === 'unverified' || wiring.state === 'duplicate') {
-    const detail = wiring.registrations.length
-      ? `explicit registration ${wiring.registrations[0].specifier} in ${wiring.registrations[0].file}`
-      : `${wiring.state} wiring (${wiring.reason})`;
-    return { action: 'skip', message: `Veto plugin: OpenCode ${detail}; canonical auto-discovery copy skipped so the gate cannot execute twice.` };
+  // v1.1.3 T02 (upstream P0): the pre-fix keep was blind — no hash comparison,
+  // no ownership migration — so installer-owned v-old bytes survived every
+  // refresh forever. Same three-way reasoning as skills: canonical bytes with
+  // a stale record re-register in place, recorded bytes refresh, anything else
+  // is preserved as customization.
+  const record = registry?.resources?.[dirResourceKey(destination)];
+  const installedHash = dirHash(destination);
+  const shippedHash = existsSync(source) ? dirHash(source) : '';
+  if (!shippedHash) {
+    return { action: 'keep', message: 'Veto plugin: shipped plugin payload absent beside the installer — cannot assess .opencode/plugins/tna-gate (left untouched).' };
   }
-  return { action: 'copy', source, destination, message: 'Veto plugin: copied to .opencode/plugins/tna-gate (mid-session veto is ON).' };
+  if (installedHash === shippedHash) {
+    if (record && record.hash !== shippedHash) {
+      return { action: 're-register', source, destination, message: 'Veto plugin: .opencode/plugins/tna-gate bytes already canonical — ownership record healed (nothing rewritten).' };
+    }
+    if (!record) {
+      return { action: 're-register', source, destination, message: 'Veto plugin: .opencode/plugins/tna-gate bytes verified canonical — ownership record created (nothing rewritten).' };
+    }
+    return { action: 'keep', message: 'Veto plugin: already current at .opencode/plugins/tna-gate.' };
+  }
+  if (record && installedHash === record.hash) {
+    return { action: 'refresh', source, destination, message: 'Veto plugin: refreshed .opencode/plugins/tna-gate to the shipped copy (installer-owned stale bytes).' };
+  }
+  if (!record) {
+    // Pre-ownership adopters carry no record at all — but bytes matching a
+    // known historic release are provably installer-owned (no user could
+    // customize a copy into the exact release tree), so the migration is as
+    // safe as the recorded path. Anything else stays untouched with the
+    // adoption path named.
+    if (knownHashes.has(installedHash)) {
+      return { action: 'refresh', source, destination, message: `Veto plugin: refreshed .opencode/plugins/tna-gate to the shipped copy (installer-owned ${knownHashes.get(installedHash)} bytes, provenance by release hash).` };
+    }
+    return { action: 'keep', message: 'Veto plugin: .opencode/plugins/tna-gate predates ownership tracking and differs from the shipped bytes — left untouched; remove it and re-run to adopt the canonical copy.' };
+  }
+  return { action: 'customized', source, destination, message: 'Veto plugin: .opencode/plugins/tna-gate modified locally — left untouched.' };
 }
+
+/** Tree hashes (dirHash algorithm) of the shipped .opencode/plugins/tna-gate
+ * payload at past releases — computed from the git tags, never typed from
+ * memory. The provenance bridge for pre-ownership adopters: bytes matching a
+ * known release are provably installer-owned, so refresh may replace them
+ * without a registry record. New releases append their own hash at release-cut.
+ *   v1.1.1 — measured from git archive v1.1.1
+ *   v1.1.2 — measured from git archive v1.1.2 */
+export const KNOWN_TNA_GATE_TREE_HASHES = new Map([
+  ['38ecccaad678eba904ae821278a4631f539cf3b0aa43acd634cc74248b1678c3', 'v1.1.1'],
+  ['df2b72f8c0dc5e814975953f95ad11b279af436e217b1f1728f7c5adcebde863', 'v1.1.2'],
+]);
