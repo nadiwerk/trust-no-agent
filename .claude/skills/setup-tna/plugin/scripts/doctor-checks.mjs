@@ -443,7 +443,7 @@ export function installedPluginVerdict({ repoVersion = '', installed = [] } = {}
   const detail = older.map((p) => `${p.name} v${p.version}${p.installPath ? ` at ${p.installPath}` : ''}`).join('; ');
   return {
     level: 'warn',
-    message: `Claude Code plugin is STALE: ${detail} while this repo is v${repoVersion} — the installed copy carries an older classifier, so gate holes fixed upstream are still open in the harness you are running. Update it through the documented path (docs/installation.md "Updating"); writing to the shared plugin dir is the operator's decision.`,
+    message: `Claude Code plugin is STALE: ${detail} while this repo is v${repoVersion} — the installed copy carries an older classifier, so gate holes fixed upstream are still open in the harness you are running. Update it through the plugin manager: claude plugin marketplace update trust-no-agent (or remove + re-add per docs/installation.md "Updating") — doctor never writes the shared plugin cache itself; that decision is the operator's.`,
   };
 }
 

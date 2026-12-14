@@ -364,6 +364,8 @@ jobs:
         run: node scripts/refresh-hooks-backfill.test.mjs
       - name: Hook composition detection
         run: node scripts/hook-composition.test.mjs
+      - name: Live-host proof runbook ergonomics
+        run: node scripts/live-host-proof-runbook.test.mjs
 
       - name: Onboarding install-state honesty
         run: node scripts/onboarding-install-state.test.mjs

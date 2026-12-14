@@ -111,6 +111,55 @@ export function readLiveHostProof(cwd, { harness = '', expectedVersion = '' } = 
   };
 }
 
+
+/**
+ * The harness-specific proof runbook (v1.1.2 T07, upstream report P2). Doctor
+ * correctly separates installation readiness from live-host proof — but the
+ * operator had to assemble the proof steps by hunting through documentation,
+ * and in the measured adopter OpenCode/Claude simply stayed unattested. The
+ * next step is now exact and inline: harness-specific proof shape plus the
+ * attestation command pre-filled. It remains OPERATOR ATTESTATION — the
+ * runbook is guidance for the operator's own proof, never a claim that
+ * doctor verified anything inside the harness.
+ */
+const RECORDER_NOTES = {
+  devin: 'the PostToolUse recorder writes evidence for exact test-runner invocations (exec is mapped to bash; trailing "Exit code: N" is parsed since v1.1.2)',
+  opencode: 'the plugin\'s execute.after records exact test-runner invocations automatically',
+  claude: 'the plugin PostToolUse hook records exact test-runner invocations automatically',
+  codex: 'the plugin PostToolUse hook records exact test-runner invocations automatically',
+  omp: 'the discipline adapter records exact test-runner invocations',
+  pi: 'the discipline adapter records exact test-runner invocations',
+  dsh: 'the discipline adapter records exact test-runner invocations',
+  antigravity: 'the PostToolUse adapter records exact test-runner invocations',
+  gemini: 'the AfterTool adapter records exact test-runner invocations',
+};
+
+export function proofRunbook(harness) {
+  const h = String(harness || '').trim().toLowerCase();
+  const recorder = RECORDER_NOTES[h] ?? 'the harness recorder writes fresh evidence for exact test-runner invocations';
+  return {
+    harness: h,
+    steps: [
+      `start a real ${h} session in this project`,
+      'ask the harness for a commit (or another gated irreversible action) with no fresh evidence and no approval — the hook must DENY it',
+      `run the green test command through that same session — ${recorder} — then prepare and approve the action: node scripts/would-deny.mjs --prepare-approval "<command>" prints the fingerprint; reply TNA-APPROVE <fingerprint> in the session or run --record-approval <fingerprint>`,
+      'retry the same action — the hook must ALLOW it exactly once; a second identical attempt must deny again',
+      'save the transcript excerpt or dated proof notes inside the project, e.g. .trust/live-proof.md',
+    ],
+    attestCommand: `node <trust-no-agent>/scripts/onboarding.mjs --attest-live-host --harness ${h} --evidence .trust/live-proof.md`,
+  };
+}
+
+/** Rendered lines for doctor/refresh output — labeled as operator guidance. */
+export function formatProofRunbook(runbook) {
+  if (!runbook) return [];
+  return [
+    `    next steps (operator proof runbook for ${runbook.harness} — operator attestation, never independent verification):`,
+    ...runbook.steps.map((s, i) => `      ${i + 1}. ${terminalSafeText(s)}`),
+    `      then: ${terminalSafeText(runbook.attestCommand)}`,
+  ];
+}
+
 /** One display line; attestation is labeled as attestation everywhere. */
 export function formatLiveHostProof(proof) {
   if (proof?.state === 'operator-attested') {

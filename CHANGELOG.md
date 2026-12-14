@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Live-host proof ergonomics (T07).** An unattested live host is not an installation defect — but silence is how it stays unattested forever: in the measured adopter, OpenCode and Claude never got their proof because the operator had to assemble the harness-specific steps from documentation. Doctor (and the refresh receipt) now print the exact proof runbook inline for every detected unattested harness: the two-sided deny-then-allow shape with the harness-specific recorder note, and the `--attest-live-host` command pre-filled with the harness. Everything remains labeled operator attestation, never independent verification. The stale-plugin verdict now names the precise update path (`claude plugin marketplace update trust-no-agent`) instead of only pointing at a docs section — and still never writes the shared plugin cache itself.
+
+
 - **pi/omp trust-boundary proof is runtime-honest (T06).** On node 20 the v1.1.1 proof died at import time and still printed green for the negative security checks — "the malicious module never executes" was vacuously true because nothing executed at all. The proof now probes TypeScript-import capability mechanically: on an unsupported runtime pi/omp report a loudly labeled `inconclusive` state (exit 2, never ALL PASS) naming the requirement (node >= 22.18 or 24+, documented in `docs/platform-matrix.md`); a child that fails to start on a supported runtime fails the harness case and the negative checks are labeled inconclusive rather than vacuously green. On node 24 the full pi/omp/dsh proof runs unchanged: the project-controlled module never executes, the trusted runtime still serves recommendations, project-controlled output is absent.
 
 

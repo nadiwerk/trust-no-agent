@@ -5,7 +5,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { detectHarnessFamilies, hasDshProfileAt, inspectLayerReadiness, formatLayerReadiness, installationReadinessVerdict } from './onboarding.mjs';
-import { readLiveHostProof } from './live-host-proof.mjs';
+import { readLiveHostProof, proofRunbook, formatProofRunbook } from './live-host-proof.mjs';
 import { adapterVerdict } from './doctor-checks.mjs';
 
 const READINESS_HARNESSES = ['opencode', 'omp', 'pi', 'dsh', 'devin', 'antigravity', 'gemini', 'claude', 'codex'];
@@ -228,6 +228,13 @@ export function renderHarnessReadinessMatrix(entries, { readinessHarness, adapte
     const lines = formatLayerReadiness(entry.rows, { adapterSelfTest, liveHostProof: entry.proof });
     out.push('    Readiness (required layers):');
     out.push(...lines.slice(1));
+    // T07: an unattested live host is not a defect — but silence is how it
+    // stays unattested forever (measured upstream: two harnesses never got
+    // their proof because the operator had to assemble the steps). The exact
+    // harness-specific runbook prints inline; labeling stays operator-proof.
+    if (entry.proof.state !== 'operator-attested') {
+      out.push(...formatProofRunbook(proofRunbook(entry.harness)));
+    }
   }
   return out;
 }
