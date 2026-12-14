@@ -28,7 +28,7 @@
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { classifyAction, SHELL_TOOLS, matchesAnyCommand, approvalKeyFor } from './action-gate.mjs';
-import { validateApproval, consumeApproval, validateIn, consumeIn } from './action-approval.mjs';
+import { validateApproval, consumeApproval, validateIn, consumeIn, wouldDenyCommand } from './action-approval.mjs';
 import { automationAuthorization, actionVerb, selfAssignsProof } from './automation-auth.mjs';
 import { TEST_RUN, TEST_SKIP_LAUNDER } from './test-runners.mjs';
 
@@ -188,7 +188,7 @@ export function decideBefore({ dir, tool = '', args = {}, env = process.env, con
   if (!approval.valid) {
     // key.key, not the raw command: file-tool actions have no command string —
     // their synthetic key IS the exact spelling the preparer accepts.
-    let signoff = `sign-off missing/invalid: ${approval.reason ?? 'no approval'} — prepare with: node scripts/would-deny.mjs --prepare-approval ${JSON.stringify(key.key)} in ${target}`;
+    let signoff = `sign-off missing/invalid: ${approval.reason ?? 'no approval'} — prepare with: ${wouldDenyCommand(`--prepare-approval ${JSON.stringify(key.key)}`)} in ${target}`;
     // Composition honesty (v1.1.2 T05): when the approval IS present but
     // already consumed, the plausible cause is not carelessness but a second
     // approval-consuming hook firing after the first — measured live on real
@@ -257,7 +257,7 @@ export async function decideBeforeWith(store, { tool = '', args = {}, cwd = '' }
     return { allow: false, reason: `irreversible action (${key.hit}) approval consumption failed (${consumed.reason}) — denied` };
   }
   const missing = [];
-  if (!approval.valid) missing.push(`sign-off missing/invalid: ${approval.reason ?? 'no approval'} — prepare with: node scripts/would-deny.mjs --prepare-approval ${JSON.stringify(key.key)}`);
+  if (!approval.valid) missing.push(`sign-off missing/invalid: ${approval.reason ?? 'no approval'} — prepare with: ${wouldDenyCommand(`--prepare-approval ${JSON.stringify(key.key)}`)}`);
   if (!evidenceFresh) missing.push('evidence missing/stale: run node scripts/record-test-evidence.mjs --run <test command>');
   return { allow: false, reason: `irreversible action (${key.hit}) — ${missing.join('; ')}` };
 }

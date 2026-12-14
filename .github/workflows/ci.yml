@@ -385,6 +385,9 @@ jobs:
       - name: OpenCode plugin payload migration
         run: node scripts/opencode-plugin-refresh.test.mjs
 
+      - name: Proof-instruction honesty
+        run: node scripts/proof-instruction-honesty.test.mjs
+
       - name: Readiness verdict separation
         run: node scripts/readiness-verdicts.test.mjs
 

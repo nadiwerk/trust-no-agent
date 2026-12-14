@@ -29,7 +29,22 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, closeSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** Operator-facing approval instructions must name a REAL executable in the
+ * current installation (v1.1.3 T04, upstream P1): v1.1.2 taught operators
+ * `node scripts/would-deny.mjs …` — a project-relative path that does not
+ * exist in any adopter, surfacing as a papercut at the exact moment the
+ * operator tries to approve a gated action. The canonical executable is the
+ * sibling of this very module in every layout (repo, installed runtime,
+ * plugin cache), so the instruction self-resolves by construction — and a
+ * project-local shim is NEVER preferred, because project-controlled bytes are
+ * data-only for user-level hooks. */
+const APPROVAL_CLI = join(dirname(fileURLToPath(import.meta.url)), 'would-deny.mjs');
+export function wouldDenyCommand(args = '') {
+  return `node ${JSON.stringify(APPROVAL_CLI)}${args ? ` ${args}` : ''}`;
+}
 
 export const APPROVAL_MAX_AGE_MS = 10 * 60 * 1000;
 const CLOCK_SKEW_MS = 60 * 1000;

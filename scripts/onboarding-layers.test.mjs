@@ -29,6 +29,7 @@
 import { spawnSync } from 'node:child_process';
 import { prepareApproval, recordApproval } from './action-approval.mjs';
 import { gitSpawn } from './test-fixtures/hermetic-git.mjs';
+import { moduleClosureNames } from './payload-closure.mjs';
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -282,7 +283,7 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     mkdirSync(join(repo, 'veto-hooks', 'pi'), { recursive: true });
     mkdirSync(join(repo, 'plugin', 'scripts'), { recursive: true });
     writeFileSync(join(repo, 'veto-hooks', 'pi', 'tna-veto.ts'), 'export const x = 1;\n');
-    for (const file of ['onboarding.mjs', 'onboarding-stamp.mjs', 'ownership-registry.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs', 'upgrade-migration.mjs']) {
+    for (const file of moduleClosureNames(join(HERE, 'onboarding.mjs')).names) {
       writeFileSync(join(repo, 'plugin', 'scripts', file), readFileSync(join(ROOT, 'scripts', file), 'utf8'));
     }
     const proj = join(dir, 'proj');

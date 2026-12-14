@@ -115,8 +115,13 @@ function fixture(prefix) {
 {
   // D3: valid current attestation → operator-attested, labeled, no runbook needed
   const fx = fixture('tna-t07-current-');
-  // The stamp's router version must match: read it from the canonical checkout.
-  const version = readFileSync(join(HERE, '..', '.trust', 'tna-version'), 'utf8').trim();
+  // The stamp's router version must match the installer's own derivation —
+  // readRouterVersion() reasons from CHANGELOG/VERSION/plugin manifests, all
+  // version-controlled. v1.1.3 T04 hermeticity fix: the pre-fix test read
+  // .trust/tna-version — install state that is gitignored and absent in every
+  // fresh clone, so the test crashed ENOENT before evaluating anything.
+  const { readRouterVersion } = await import('./onboarding.mjs');
+  const version = readRouterVersion();
   writeFileSync(join(fx.proj, '.trust', 'tna-version'), `${version}\n`);
   writeFileSync(join(fx.proj, '.trust', 'live-proof.md'), 'proof notes\n');
   writeFileSync(join(fx.proj, '.trust', 'live-host-proof.json'), JSON.stringify({

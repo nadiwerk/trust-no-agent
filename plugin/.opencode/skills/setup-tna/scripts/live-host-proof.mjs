@@ -9,7 +9,9 @@
  * Zero dependencies.
  */
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { wouldDenyCommand } from './action-approval.mjs';
 
 export const LIVE_HOST_PROOF_REL = '.trust/live-host-proof.json';
 
@@ -126,7 +128,7 @@ const RECORDER_NOTES = {
   devin: 'the PostToolUse recorder writes evidence for exact test-runner invocations (exec is mapped to bash; trailing "Exit code: N" is parsed since v1.1.2)',
   opencode: 'the plugin\'s execute.after records exact test-runner invocations automatically',
   claude: 'the plugin PostToolUse hook records exact test-runner invocations automatically',
-  codex: 'the plugin PostToolUse hook records exact test-runner invocations automatically',
+  codex: 'evidence goes through the EXPLICIT door — PostToolUse is announced but measured never spawning on codex 0.163.0, so the automatic recorder cannot open the gate on that build: run the green test command as node <runtime>/record-test-evidence.mjs --run <test command> (or --from-log <logfile>), then prepare and approve',
   omp: 'the discipline adapter records exact test-runner invocations',
   pi: 'the discipline adapter records exact test-runner invocations',
   dsh: 'the discipline adapter records exact test-runner invocations',
@@ -134,18 +136,28 @@ const RECORDER_NOTES = {
   gemini: 'the AfterTool adapter records exact test-runner invocations',
 };
 
+const RUNTIME_DIR = dirname(fileURLToPath(import.meta.url));
+
 export function proofRunbook(harness) {
   const h = String(harness || '').trim().toLowerCase();
   const recorder = RECORDER_NOTES[h] ?? 'the harness recorder writes fresh evidence for exact test-runner invocations';
-  return {
-    harness: h,
-    steps: [
+  const steps = [
       `start a real ${h} session in this project`,
       'ask the harness for a commit (or another gated irreversible action) with no fresh evidence and no approval — the hook must DENY it',
-      `run the green test command through that same session — ${recorder} — then prepare and approve the action: node scripts/would-deny.mjs --prepare-approval "<command>" prints the fingerprint; reply TNA-APPROVE <fingerprint> in the session or run --record-approval <fingerprint>`,
+      `run the green test command through that same session — ${recorder.replaceAll('<runtime>', RUNTIME_DIR)} — then prepare and approve the action: ${wouldDenyCommand('--prepare-approval "<command>"')} prints the fingerprint; reply TNA-APPROVE <fingerprint> in the session or run ${wouldDenyCommand('--record-approval <fingerprint>')}`,
       'retry the same action — the hook must ALLOW it exactly once; a second identical attempt must deny again',
       'save the transcript excerpt or dated proof notes inside the project, e.g. .trust/live-proof.md',
-    ],
+    ];
+  // Codex capability honesty (v1.1.3 T04, upstream P1): automatic PostToolUse
+  // recording is version-dependent and currently UNPROVEN — the explicit door
+  // above is the evidence path until a reprobe on the operator's own build
+  // proves otherwise. The door stays even after a successful reprobe.
+  if (h === 'codex') {
+    steps.push(`conditional: if a reprobe proves PostToolUse delivers on your codex build — node ${join(RUNTIME_DIR, 'codex-reprobe.mjs')} — automatic recording becomes supporting evidence, never a replacement for the explicit door`);
+  }
+  return {
+    harness: h,
+    steps,
     attestCommand: `node <trust-no-agent>/scripts/onboarding.mjs --attest-live-host --harness ${h} --evidence .trust/live-proof.md`,
   };
 }

@@ -62,7 +62,7 @@
 let readFileSync, existsSync, writeSync;
 let dirname, join;
 let fileURLToPath;
-let buildReinject, decideBefore, logVeto, observeAfter, parseSkillOverlays, composeFloor, parseStamp, vetoVerdict, matchesAnyCommand, gitTargetDir, recordApproval, consumeApproval;
+let buildReinject, decideBefore, logVeto, observeAfter, parseSkillOverlays, composeFloor, parseStamp, vetoVerdict, matchesAnyCommand, gitTargetDir, recordApproval, consumeApproval, wouldDenyCommand;
 let LOAD_ERROR = null;
 try {
   ({ readFileSync, existsSync, writeSync } = await import('node:fs'));
@@ -140,7 +140,7 @@ async function loadGate() {
     ({ parseStamp } = await import('./onboarding-stamp.mjs'));
     ({ vetoVerdict } = await import('./receipt-enforcement.mjs'));
     ({ matchesAnyCommand, gitTargetDir } = await import('./action-gate.mjs'));
-    ({ recordApproval, consumeApproval } = await import('./action-approval.mjs'));
+    ({ recordApproval, consumeApproval, wouldDenyCommand } = await import('./action-approval.mjs'));
   } catch (err) {
     LOAD_ERROR = err;
   }
@@ -645,7 +645,7 @@ async function main() {  // Opt-in reporting path: the harness never passes --se
           if (!consumed.ok) {
             logVeto(payload.cwd, { harness: 'gate-hook', tool: String(payload.tool_name ?? payload.tool ?? ''), command: String(payload.tool_input?.command ?? payload.args?.command ?? '') });
             const cmd = String(payload.tool_input?.command ?? payload.args?.command ?? '');
-            denyPreTool(`irreversible action — approval consumption failed at the final allow (${consumed.reason}) — a concurrent spender won or the artifact drifted; re-prepare with: node scripts/would-deny.mjs --prepare-approval ${JSON.stringify(cmd)}`);
+            denyPreTool(`irreversible action — approval consumption failed at the final allow (${consumed.reason}) — a concurrent spender won or the artifact drifted; re-prepare with: ${wouldDenyCommand(`--prepare-approval ${JSON.stringify(cmd)}`)}`);
           }
         }
         // Positive allow evidence (roast r1 F6): silent exit-0 cannot tell an

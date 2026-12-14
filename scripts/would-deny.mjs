@@ -23,7 +23,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyAction, matchesAnyCommand, gitTargetDir, approvalKeyFor } from './action-gate.mjs';
-import { prepareApproval, recordApproval, validateApproval } from './action-approval.mjs';
+import { prepareApproval, recordApproval, validateApproval, wouldDenyCommand } from './action-approval.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -67,7 +67,7 @@ export function wouldDeny(command, { evidence, cwd = process.cwd() } = {}) {
     return { denied: false, target, reason: `irreversible action (${key.hit}) has a valid approval (${approval.fingerprint}) and fresh evidence — the gate would open once`, opens: null };
   }
   const missing = [];
-  if (!approval.valid) missing.push('sign-off via node scripts/would-deny.mjs --prepare-approval');
+  if (!approval.valid) missing.push(`sign-off via ${wouldDenyCommand('--prepare-approval')}`);
   if (!evidenceFresh) missing.push('a fresh test pass via node scripts/record-test-evidence.mjs');
   return {
     denied: true,
@@ -131,7 +131,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (mode === '--prepare-approval') {
     const command = argv.slice(1).join(' ').trim();
     if (!command) {
-      console.error('usage: node scripts/would-deny.mjs --prepare-approval "<command>"');
+      console.error(`usage: ${wouldDenyCommand('--prepare-approval "<command>"')}`);
       process.exit(2);
     }
     const r = prepareApprovalCli(command, { cwd: process.cwd() });
@@ -153,7 +153,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (mode === '--record-approval') {
     const fingerprint = String(argv[1] ?? '').trim();
     if (!fingerprint) {
-      console.error('usage: node scripts/would-deny.mjs --record-approval <fingerprint>');
+      console.error(`usage: ${wouldDenyCommand('--record-approval <fingerprint>')}`);
       process.exit(2);
     }
     const r = recordApprovalCli(fingerprint, { cwd: process.cwd() });
@@ -167,9 +167,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 
   const command = argv.join(' ').trim();
   if (!command) {
-    console.error('usage: node scripts/would-deny.mjs "<command>"');
-    console.error('       node scripts/would-deny.mjs --prepare-approval "<command>"');
-    console.error('       node scripts/would-deny.mjs --record-approval <fingerprint>');
+    console.error(`usage: ${wouldDenyCommand('"<command>"')}`);
+    console.error(`       ${wouldDenyCommand('--prepare-approval "<command>"')}`);
+    console.error(`       ${wouldDenyCommand('--record-approval <fingerprint>')}`);
     process.exit(2);
   }
   const { denied, reason, opens } = wouldDeny(command, { cwd: process.cwd() });

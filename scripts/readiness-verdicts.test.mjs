@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { moduleClosureNames } from './payload-closure.mjs';
 import { baseFixture, runOnboarding } from './test-fixtures/readiness.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -202,7 +203,7 @@ const isolatedEnv = (dir) => {
   const dir = mkdtempSync(join(tmpdir(), 'tna-rv10-versionless-'));
   const payloadScripts = join(dir, 'payload', 'scripts');
   mkdirSync(payloadScripts, { recursive: true });
-  for (const file of ['onboarding.mjs', 'onboarding-stamp.mjs', 'ownership-registry.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs', 'upgrade-migration.mjs']) {
+  for (const file of moduleClosureNames(join(HERE, 'onboarding.mjs')).names) {
     writeFileSync(join(payloadScripts, file), readFileSync(join(HERE, file), 'utf8'));
   }
   mkdirSync(join(dir, '.trust'), { recursive: true });

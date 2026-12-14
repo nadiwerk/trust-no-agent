@@ -33,6 +33,7 @@
 import { existsSync, readdirSync, readFileSync, mkdirSync, copyFileSync, lstatSync } from 'node:fs';
 import { join, dirname, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { moduleClosureNames } from './payload-closure.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
@@ -160,6 +161,40 @@ const PAYLOAD_MAP = [
 for (const file of ['reinject.mjs', 'resume-brief.mjs', 'onboarding-stamp.mjs', 'ownership-registry.mjs', 'hook-composition.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs', 'upgrade-migration.mjs']) {
   for (const prefix of ['plugin/scripts', 'scripts']) {
     PAYLOAD_MAP.push([`${prefix}/${file}`, join(ROOT, 'scripts', file)]);
+  }
+}
+
+// The nested installer surface (`scripts/` inside the payload) is the union
+// of the paired skill-interface modules above and the DERIVED import closure
+// of the installer entry — the closure half is computed, never hand-written.
+// v1.1.3 T04 measured the hole: live-host-proof.mjs (paired) gained a static
+// dependency on action-approval.mjs (not paired), nothing propagated it, and
+// every packaged install crashed at module load while byte-drift stayed
+// green — the remembered list cannot see a dependency edge. overlay-registry
+// (lazy import on the mapping path) was the same latent class pre-v1.1.2.
+{
+  const { names, missing } = moduleClosureNames(join(ROOT, 'scripts', 'onboarding.mjs'));
+  if (missing.length) {
+    console.error(`sync-payloads: installer closure has unresolvable imports: ${missing.slice(0, 4).join('; ')}`);
+    process.exit(1);
+  }
+  // Non-vacuity floor: a closure this small means the extraction regexes in
+  // payload-closure broke — the walk would silently ship a shrinking payload
+  // map (the vacuous-pin class, eval.mjs readmeRows). The installer entry
+  // transitively reaches the readiness/opencode/migration modules; fewer
+  // than 8 is never a true closure of onboarding.mjs.
+  if (names.length < 8) {
+    console.error(`sync-payloads: installer closure is vacuously small (${names.length} modules) — the extraction regexes are suspect`);
+    process.exit(1);
+  }
+  const nestedCovered = new Set(
+    PAYLOAD_MAP.filter(([dest]) => dest.startsWith('scripts/')).map(([dest]) => dest.slice('scripts/'.length)),
+  );
+  for (const file of names) {
+    if (file === 'onboarding.mjs') continue; // already shipped at both surfaces
+    if (!nestedCovered.has(file)) {
+      PAYLOAD_MAP.push([`scripts/${file}`, join(ROOT, 'scripts', file)]);
+    }
   }
 }
 
