@@ -23,7 +23,7 @@ import { createInterface } from 'node:readline';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { COMPONENTS, serializeStamp, parseStamp } from './onboarding-stamp.mjs';
-import { writeLiveHostProof, readLiveHostProof, formatLiveHostProof, terminalSafeText } from './live-host-proof.mjs';
+import { writeLiveHostProof, readLiveHostProof, formatLiveHostProof, terminalSafeText, proofRunbook, formatProofRunbook } from './live-host-proof.mjs';
 import { pluginHarnessLayerState } from './plugin-readiness.mjs';
 import { openCodeVetoInstallPlan } from './opencode-wiring.mjs';
 import { normalizePathKey, ownershipRegistryPath, readOwnershipRegistry, serializeOwnershipRegistry, runOwnershipCli } from './ownership-registry.mjs';
@@ -349,7 +349,7 @@ export function tnaRuntimeDir() { return join(homedir(), '.tna'); }
 // would-deny (the only approval prepare/record channel) and doctor plus its
 // transitive closure — pinned by onboarding-layers AC6o, which scans the
 // installed modules' instructions and fails on any unresolvable reference.
-const GATE_RUNTIME = ['gate-hook', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'ownership-registry', 'live-host-proof', 'plugin-readiness', 'codex-readiness', 'opencode-wiring', 'upgrade-migration', 'receipt-enforcement', 'action-gate', 'action-approval', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals', 'would-deny', 'doctor', 'doctor-checks', 'harness-readiness-matrix', 'known-failures', 'corrective-tier', 'ledger-audit'];
+const GATE_RUNTIME = ['gate-hook', 'gate-meter', 'hook-composition', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'ownership-registry', 'live-host-proof', 'plugin-readiness', 'codex-readiness', 'opencode-wiring', 'upgrade-migration', 'receipt-enforcement', 'action-gate', 'action-approval', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals', 'would-deny', 'doctor', 'doctor-checks', 'harness-readiness-matrix', 'known-failures', 'corrective-tier', 'ledger-audit'];
 
 function tnaAdapterPairs(harness) {
   const tna = tnaRuntimeDir();
@@ -1362,7 +1362,7 @@ export function installationReadinessVerdict(rows) {
  * verdict; live-host proof is a separate dimension and is either unattested
  * or operator-attested — never silently treated as independent verification.
  */
-export function formatLayerReadiness(rows, { adapterSelfTest = 'not run', liveHostProof = null } = {}) {
+export function formatLayerReadiness(rows, { adapterSelfTest = 'not run', liveHostProof = null, harness = '' } = {}) {
   const lines = ['  Readiness (required layers):'];
   for (const row of rows) lines.push(`    ${row.label}: ${row.state}${row.reason && row.state !== 'active' ? ` — ${terminalSafeText(row.reason)}` : ''}`);
   lines.push(`    adapter self-test: ${adapterSelfTest} — adapter-level evidence only, not live host proof`);
@@ -1372,6 +1372,17 @@ export function formatLayerReadiness(rows, { adapterSelfTest = 'not run', liveHo
   const installation = installationReadinessVerdict(rows);
   lines.push(`    installation readiness: ${installation.detail}`);
   lines.push(`    Overall: installation readiness ${installation.summary}; live host proof ${proof.state}`);
+  // T09 (measured end-to-end 2026-12-14): the refresh receipt composes through
+  // THIS formatter, never through the doctor's matrix renderer — so the T07
+  // runbook lived only in doctor and the post-upgrade operator, the person who
+  // most needs the proof next steps, never saw them. The runbook belongs to
+  // the shared readiness surface: every receipt and the matrix alike. It stays
+  // labeled operator attestation, and an unknown harness gets no runbook —
+  // "start a real unknown session" would be noise, not guidance.
+  const h = String(harness || '').trim().toLowerCase();
+  if (h && h !== 'unknown' && proof.state !== 'operator-attested') {
+    lines.push(...formatProofRunbook(proofRunbook(h)));
+  }
   return lines;
 }
 
@@ -2243,7 +2254,7 @@ async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = ''
     if (components.floor) console.log(`  Skills: ${skillsCopied.length} installed, ${skillsSkipped.length} already present (left untouched).`);
     const readinessRows = inspectLayerReadiness({ cwd, harness, components });
     const liveHostProof = readLiveHostProof(cwd, { harness, expectedVersion: routerVersion });
-    const readinessLines = formatLayerReadiness(readinessRows, { adapterSelfTest: components.hooks ? 'not run by installer' : 'not run — hooks declined', liveHostProof });
+    const readinessLines = formatLayerReadiness(readinessRows, { adapterSelfTest: components.hooks ? 'not run by installer' : 'not run — hooks declined', liveHostProof, harness });
     printReceipt({ components, routerVersion, harness, stamped: true, mapResult, hooksPathSet, repositoryHooks, consentSource, layers: layersLine, readinessLines, readinessRows });
     return 0;
   } catch (e) {
@@ -2323,7 +2334,7 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
   const refreshReadinessRows = inspectLayerReadiness({ cwd, harness: existing.harness, components: existing.components });
   const refreshHarnessState = harnessEnforcementState(refreshReadinessRows, existing.components);
   const refreshLiveHostProof = readLiveHostProof(cwd, { harness: existing.harness, expectedVersion: routerVersion });
-  const refreshReadinessLines = formatLayerReadiness(refreshReadinessRows, { adapterSelfTest: 'not run by refresh', liveHostProof: refreshLiveHostProof });
+  const refreshReadinessLines = formatLayerReadiness(refreshReadinessRows, { adapterSelfTest: 'not run by refresh', liveHostProof: refreshLiveHostProof, harness: existing.harness });
   // The receipt presents the freshly re-evaluated state, never the stale
   // record it just replaced — after this line 'unverified' cannot appear in
   // a refresh receipt, because refresh itself is the evaluation.

@@ -225,16 +225,12 @@ export function renderHarnessReadinessMatrix(entries, { readinessHarness, adapte
       continue;
     }
     out.push(`  ${entry.harness}: installation readiness ${entry.installation.summary}; live host proof ${entry.proof.state}`);
-    const lines = formatLayerReadiness(entry.rows, { adapterSelfTest, liveHostProof: entry.proof });
+    const lines = formatLayerReadiness(entry.rows, { adapterSelfTest, liveHostProof: entry.proof, harness: entry.harness });
     out.push('    Readiness (required layers):');
     out.push(...lines.slice(1));
-    // T07: an unattested live host is not a defect — but silence is how it
-    // stays unattested forever (measured upstream: two harnesses never got
-    // their proof because the operator had to assemble the steps). The exact
-    // harness-specific runbook prints inline; labeling stays operator-proof.
-    if (entry.proof.state !== 'operator-attested') {
-      out.push(...formatProofRunbook(proofRunbook(entry.harness)));
-    }
+    // T09: the runbook moved INTO formatLayerReadiness — the refresh receipt
+    // composes through that formatter too, and the doctor/matrix must not
+    // print it twice. Labeling stays operator-proof either way.
   }
   return out;
 }

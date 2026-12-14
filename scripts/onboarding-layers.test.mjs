@@ -512,12 +512,14 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     const runtime = scan.groups.find((g) => g.harness === 'tna-runtime');
     const missingGateHook = join(home, '.tna', 'plugin', 'scripts', 'gate-hook.mjs');
     const missingReinject = join(home, '.tna', 'scripts', 'reinject.mjs');
-    // 37 = one row per GATE_RUNTIME module (36) + the scripts/reinject row.
+    // 39 = one row per GATE_RUNTIME module (38) + the scripts/reinject row.
     // The count is the hand-written install contract — growing GATE_RUNTIME
     // without updating it fails here, deliberately (2026-12-12: +7 for the
-    // denial-text closure — would-deny, doctor and its transitive deps).
+    // denial-text closure — would-deny, doctor and its transitive deps;
+    // 2026-12-14: +2 for the T09 install-closure repair — hook-composition and
+    // gate-meter, the modules the end-to-end smoke test measured missing).
     check('T02a runtime evidence makes every required missing runtime file visible',
-      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 37,
+      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 39,
       JSON.stringify(runtime ?? null).slice(0, 500));
     check('T02b missing runtime rows carry their exact destination paths',
       Boolean(runtime) && runtime.adapters.some((a) => a.state === 'missing' && a.path === missingGateHook)

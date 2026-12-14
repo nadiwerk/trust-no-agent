@@ -367,6 +367,12 @@ jobs:
       - name: Live-host proof runbook ergonomics
         run: node scripts/live-host-proof-runbook.test.mjs
 
+      - name: Install-closure guard
+        run: node scripts/install-closure.test.mjs
+
+      - name: Upgrade smoke end-to-end
+        run: node scripts/upgrade-smoke.test.mjs
+
       - name: Onboarding install-state honesty
         run: node scripts/onboarding-install-state.test.mjs
 
