@@ -713,56 +713,105 @@ function installSkills(dir, { onlyMissing = true, tx = null, refresh = false, ad
   // replace; anything else is reported and left alone (2026-12-07: refresh
   // answered "already current" while 7 opencode skills were silently stale).
   const registry = refresh ? readOwnershipRegistry().registry : null;
+  const results = { copied, skipped, refreshed, reRegistered };
+  const enumerated = new Set();
+  const installOne = (name, from) => {
+    enumerated.add(name);
+    const to = join(dir, name);
+    if (existsSync(to)) {
+      if (!refresh) { skipped.push({ name, reason: 'already present' }); return; }
+      const record = registry?.resources?.[dirResourceKey(to)];
+      if (record) {
+        // Three-way ownership migration repair (v1.1.2 T03, upstream P1):
+        // after a mixed/manual repair the installed bytes can be exactly the
+        // shipped canonical bytes while the recorded hash is still the old
+        // release's — the copy was never user-modified, yet every future
+        // refresh misclassifies it as customized and refuses it forever.
+        // Compare against BOTH references: canonical bytes re-register (the
+        // record heals, nothing is replaced), recorded bytes refresh, and
+        // bytes differing from both stay preserved as customized.
+        const installedHash = dirHash(to);
+        const shippedHash = dirHash(from);
+        if (installedHash === shippedHash) {
+          if (record.hash !== shippedHash) reRegistered.push(to);
+          else skipped.push({ name, reason: 'already current' });
+          return;
+        }
+        if (installedHash === record.hash) {
+          rmSync(to, { recursive: true, force: true });
+          copyTree(from, to, tx);
+          refreshed.push(to);
+          return;
+        }
+        skipped.push({ name, reason: 'modified locally — left untouched' });
+        return;
+      }
+      if (adoptLegacy) {
+        rmSync(to, { recursive: true, force: true });
+        copyTree(from, to, tx);
+        refreshed.push(to);
+        return;
+      }
+      skipped.push({ name, reason: 'unregistered — left untouched (adopt with --adopt-legacy-skills)' });
+      return;
+    }
+    copyTree(from, to, tx);
+    copied.push(to);
+  };
   for (const category of readdirSync(source, { withFileTypes: true })) {
     if (!category.isDirectory()) continue;
     const categoryDir = join(source, category.name);
     for (const entry of readdirSync(categoryDir, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
-      const from = join(categoryDir, entry.name);
-      if (!existsSync(join(from, 'SKILL.md'))) continue;
-      const to = join(dir, entry.name);
-      if (existsSync(to)) {
-        if (!refresh) { skipped.push({ name: entry.name, reason: 'already present' }); continue; }
-        const record = registry?.resources?.[dirResourceKey(to)];
-        if (record) {
-          // Three-way ownership migration repair (v1.1.2 T03, upstream P1):
-          // after a mixed/manual repair the installed bytes can be exactly the
-          // shipped canonical bytes while the recorded hash is still the old
-          // release's — the copy was never user-modified, yet every future
-          // refresh misclassifies it as customized and refuses it forever.
-          // Compare against BOTH references: canonical bytes re-register (the
-          // record heals, nothing is replaced), recorded bytes refresh, and
-          // bytes differing from both stay preserved as customized.
-          const installedHash = dirHash(to);
-          const shippedHash = dirHash(from);
-          if (installedHash === shippedHash) {
-            if (record.hash !== shippedHash) reRegistered.push(to);
-            else skipped.push({ name: entry.name, reason: 'already current' });
-            continue;
-          }
-          if (installedHash === record.hash) {
-            rmSync(to, { recursive: true, force: true });
-            copyTree(from, to, tx);
-            refreshed.push(to);
-            continue;
-          }
-          skipped.push({ name: entry.name, reason: 'modified locally — left untouched' });
-          continue;
-        }
-        if (adoptLegacy) {
-          rmSync(to, { recursive: true, force: true });
-          copyTree(from, to, tx);
-          refreshed.push(to);
-          continue;
-        }
-        skipped.push({ name: entry.name, reason: 'unregistered — left untouched (adopt with --adopt-legacy-skills)' });
-        continue;
-      }
-      copyTree(from, to, tx);
-      copied.push(to);
+      if (!existsSync(join(categoryDir, entry.name, 'SKILL.md'))) continue;
+      installOne(entry.name, join(categoryDir, entry.name));
     }
   }
-  return { copied, skipped, refreshed, reRegistered };
+  // Packaged self-resolution (v1.1.3 T01, upstream P0): the payload cannot
+  // carry a recursive copy of itself at skills/meta/setup-tna, so category
+  // enumeration never sees the installer's own skill — in every deployed
+  // layout (packaged nested payload, flat cache copy, installed adopter copy
+  // used as the installer source) setup-tna was silently absent from install
+  // AND refresh accounting. Yet the payload root IS byte-identical to
+  // skills/meta/setup-tna in the source tree (measured: diff -rq empty), so
+  // the canonical self payload is always present — resolve it explicitly.
+  // Exactly-once: self-resolution only fires when enumeration did not yield
+  // setup-tna. Safe against self-overwrite: when the destination IS the
+  // running payload, installed == shipped trivially, so the destructive
+  // refresh branch is unreachable and the copy heals/reports in place.
+  if (!enumerated.has('setup-tna')) {
+    const selfRoot = setupTnaSelfPayload();
+    if (selfRoot) {
+      installOne('setup-tna', selfRoot);
+    } else {
+      results.selfPayloadUnaccounted = ROOT;
+    }
+  }
+  return results;
+}
+
+/** ROOT is the canonical setup-tna self payload when it carries the skill
+ * markers itself — SKILL.md naming setup-tna, VERSION, and the installer.
+ * Deployed payloads are byte-identical to skills/meta/setup-tna (measured);
+ * a source-checkout root has none of these markers, so detection never fires
+ * where category enumeration already covers the skill. Returns null when the
+ * markers are absent OR INCOMPLETE — a partial payload is damage, not layout. */
+function setupTnaSelfPayload() {
+  const skillMd = join(ROOT, 'SKILL.md');
+  const version = join(ROOT, 'VERSION');
+  const installer = join(ROOT, 'scripts', 'onboarding.mjs');
+  if (!existsSync(skillMd) || !existsSync(version) || !existsSync(installer)) return null;
+  try {
+    if (readFileSync(skillMd, 'utf8').slice(0, 2000).includes('setup-tna')) return ROOT;
+  } catch { /* an unreadable SKILL.md is not a valid self payload */ }
+  return null;
+}
+
+/** True when the payload carries some but not all self markers — distinguishable
+ * damage from a source checkout, which carries none of them at all. */
+function setupTnaSelfPayloadDamaged() {
+  const present = [join(ROOT, 'SKILL.md'), join(ROOT, 'VERSION'), join(ROOT, 'scripts', 'onboarding.mjs')].map((p) => existsSync(p));
+  return present.some(Boolean) && !setupTnaSelfPayload();
 }
 
 /** Recursive copy (Node has no copyDirSync). Files only — skills carry no links. */
@@ -2036,6 +2085,7 @@ function installLayers({ cwd, harness, components, refresh, adoptLegacy = false,
   const skillsReRegistered = [];
   const skillsShared = [];
   const skillsMissingSource = [];
+  const skillsSelfUnaccounted = [];
   if (components.floor) {
     if (skillsDirsFor(harness, cwd).length === 0) {
       const note = skillsNoteFor(harness);
@@ -2044,6 +2094,7 @@ function installLayers({ cwd, harness, components, refresh, adoptLegacy = false,
     for (const dir of skillsDirsFor(harness, cwd)) {
       const r = installSkills(dir, { tx, refresh, adoptLegacy });
       if (r.missingSource) { skillsMissingSource.push(r.missingSource); continue; }
+      if (r.selfPayloadUnaccounted) { skillsSelfUnaccounted.push(r.selfPayloadUnaccounted); continue; }
       const shared = !normalizePathKey(dir).startsWith(`${normalizePathKey(cwd)}/`);
       for (const p of r.copied) { skillsCopied.push(p); if (shared) skillsShared.push(p); }
       // Refreshed copies were written by this install, so they register and
@@ -2052,8 +2103,8 @@ function installLayers({ cwd, harness, components, refresh, adoptLegacy = false,
       for (const p of r.reRegistered || []) { skillsReRegistered.push(p); if (shared) skillsShared.push(p); }
       for (const n of r.skipped) { skillsSkipped.push(n.name); if (shared) skillsShared.push(join(dir, n.name)); }
       if (r.copied.length) console.log(`Skills: ${r.copied.length} installed into ${dir}.`);
-      if (r.refreshed?.length) console.log(`Skills: ${r.refreshed.length} refreshed in ${dir} (replaced with the shipped copy).`);
-      if (r.reRegistered?.length) console.log(`Skills: ${r.reRegistered.length} re-registered in ${dir} (bytes already canonical — ownership record healed).`);
+      if (r.refreshed?.length) console.log(`Skills: ${r.refreshed.length} refreshed in ${dir} (replaced with the shipped copy): ${r.refreshed.map((p) => basename(p)).sort().join(', ')}.`);
+      if (r.reRegistered?.length) console.log(`Skills: ${r.reRegistered.length} re-registered in ${dir} (bytes already canonical — ownership record healed): ${r.reRegistered.map((p) => basename(p)).sort().join(', ')}.`);
       for (const n of r.skipped) console.log(`Skills: skipped ${n.name} in ${dir} — ${n.reason}.`);
     }
     // A payload install (running from ~/.dsh/skills/setup-tna/) has no skills/
@@ -2061,6 +2112,18 @@ function installLayers({ cwd, harness, components, refresh, adoptLegacy = false,
     // no-op this check exists to prevent (dsh fix-list #10).
     if (skillsMissingSource.length) {
       throw new Error(`missing required skills source: ${skillsMissingSource[0]}`);
+    }
+    // v1.1.3 T01 (upstream P0): setup-tna itself was never enumerated in any
+    // deployed layout, so installs and refreshes silently omitted the
+    // installer's own skill. When neither category enumeration nor
+    // self-resolution can account for it, the payload is incomplete or damaged
+    // — fail loudly with the repair path instead of implying full coverage.
+    if (skillsSelfUnaccounted.length) {
+      const at = skillsSelfUnaccounted[0];
+      const detail = setupTnaSelfPayloadDamaged()
+        ? `the packaged self payload at ${at} is damaged — some of SKILL.md/VERSION/scripts/onboarding.mjs are missing or unreadable`
+        : `the payload at ${at} carries no enumerable setup-tna skill and is not a valid self payload`;
+      throw new Error(`setup-tna self payload unaccounted: ${detail}. Repair: reinstall the plugin or re-run from the canonical packaged entrypoint (<plugin-cache>/.agents/skills/setup-tna/scripts/onboarding.mjs) or a full source checkout.`);
     }
   }
   if (missingAdapters.length) {
