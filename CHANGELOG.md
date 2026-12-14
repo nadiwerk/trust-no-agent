@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-13
+
+Packaged-install/runtime hardening patch release closing the upstream v1.1.2
+gap report — measured in a real multi-harness adopter (Devin CLI, OpenCode,
+Claude Code, dormant pi/omp/dsh copies) that reached full conformity only
+after manual repair. Every gap is fixed in the installer/runtime itself with
+fail-first regression witnesses, so a correct install or `--refresh` now
+reaches full installation readiness **without manual byte repair**. Seven
+tickets, each CI-verified; the v1.1.1 security invariants are unchanged
+(user-level hooks never execute project-controlled modules; skill
+recommendations stay names-only; `success:true` never fabricates exit zero;
+exact-command one-shot short-TTL approvals remain the default).
+
 ### Fixed
 
 - **Live-host proof ergonomics (T07).** An unattested live host is not an installation defect — but silence is how it stays unattested forever: in the measured adopter, OpenCode and Claude never got their proof because the operator had to assemble the harness-specific steps from documentation. Doctor (and the refresh receipt) now print the exact proof runbook inline for every detected unattested harness: the two-sided deny-then-allow shape with the harness-specific recorder note, and the `--attest-live-host` command pre-filled with the harness. Everything remains labeled operator attestation, never independent verification. The stale-plugin verdict now names the precise update path (`claude plugin marketplace update trust-no-agent`) instead of only pointing at a docs section — and still never writes the shared plugin cache itself.
@@ -24,6 +37,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Devin evidence recording reads the real exit envelope** — the canonical Devin adapter now extracts the harness's own FINAL trailing `Exit code: N` line (unbracketed, trailing whitespace tolerated) into the explicit exit-code channel, so exact green test runs record fresh evidence automatically on Devin. Only the final line counts: the harness appends it after the command's own output, so an earlier spoofed `Exit code: 0` inside command output never wins, `success: true` alone still fabricates nothing, and a missing marker still records nothing. Before this fix, Devin PostToolUse mapped `output` to `stdout` but never surfaced the exit marker, so no automatic evidence was ever recorded through the canonical adapter (upstream adopter report, measured live).
 - **Packaged plugin-cache installs resolve the nested payload honestly** — a packaged cache root is not a source checkout: it carries flat runtime skills and no top-level payload, while the complete install payload sits nested at `<cache>/.agents/skills/setup-tna/`. The visible cache-root `scripts/onboarding.mjs` now re-dispatches verbatim to that canonical packaged entrypoint (same arguments, same project) and says so; a package with no complete payload fails loudly naming the layout problem instead of mislabeling nested bytes as missing files. Doctor shares the same nested-aware payload resolution, so a correct packaged install is never reported `source-missing` merely because the payload is nested. Before this fix, reaching a working install from the cache required manual repair: the root entrypoint hard-failed with misleading missing-source errors and doctor reported 26 false source-missing findings on a byte-correct install (upstream adopter report, measured live on the v1.1.1 devin plugin cache). The packaged cache layout is now part of the tested install matrix (`scripts/packaged-entrypoint.test.mjs` — root re-dispatch install and refresh, byte-identical harness surface to the canonical nested install, broken-package honesty, doctor resolution).
 - **Ownership migration repair un-traps stale installer-owned records** — after a mixed or manual v1.1.0 → v1.1.1 byte repair, a copy whose installed bytes exactly equal the shipped canonical bytes but whose recorded ownership hash is still the old release's was misclassified as locally modified on every future refresh: the record never healed, so the copy was trapped forever (upstream adopter report; measured example: recorded `ded53408…` vs canonical `dcdbb081…`). Refresh now compares three ways: bytes matching the old record are replaced and re-hashed; bytes already canonical but stale-recorded are **re-registered** — the record heals onto the live hash, nothing is replaced, the repair is named in the receipt, and every live owner is retained; bytes differing from both references are still preserved as deliberate customization, never healed over. The same healing covers adapter file records: when refresh verifies the live bytes are the shipped canonical bytes, the shared registry file hash is re-registered even though nothing was written. `--ownership-audit` now names drifted and missing recorded resources with the exact repair path instead of leaving the drift silent. Regression matrix: `scripts/ownership-migration.test.mjs` fixtures A–E plus audit visibility.
+
+### Upgrade notes — v1.1.1 → v1.1.2
+
+After updating the plugin/skills, run `node <trust-no-agent>/scripts/onboarding.mjs --refresh` once in each adopted project. The refresh now does the repair work the v1.1.1 migration left manual:
+
+- **Can manual byte alignment be removed?** Yes — it is no longer needed. Installer-owned copies whose bytes already match the shipped canonical bytes but whose recorded ownership hash is stale are re-registered in place (the record heals; nothing is overwritten); copies matching the old recorded bytes are refreshed; genuine customization is still preserved and named. `node scripts/ownership-registry.mjs --audit` names any remaining drift with its repair path.
+- **Can adopter-local compensation/compatibility hooks be removed?** Judge by the composition report: `node scripts/doctor.mjs` now classifies duplicate approval-consuming wiring (`exact-duplicate` / `canonical-overlay` / `intentional-composition`) and names the exact file and registration to edit. When doctor reports a single approval-consuming owner per event, the compensation is either removed or intentionally composable (PostToolUse). The canonical wiring alone is the supported composition.
+- **Can workaround copies of the canonical payload be removed?** Yes. The packaged plugin-cache entrypoint is now honest: the visible root script re-dispatches into the nested `setup-tna` payload or fails loudly naming the canonical command, doctor resolves the same nested layout, and a correct packaged install no longer reports false `source-missing`. Nothing outside the package layout is needed.
+- **Repository git-hook coverage** backfills itself: a legacy stamp that read `unverified` forever is re-evaluated on the next refresh (wired when the tree supports it, otherwise recorded with the precise reason).
+- **pi/omp proof on node 20** now reports a labeled `inconclusive` state instead of vacuous green — if your proof runs under bare node, use node >= 22.18 or 24 (the harnesses' own TypeScript loaders are unaffected).
+- **Devin evidence recording** needs no action: exact green test runs now record evidence automatically from the real trailing `Exit code: N` envelope.
 
 ## [1.1.1] - 2026-12-13
 
@@ -2223,7 +2247,8 @@ is pinned by a test that was observed failing before the fix.
   git hooks, CI, and full docs (design, philosophy, installation,
   compatibility, rule-inheritance, per-skill pages).
 
-[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.71...v1.1.0
 [0.1.71]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.70...v0.1.71
