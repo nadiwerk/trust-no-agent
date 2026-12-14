@@ -388,8 +388,10 @@ export function openCodeVetoInstallPlan(cwd, root, { refresh = false, registry =
  * known release are provably installer-owned, so refresh may replace them
  * without a registry record. New releases append their own hash at release-cut.
  *   v1.1.1 — measured from git archive v1.1.1
- *   v1.1.2 — measured from git archive v1.1.2 */
+ *   v1.1.2 — measured from git archive v1.1.2
+ *   v1.1.3 — measured from the release-cut tree (payload stable across the version bump) */
 export const KNOWN_TNA_GATE_TREE_HASHES = new Map([
   ['38ecccaad678eba904ae821278a4631f539cf3b0aa43acd634cc74248b1678c3', 'v1.1.1'],
   ['df2b72f8c0dc5e814975953f95ad11b279af436e217b1f1728f7c5adcebde863', 'v1.1.2'],
+  ['dd6f4c8afe3a51c0203bec1ed0ddd9177412c44f5ebe423c69515c1033fc2829', 'v1.1.3'],
 ]);

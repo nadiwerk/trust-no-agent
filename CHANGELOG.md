@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-14
+
+Upstream-hardening patch release closing the v1.1.3 adopter report — two P0
+and six P1 gaps measured first-hand against the v1.1.2 tree before slicing
+(8/8 confirmed, several wider than reported). Every fix carries fail-first
+regression witnesses and the full CI-verbatim suite ran green on node 24 at
+every integration. Six tickets; the security invariants are unchanged
+(exact-command one-shot short-TTL approvals; project-controlled files
+data-only; installation readiness never implies live-host enforcement).
+
+### Fixed
+
+- **setup-tna installs, refreshes, and accounts for itself in every layout (T01, P0).** The meta-skill payload was never enumerable as a skill directory, so neither fresh packaged installs nor refreshes ever placed it — the adopter report only caught the refresh half; the measured reality was wider (W0). The installer now self-resolves its own root payload explicitly: three-way ownership migration applies in full (stale bytes refresh, canonical bytes with a stale record heal in place, genuine customization is preserved and named), exactly-once per destination, and a damaged or incomplete payload fails loudly with the repair command instead of silently omitting the skill that repairs the install. Refresh accounting now names the skills it refreshed or re-registered — an omission can no longer hide behind a count line.
+- **The opencode plugin payload migrates on refresh (T02, P0).** Two layered root causes: the copy planner returned `keep` on mere existence before any hash comparison, and — invisible in the report — the refresh path never invoked the planner at all, while no ownership record existed for the plugin payload. Refresh now performs the full three-way migration with a provenance bridge for pre-ownership adopters: tree hashes of past released payloads measured from the git tags (never typed) prove installer-owned bytes safe to refresh; unknown bytes are never clobbered — the adoption path is named instead.
+- **Duplicate-hook composition is classified on the merged user+project surface (T03).** The scanner analyzed each config file independently — and the project-format file could not even be parsed (bare event map, no wrapper) — so cross-file overlap was invisible by construction. Composition is now classified on the merged surface, the way the harness actually assembles hooks at runtime; repair instructions name the exact file holding the entry to remove, and the single-file semantics every existing pin relied on are unchanged.
+- **Operator proof instructions name paths that exist (T04).** `wouldDenyCommand` self-resolves an executable sibling, so denial instructions name a real absolute path in repo, runtime, plugin-cache, and packaged-payload layouts alike — proven live by this batch's own approval flow. The codex runbook is honest: the explicit evidence door (`record-test-evidence --run/--from-log`) is taught as the door, the fabricated automatic PostToolUse recording claim is gone. The runbook test is hermetic in a fresh clone — the version derives from version-controlled carriers, not the gitignored stamp. Exposed and fixed at the mechanism level: the packaged nested payload was a hand-maintained list that could not see new dependency edges (a fresh packaged install crashed `ERR_MODULE_NOT_FOUND`); the payload closure is now derived by walking imports, unioned with the deliberate skill surface, and floored against silent shrinkage — never hand-maintained again.
+- **TypeScript-adapter suites never crash raw on incapable runtimes (T05).** Measured wider than reported: seven suites died at the ESM loader on node 20, not five. A shared capability probe (real import test, not version parsing) now fronts every TS-bound suite: unsupported runtimes exit 2 with a loudly labeled INCONCLUSIVE — never a raw crash, never vacuous green. Where a suite mixes TS-bound and independent checks (harness-general), the probe is granular: independent checks still execute real evidence while TS-bound checks report inconclusive. The test seam can only force the inconclusive direction — it can never fabricate a pass.
+- **TNA-owned wiring never self-certifies harness presence (T06).** The readiness matrix treated the existence of user-level config files as independent harness evidence — but TNA's own installer writes those files, so pure TNA wiring and uninstall residue read as present-but-unwired and produced phantom active-defect demands (measured live on the report's own host: gemini and antigravity configs contain only TNA hooks). Presence evidence now strips TNA-owned entries through the canonical unwiring machinery and inspects what remains: nothing meaningful left means circular residue, classified dormant — while non-TNA content, real binaries, unparseable configs, and bare foreign objects remain independent evidence. Dormant rows keep installation, proof, and presence verdicts separate; no verdict collapses into another.
+
+### Upgrade notes — v1.1.2 → v1.1.3
+
+After updating the plugin/skills, run `node <trust-no-agent>/scripts/onboarding.mjs --refresh` once in each adopted project. The refresh now performs the migration the v1.1.2 adopter did by hand:
+
+- **The opencode plugin payload upgrades itself.** Installer-owned stale bytes (v1.1.1/v1.1.2 trees, proven by tag-measured hashes) are refreshed to the shipped payload; customized copies are preserved and named, never clobbered. Any manual byte alignment of `.opencode/plugins/tna-gate` can be removed — verify with `node scripts/doctor.mjs` reporting no stale-plugin verdict.
+- **setup-tna repairs its own absence.** A packaged install that never received the meta-skill gets it on the next refresh, accounted by name.
+- **Dormant harnesses stop demanding repair.** If doctor previously reported active-defect wiring demands for a harness you never installed (gemini/antigravity residue is the measured case), those rows now classify dormant — no action needed, no phantom work.
+- **TS-adapter proof suites on node 20** exit 2 INCONCLUSIVE instead of crashing — in CI, treat exit 2 as a skipped environment, or run them under node >= 22.18 / 24 for the full proof.
+- **Codex evidence recording** is unchanged in mechanism but honest in documentation: the explicit door (`record-test-evidence --run`) is the supported path; no automatic recording was ever real.
+
+
 ## [1.1.2] - 2026-12-13
 
 Packaged-install/runtime hardening patch release closing the upstream v1.1.2
@@ -2250,7 +2280,8 @@ is pinned by a test that was observed failing before the fix.
   git hooks, CI, and full docs (design, philosophy, installation,
   compatibility, rule-inheritance, per-skill pages).
 
-[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.3...HEAD
+[1.1.3]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/nadiwerk/trust-no-agent/compare/v0.1.71...v1.1.0
