@@ -163,6 +163,78 @@ const gh = (path) => `node "${path}" gate-hook`;
   rmSync(dir, { recursive: true, force: true });
 }
 
+// ---- X-series: cross-file merged-surface composition (v1.1.3 T03, upstream
+// P1): the real harness composes user config + project hooks into ONE
+// effective surface per event. v1.1.2 scanned each file independently AND
+// could not even parse the project format (bare event map, no hooks wrapper)
+// — measured fixture: canonical in user config only, compatibility in project
+// hooks.v1.json only, zero findings anywhere while both hooks fire. ----
+function projectHooksFile(entries) {
+  const dir = mkdtempSync(join(tmpdir(), 'tna-t03-proj-'));
+  const file = join(dir, 'hooks.v1.json');
+  writeFileSync(file, JSON.stringify(entries, null, 2));
+  return { dir, file, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+{
+  // X1: THE upstream fixture — canonical only in the user config (wrapped
+  // format), compatibility overlay only in the project file (bare format).
+  const user = devinConfig({ PreToolUse: [group([gh(CANONICAL)])] });
+  const proj = projectHooksFile({ PreToolUse: [group([gh(COMPAT)])] });
+  const findings = scan ? scan.scanHookComposition({ configPaths: [user.file, proj.file] }) : [];
+  const overlays = findings.filter((f) => f.event === 'PreToolUse' && f.classification === 'canonical-overlay');
+  check('X1a cross-file canonical+overlay composition is detected as canonical-overlay', overlays.length === 1, JSON.stringify(findings));
+  check('X1b the finding is consuming (both hooks fire for the same approval)', overlays[0]?.consuming === true);
+  check('X1c the repair names the exact file holding the overlay entry', Boolean(overlays[0]?.repair?.includes(proj.file)), overlays[0]?.repair);
+  check('X1d both competing commands are named', overlays[0]?.consumers?.some((c) => c.includes('.tna')) && overlays[0]?.consumers?.some((c) => c.includes('.config')), JSON.stringify(overlays[0]?.consumers));
+  user.cleanup(); proj.cleanup();
+}
+{
+  // X2 control: canonical in user config, non-gate entries in project file.
+  const user = devinConfig({ PreToolUse: [group([gh(CANONICAL)])] });
+  const proj = projectHooksFile({ PreToolUse: [group(['node "/x/other.mjs" thing'])] });
+  const findings = scan ? scan.scanHookComposition({ configPaths: [user.file, proj.file] }) : [];
+  check('X2 canonical-only effective surface produces zero findings (control)', findings.length === 0, JSON.stringify(findings));
+  user.cleanup(); proj.cleanup();
+}
+{
+  // X3 control: compatibility fallback ONLY in the project file, user config
+  // clean — a single owner, never a duplicate.
+  const user = devinConfig({});
+  const proj = projectHooksFile({ PreToolUse: [group([gh(COMPAT)])] });
+  const findings = scan ? scan.scanHookComposition({ configPaths: [user.file, proj.file] }) : [];
+  check('X3 project-fallback-only effective surface produces zero consuming findings', !findings.some((f) => f.consuming), JSON.stringify(findings));
+  user.cleanup(); proj.cleanup();
+}
+{
+  // X4: PostToolUse cross-file composition stays intentional, never consuming.
+  const user = devinConfig({ PostToolUse: [group([gh(CANONICAL)])] });
+  const proj = projectHooksFile({ PostToolUse: [group([gh(COMPAT)])] });
+  const findings = scan ? scan.scanHookComposition({ configPaths: [user.file, proj.file] }) : [];
+  const post = findings.filter((f) => f.event === 'PostToolUse');
+  check('X4 PostToolUse cross-file overlap remains intentional-composition', post.length >= 1 && post.every((f) => f.classification === 'intentional-composition' && !f.consuming), JSON.stringify(findings));
+  user.cleanup(); proj.cleanup();
+}
+{
+  // X5: the bare project format is parsed at all — two distinct consuming
+  // commands inside ONE bare-format file are a detectable overlay.
+  const proj = projectHooksFile({ PreToolUse: [group([gh(CANONICAL), gh(COMPAT)])] });
+  const findings = scan ? scan.scanHookComposition({ configPaths: [proj.file] }) : [];
+  check('X5 the bare hooks.v1.json format is parsed (overlay inside one project file detected)',
+    findings.some((f) => f.event === 'PreToolUse' && f.classification === 'canonical-overlay'), JSON.stringify(findings));
+  proj.cleanup();
+}
+{
+  // X6: exact duplicate spanning the merge — the same command string in BOTH
+  // files is still exact-duplicate semantics.
+  const user = devinConfig({ PreToolUse: [group([gh(CANONICAL)])] });
+  const proj = projectHooksFile({ PreToolUse: [group([gh(CANONICAL)])] });
+  const findings = scan ? scan.scanHookComposition({ configPaths: [user.file, proj.file] }) : [];
+  const exact = findings.filter((f) => f.event === 'PreToolUse');
+  check('X6 the identical command in both files is exact-duplicate, not overlay',
+    exact.length >= 1 && exact.every((f) => f.classification === 'exact-duplicate'), JSON.stringify(findings));
+  user.cleanup(); proj.cleanup();
+}
+
 // ---- G-series: doctor integration ----
 {
   const { scanHookComposition } = scan ?? {};
@@ -208,6 +280,35 @@ const gh = (path) => `node "${path}" gate-hook`;
       rmSync(clean, { recursive: true, force: true });
       return !/canonical-overlay/.test(out2);
     })());
+  rmSync(dir, { recursive: true, force: true });
+}
+
+{
+  // X7 end-to-end: the EXACT upstream composition — canonical only in the user
+  // config, compatibility only in the project's .devin/hooks.v1.json. Doctor
+  // must report the cross-file overlap; v1.1.2 was blind to it twice over
+  // (independent scans + unparsable bare format).
+  const { spawnSync } = await import('node:child_process');
+  const dir = mkdtempSync(join(tmpdir(), 'tna-t03-doc-'));
+  const home = join(dir, 'home');
+  mkdirSync(join(home, '.config', 'devin'), { recursive: true });
+  mkdirSync(join(dir, 'proj', '.devin'), { recursive: true });
+  mkdirSync(join(dir, 'proj', '.trust'), { recursive: true });
+  writeFileSync(join(dir, 'proj', 'AGENTS.md'), '# fixture\n');
+  writeFileSync(join(home, '.config', 'devin', 'config.json'), JSON.stringify({
+    version: 1,
+    hooks: { PreToolUse: [group([gh(CANONICAL)])] },
+  }));
+  writeFileSync(join(dir, 'proj', '.devin', 'hooks.v1.json'), JSON.stringify({
+    PreToolUse: [group([gh(COMPAT)])],
+  }));
+  const r = spawnSync(process.execPath, [join(HERE, 'doctor.mjs')], {
+    cwd: join(dir, 'proj'), encoding: 'utf8', timeout: 120000,
+    env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'nope') },
+  });
+  const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+  check('X7a doctor reports the cross-file canonical-overlay end-to-end', /canonical-overlay/.test(out), out.split('\n').filter((l) => /composition|overlay/.test(l)).join(' | ').slice(0, 400) || out.slice(-300));
+  check('X7b the doctor output names the project hooks file as the edit target', out.includes('hooks.v1.json'), out.split('\n').filter((l) => /repair|hooks/.test(l)).join(' | ').slice(0, 400));
   rmSync(dir, { recursive: true, force: true });
 }
 

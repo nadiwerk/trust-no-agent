@@ -47,8 +47,17 @@ function isCanonicalPath(command) {
 
 function commandsFromConfig(config) {
   const out = [];
-  const hooks = config?.hooks;
-  if (!hooks || typeof hooks !== 'object') return out;
+  // Two real formats (v1.1.3 T03 — the second was invisible before):
+  //   user config            { version: 1, hooks: { <event>: [...] } }
+  //   project hooks.v1.json  { <event>: [...] }   — the bare event map, no wrapper
+  // Prefer the wrapper when present; otherwise treat every array-valued root
+  // key as an event map (scalar metadata keys like `version` drop out).
+  const wrapped = config?.hooks && typeof config.hooks === 'object' && !Array.isArray(config.hooks) ? config.hooks : null;
+  const bare = !wrapped && config && typeof config === 'object' && !Array.isArray(config)
+    ? Object.fromEntries(Object.entries(config).filter(([, v]) => Array.isArray(v)))
+    : null;
+  const hooks = wrapped ?? bare;
+  if (!hooks) return out;
   for (const [event, groups] of Object.entries(hooks)) {
     if (!Array.isArray(groups)) continue;
     for (const group of groups) {
@@ -64,12 +73,14 @@ function duplicateKey(command) {
   return command.replace(/\s+/g, ' ').trim();
 }
 
-/** Scan one devin-style hook config file for consuming-surface overlap. */
-export function scanDevinConfigComposition({ configPath }) {
+/** Core classifier over consuming-surface entries tagged with their source
+ * file. The harness composes user-level config plus project-level hooks into
+ * ONE effective surface per event (v1.1.3 T03) — so classification must run
+ * on the merged entries, never file-by-file: an overlap spanning two files is
+ * invisible to independent scans, which is exactly what the upstream fixture
+ * measured. The repair names the exact file holding each removable entry. */
+function classifyEntries(entries) {
   const findings = [];
-  let config = null;
-  try { config = JSON.parse(readFileSync(configPath, 'utf8')); } catch { return findings; }
-  const entries = commandsFromConfig(config);
   const events = [...new Set(entries.map((e) => e.event))];
   for (const event of events) {
     const all = entries.filter((e) => e.event === event);
@@ -77,12 +88,19 @@ export function scanDevinConfigComposition({ configPath }) {
     if (CONSUMING_EVENTS.has(event)) {
       // Multiplicity matters: an EXACT duplicate is the same command string
       // registered twice — invisible after dedup, so count before collapsing.
-      const consumers = tna.filter((e) => isConsuming(e.command, event)).map((e) => e.command);
+      const consumerEntries = tna.filter((e) => isConsuming(e.command, event));
+      const consumers = consumerEntries.map((e) => e.command);
       const distinct = [...new Set(consumers.map(duplicateKey))];
       const exact = distinct.length === 1 && consumers.length >= 2;
       if (distinct.length >= 2 || exact) {
         const canonical = distinct.filter(isCanonicalPath);
         const overlays = distinct.filter((c) => !isCanonicalPath(c));
+        // Per-entry provenance: the repair names the file the operator edits,
+        // never a vague "your config". For cross-file overlaps the removable
+        // entries live in specific files; same-file cases collapse to one.
+        const removableCommands = exact ? [distinct[0]] : overlays;
+        const removableFiles = [...new Set(consumerEntries.filter((e) => removableCommands.includes(duplicateKey(e.command))).map((e) => e.file))];
+        const fileText = removableFiles.length === 1 ? removableFiles[0] : removableFiles.join(' and ');
         findings.push({
           harness: 'devin',
           event,
@@ -90,7 +108,7 @@ export function scanDevinConfigComposition({ configPath }) {
           consuming: true,
           consumers: exact ? [distinct[0], distinct[0]] : distinct,
           owner: canonical[0] ?? distinct[0],
-          repair: `keep exactly one gate-hook owner for ${event} — open ${configPath} and remove the ${exact ? 'duplicated' : 'compatibility'} registration (${exact ? distinct[0] : overlays.join(' or ')}); the canonical hook is ${canonical[0] ?? 'the .tna/veto-hooks entry'}. Editing is yours: onboarding never rewrites or disables user wiring.`,
+          repair: `keep exactly one gate-hook owner for ${event} — open ${fileText} and remove the ${exact ? 'duplicated' : 'compatibility'} registration (${exact ? distinct[0] : overlays.join(' or ')}); the canonical hook is ${canonical[0] ?? 'the .tna/veto-hooks entry'}. Editing is yours: onboarding never rewrites or disables user wiring.`,
         });
       }
     } else if (COMPOSABLE_EVENTS.has(event)) {
@@ -110,6 +128,23 @@ export function scanDevinConfigComposition({ configPath }) {
     }
   }
   return findings;
+}
+
+function readConfigEntries(configPath) {
+  let config = null;
+  try { config = JSON.parse(readFileSync(configPath, 'utf8')); } catch { return []; }
+  return commandsFromConfig(config).map((e) => ({ ...e, file: configPath }));
+}
+
+/** Scan one devin-style hook config file for consuming-surface overlap. */
+export function scanDevinConfigComposition({ configPath }) {
+  return classifyEntries(readConfigEntries(configPath));
+}
+
+/** Scan the MERGED effective surface of several devin-style config files —
+ * the shape the harness actually composes at runtime. */
+export function scanMergedDevinComposition({ configPaths }) {
+  return classifyEntries(configPaths.flatMap(readConfigEntries));
 }
 
 /**
@@ -156,10 +191,10 @@ export function scanCopyHarnessComposition({ cwd, home = homedir() } = {}) {
  */
 export function scanHookComposition({ configPath = null, configPaths = null, cwd = null, home = homedir() } = {}) {
   const findings = [];
-  const paths = [...(configPaths ?? []), ...(configPath ? [configPath] : [])];
-  for (const p of new Set(paths)) {
-    findings.push(...scanDevinConfigComposition({ configPath: p }));
-  }
+  const paths = [...new Set([...(configPaths ?? []), ...(configPath ? [configPath] : [])])];
+  // The devin-style files compose into ONE effective surface at runtime —
+  // classify the merge, never the files independently (v1.1.3 T03).
+  findings.push(...scanMergedDevinComposition({ configPaths: paths }));
   findings.push(...scanCopyHarnessComposition({ cwd, home }));
   return findings;
 }
