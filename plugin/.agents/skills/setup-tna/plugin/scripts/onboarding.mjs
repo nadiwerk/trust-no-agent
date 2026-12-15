@@ -1154,15 +1154,15 @@ function installDroidPlugin({ cwd, version }) {
 
 function recordByteVerifications({ cwd, version }) {
   const recorded = [];
-  const attempt = (label, canonicalRoot, installedRoot) => {
+  const attempt = (label, canonicalRoot, installedRoot, pathRemap = []) => {
     if (!canonicalRoot || !existsSync(canonicalRoot) || !existsSync(installedRoot)) return;
     // Self-referential equality needs no special case: in the dev checkout the
     // installed copy IS the canonical source, every file trivially matches, and
     // recording is still correct — it is what lets the dev repo's own doctor
     // verify through the record instead of the refusing tree comparison.
-    const cmp = comparePayloadToCanonical(canonicalRoot, installedRoot);
+    const cmp = comparePayloadToCanonical(canonicalRoot, installedRoot, { pathRemap });
     if (cmp.empty || !cmp.match) return;
-    const w = writeVerificationRecord({ installedRoot: resolve(installedRoot), canonicalRoot, version });
+    const w = writeVerificationRecord({ installedRoot: resolve(installedRoot), canonicalRoot, version, pathRemap });
     if (w.written) recorded.push(label);
   };
 
@@ -1184,7 +1184,13 @@ function recordByteVerifications({ cwd, version }) {
     // CLI actually consumed.
     const droid = droidInstallPath();
     const droidReference = join(homedir(), '.tna', 'marketplaces', 'trust-no-agent', 'payload');
-    if (droid && resolve(droid) !== resolve(canonical)) attempt('droid', droidReference, droid);
+    // The real CLI applies a second transformation when copying into its cache:
+    // .claude-plugin/ becomes .factory-plugin/ with byte-identical contents
+    // (measured on the owner machine 2026-12-15 — the first live install).
+    // The verification sees through exactly that rename; the record carries
+    // the mapping so a later inspection applies the same lens.
+    const droidRemap = [['.claude-plugin', '.factory-plugin']];
+    if (droid && resolve(droid) !== resolve(canonical)) attempt('droid', droidReference, droid, droidRemap);
   }
   return recorded;
 }

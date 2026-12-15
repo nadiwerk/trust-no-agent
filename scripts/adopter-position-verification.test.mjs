@@ -22,7 +22,7 @@
  * mechanism.
  */
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ROOT, installClaudeFixture, installCodexFixture } from './test-fixtures/readiness.mjs';
@@ -123,6 +123,15 @@ if (args[0] === '--version' || args[0] === '-v') {
     : join(process.cwd(), '.factory', 'plugins', 'cache', mkt + '-' + hash(mktEntry.source), name + '-' + hash(srcDir), id);
   mkdirSync(dest, { recursive: true });
   cpSync(srcDir, dest, { recursive: true });
+  // Real-binary transformation measured on the owner machine 2026-12-15: the
+  // cache copy carries .factory-plugin/ where the source carried
+  // .claude-plugin/ — byte-identical contents, nothing else transformed.
+  const claudeDir = join(dest, '.claude-plugin');
+  const factoryDir2 = join(dest, '.factory-plugin');
+  try {
+    cpSync(claudeDir, factoryDir2, { recursive: true });
+    rmSync(claudeDir, { recursive: true });
+  } catch {}
   mkdirSync(join(factoryDir, 'plugins', 'installed_plugins'), { recursive: true });
   const regFile = join(factoryDir, 'plugins', 'installed_plugins', name + '-' + mkt + '-' + scope + '-' + hash(spec) + '.json');
   writeFileSync(regFile, JSON.stringify({
@@ -222,6 +231,16 @@ if (args[0] === '--version' || args[0] === '-v') {
     'droid' in rows, `rows=${JSON.stringify(rows)} — no droid row: either phantom-honest absence or missing adapter`);
   check('W5 droid byte currency verifies full from the adopter position', rows.droid === 'full',
     `rows.droid=${rows.droid} unverified=${unverifiedCount(doctor.out, 'droid')}`);
+
+  // Measured on the live binary 2026-12-15: droid parses EVERY top-level key of
+  // hooks.json as an event name — a documentation 'description' key is rejected
+  // with "Hook event is not supported" and the entry ignored. The manifest may
+  // carry event keys only.
+  const DROID_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'Notification', 'UserPromptSubmit', 'Stop', 'SubagentStop', 'PreCompact', 'SessionStart', 'SessionEnd']);
+  const manifestKeys = Object.keys(JSON.parse(readFileSync(join(ROOT, 'plugin', 'hooks', 'droid.hooks.json'), 'utf8')));
+  const alienKeys = manifestKeys.filter((k) => !DROID_EVENTS.has(k));
+  check('W6 droid manifest carries event keys only (droid rejects any other top-level key)',
+    alienKeys.length === 0, `alien keys: ${alienKeys.join(', ')}`);
 }
 
 console.log(failures ? `\n${failures} FAIL` : '\nALL PASS');

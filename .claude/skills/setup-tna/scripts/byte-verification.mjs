@@ -83,13 +83,20 @@ export function payloadManifest(root) {
  * its own plugin directory are ignored by construction (the canonical file
  * list bounds what counts), matching shippedTreeState semantics exactly.
  */
-export function comparePayloadToCanonical(canonicalRoot, installedRoot) {
+function applyPathRemap(rel, pathRemap) {
+  for (const [from, to] of pathRemap) {
+    if (rel === from || rel.startsWith(`${from}/`)) return `${to}${rel.slice(from.length)}`;
+  }
+  return rel;
+}
+
+export function comparePayloadToCanonical(canonicalRoot, installedRoot, { pathRemap = [] } = {}) {
   const missing = [];
   const drifted = [];
   const files = walkFiles(canonicalRoot);
   if (!files.length) return { match: false, missing: [], drifted: [], empty: true };
   for (const rel of files) {
-    const installedFile = join(installedRoot, ...rel.split('/'));
+    const installedFile = join(installedRoot, ...applyPathRemap(rel, pathRemap).split('/'));
     if (!existsSync(installedFile)) { missing.push(rel); continue; }
     if (fileSha256(installedFile) !== fileSha256(join(canonicalRoot, ...rel.split('/')))) drifted.push(rel);
   }
@@ -102,7 +109,7 @@ export function comparePayloadToCanonical(canonicalRoot, installedRoot) {
  * canonical file manifest, the verification time, and the installer version —
  * the chain of custody a later inspection cites as its proof source.
  */
-export function writeVerificationRecord({ home = homedir(), installedRoot, canonicalRoot = null, version, verifiedAt = new Date().toISOString() }) {
+export function writeVerificationRecord({ home = homedir(), installedRoot, canonicalRoot = null, version, verifiedAt = new Date().toISOString(), pathRemap = [] }) {
   const { store, error } = readVerificationStore({ home });
   if (!store) return { written: false, reason: error };
   // The manifest is the canonical file list with canonical hashes — at the
@@ -112,7 +119,7 @@ export function writeVerificationRecord({ home = homedir(), installedRoot, canon
   // directory out of the record — they must never become expected bytes.
   const manifest = payloadManifest(canonicalRoot || installedRoot);
   if (!Object.keys(manifest).length) return { written: false, reason: `nothing to record — no files at ${canonicalRoot || installedRoot}` };
-  store.records[installedRoot] = { files: manifest, verifiedAt, version };
+  store.records[installedRoot] = { files: manifest, verifiedAt, version, pathRemap };
   const path = byteVerificationPath(home);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(store, null, 2) + '\n');
@@ -137,8 +144,9 @@ export function verifyAgainstRecord(installedRoot, { home = homedir() } = {}) {
   }
   const missing = [];
   const drifted = [];
+  const remap = Array.isArray(record.pathRemap) ? record.pathRemap : [];
   for (const [rel, sha] of Object.entries(record.files)) {
-    const file = join(installedRoot, ...rel.split('/'));
+    const file = join(installedRoot, ...applyPathRemap(rel, remap).split('/'));
     if (!existsSync(file)) { missing.push(rel); continue; }
     if (fileSha256(file) !== sha) drifted.push(rel);
   }
