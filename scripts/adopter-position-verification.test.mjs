@@ -241,6 +241,30 @@ if (args[0] === '--version' || args[0] === '-v') {
   const alienKeys = manifestKeys.filter((k) => !DROID_EVENTS.has(k));
   check('W6 droid manifest carries event keys only (droid rejects any other top-level key)',
     alienKeys.length === 0, `alien keys: ${alienKeys.join(', ')}`);
+
+  // W7 — the dev-position consistency witness (measured live on the owner
+  // machine 2026-12-15): when canonical DOES resolve beside the inspector —
+  // the dev checkout, the packaged cache root — the direct tree comparison
+  // runs against raw canonical, where the droid cache diverges BY DESIGN (the
+  // hooks variant transformation plus the CLI's manifest transposition). The
+  // byteCurrencyState short-circuit (drift is not unverified) then never
+  // consults the verification record, and the layer reads missing in exactly
+  // the positions with the most information — the inverse of honesty. The
+  // verdict must be position-independent: active here too, anchored at the
+  // marketplace payload the CLI actually consumed.
+  const devLayer = spawnSync(process.execPath, ['-e', `
+    import(${JSON.stringify(join(ROOT, 'scripts', 'plugin-readiness.mjs'))}).then((m) => {
+      const r = m.pluginHarnessLayerState('veto', 'droid', ${JSON.stringify(join(ROOT))}, ${JSON.stringify(join(ROOT))});
+      console.log(JSON.stringify(r));
+    });
+  `], {
+    env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: home },
+    encoding: 'utf8',
+  });
+  let layer = {};
+  try { layer = JSON.parse(String(devLayer.stdout).trim().split('\n').pop()); } catch { /* reported below */ }
+  check('W7 droid layer verdict is position-independent — active from the dev position too (transformation-aware anchor)',
+    layer.state === 'active', `state=${layer.state} reason=${String(layer.reason || '').slice(0, 160)}`);
 }
 
 console.log(failures ? `\n${failures} FAIL` : '\nALL PASS');

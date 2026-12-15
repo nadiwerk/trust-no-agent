@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { codexHookStates, codexHookTrustRequirements, codexPluginEnablement } from './codex-readiness.mjs';
-import { verifyAgainstRecord } from './byte-verification.mjs';
+import { comparePayloadToCanonical, verifyAgainstRecord } from './byte-verification.mjs';
 import { inspectOpenCodeWiring } from './opencode-wiring.mjs';
 
 function fileHash(path) {
@@ -176,6 +176,24 @@ export function droidInstallPath() {
   return entry?.entry?.installPath ? String(entry.entry.installPath) : null;
 }
 
+// Droid byte-currency NEVER anchors at raw canonical — the cache bytes diverge
+// from it by design through two measured deterministic transformations: the
+// marketplace synthesis swaps the hooks manifest for the droid variant (droid
+// rejects the claude-shape wrapper, probe-measured), and the CLI transposes
+// .claude-plugin to .factory-plugin inside its cache (measured live on the
+// first real install 2026-12-15). The honest anchor is the marketplace payload
+// copy — the bytes the CLI actually consumed — compared through exactly the
+// rename the CLI applies. Anything else reads the by-design divergence as
+// drift, and because the byteCurrencyState short-circuit only falls through on
+// 'unverified', the verification record would never be consulted in precisely
+// the positions with the most information (measured: the owner machine's dev
+// checkout read every droid layer missing while the record said current).
+const DROID_PATH_REMAP = [['.claude-plugin', '.factory-plugin']];
+
+function droidMarketplacePayload(home = homedir()) {
+  return join(home, '.tna', 'marketplaces', 'trust-no-agent', 'payload');
+}
+
 function droidPluginState(root) {
   const located = droidInstallPath();
   if (!located) {
@@ -185,7 +203,23 @@ function droidPluginState(root) {
     }
     return { state: 'unverified', reason: 'the droid plugin registration carries no installPath' };
   }
-  return { ...byteCurrencyState(canonicalPluginRoot(root), located), installPath: located };
+  // Direct measurement first: the marketplace payload and the cache both sit
+  // on this machine, so the comparison needs no record at all — the strongest
+  // proof form. The remap makes the comparison see through exactly the CLI's
+  // install-time transposition, nothing else.
+  const marketplace = droidMarketplacePayload();
+  if (existsSync(marketplace)) {
+    const cmp = comparePayloadToCanonical(marketplace, located, { pathRemap: DROID_PATH_REMAP });
+    if (cmp.empty) return { state: 'unverified', reason: `the marketplace payload at ${marketplace} carries no files — the chain of custody is broken at the synthesis step`, installPath: located };
+    if (cmp.match) return { state: 'current', reason: 'cache bytes match the marketplace payload the CLI consumed, compared through the measured install-time transposition', installPath: located };
+    const driftNotes = [...cmp.missing.map((f) => `missing ${f}`), ...cmp.drifted.map((f) => `drifted ${f}`)].slice(0, 3).join(', ');
+    return { state: 'drift', reason: `cache bytes diverge from the marketplace payload the CLI consumed — ${driftNotes} — re-run the installer refresh`, installPath: located };
+  }
+  // No marketplace copy beside us (a machine where the plugin was installed
+  // elsewhere, or the synthesis was cleaned) — the verification record is the
+  // only proof, and it carries the remap in its own data.
+  const rec = verifyAgainstRecord(located);
+  return { ...rec, installPath: located };
 }
 
 // Droid enablement: the probe measured no separate enable/disable registry —
