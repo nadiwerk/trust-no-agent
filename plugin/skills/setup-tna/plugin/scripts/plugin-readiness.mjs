@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { codexHookStates, codexHookTrustRequirements, codexPluginEnablement } from './codex-readiness.mjs';
+import { verifyAgainstRecord } from './byte-verification.mjs';
 import { inspectOpenCodeWiring } from './opencode-wiring.mjs';
 
 function fileHash(path) {
@@ -64,7 +65,33 @@ function shippedTreeState(shippedRoot, installedRoot) {
   return { state: 'current', reason: 'installed payload matches the shipped bytes' };
 }
 
-function canonicalPluginRoot(root) {
+
+/**
+ * Byte-currency verification with a chain of custody (v1.1.4 T-A). Direct tree
+ * comparison is the strongest proof and wins whenever it can run. When it
+ * cannot — no canonical payload beside this inspector, or the inspector IS the
+ * installed tree (self-referential guard) — the verdict falls back to the
+ * recorded verification moment: installer machinery compared these exact bytes
+ * against canonical ones it held in hand and recorded the manifest. A match
+ * proves byte currency from any position; the reason always names the proof
+ * source, never a bare claim.
+ */
+function byteCurrencyState(shippedRoot, installedRoot) {
+  const tree = shippedTreeState(shippedRoot, installedRoot);
+  if (tree.state !== 'unverified') return tree;
+  const rec = verifyAgainstRecord(installedRoot);
+  // When neither proof exists the reason must carry BOTH facts: why the direct
+  // comparison cannot run here (canonical absent beside the inspector, or the
+  // circular self-reference) AND that no verification moment is recorded — one
+  // without the other is half the truth, and the self-reference naming is what
+  // separates an honest impossibility from a missing readiness branch (RV7c).
+  if (rec.state === 'unverified') {
+    return { state: 'unverified', reason: `${tree.reason} — and no verification moment is recorded either; run the installer refresh so byte currency is measured with canonical bytes in hand` };
+  }
+  return rec;
+}
+
+export function canonicalPluginRoot(root) {
   const required = [
     'plugin.json',
     join('.claude-plugin', 'plugin.json'),
@@ -85,10 +112,10 @@ function canonicalPluginRoot(root) {
 }
 
 function opencodePluginState(root, cwd) {
-  return shippedTreeState(join(root, '.opencode', 'plugins', 'tna-gate'), join(cwd, '.opencode', 'plugins', 'tna-gate'));
+  return byteCurrencyState(join(root, '.opencode', 'plugins', 'tna-gate'), join(cwd, '.opencode', 'plugins', 'tna-gate'));
 }
 
-function claudePluginState(root) {
+export function claudeInstallPath() {
   const registry = join(homedir(), '.claude', 'plugins', 'installed_plugins.json');
   let parsed = null;
   try { parsed = JSON.parse(readFileSync(registry, 'utf8')); } catch { /* no registry */ }
@@ -97,14 +124,29 @@ function claudePluginState(root) {
     if (!key.startsWith('trust-no-agent@')) continue;
     for (const entry of Array.isArray(value) ? value : []) entries.push(entry);
   }
-  if (!entries.length) {
-    return { state: 'missing', reason: `no trust-no-agent entry is registered in ${registry}` };
-  }
+  if (!entries.length) return null;
   const entry = entries.find((e) => e?.installPath) ?? entries[0];
-  if (!entry?.installPath) {
+  return entry?.installPath ? String(entry.installPath) : null;
+}
+
+function claudePluginState(root) {
+  const registry = join(homedir(), '.claude', 'plugins', 'installed_plugins.json');
+  const located = claudeInstallPath();
+  if (!located) {
+    let parsed = null;
+    try { parsed = JSON.parse(readFileSync(registry, 'utf8')); } catch { /* no registry */ }
+    const entries = [];
+    for (const [key, value] of Object.entries(parsed?.plugins ?? {})) {
+      if (!key.startsWith('trust-no-agent@')) continue;
+      for (const entry of Array.isArray(value) ? value : []) entries.push(entry);
+    }
+    if (!entries.length) {
+      return { state: 'missing', reason: `no trust-no-agent entry is registered in ${registry}` };
+    }
     return { state: 'unverified', reason: 'the Claude plugin registry entry carries no installPath' };
   }
-  return { ...shippedTreeState(canonicalPluginRoot(root), String(entry.installPath)), installPath: String(entry.installPath) };
+  const entry = { installPath: located };
+  return { ...byteCurrencyState(canonicalPluginRoot(root), String(entry.installPath)), installPath: String(entry.installPath) };
 }
 
 function defaultClaudeManagedSettingsFile() {
@@ -134,7 +176,7 @@ export function claudePluginEnablement(cwd, { managedFile = defaultClaudeManaged
   return { state: 'missing', reason: 'trust-no-agent is installed but has no effective enabledPlugins=true registration in user, project, or local Claude settings', file: sources[0].file };
 }
 
-function codexPluginCandidates() {
+export function codexPluginCandidates() {
   const home = homedir();
   const out = [];
   const cache = join(home, '.codex', 'plugins', 'cache');
@@ -171,7 +213,7 @@ function codexPluginState(root) {
   if (!candidates.length) {
     return { state: 'missing', reason: 'no installed trust-no-agent Codex plugin payload found under ~/.codex/plugins/cache or ~/.codex/.tmp/marketplaces' };
   }
-  const states = candidates.map((candidate) => ({ candidate, ...shippedTreeState(canonicalPluginRoot(root), candidate) }));
+  const states = candidates.map((candidate) => ({ candidate, ...byteCurrencyState(canonicalPluginRoot(root), candidate) }));
   const current = states.find((s) => s.state === 'current');
   if (current) return { ...current, installPath: current.candidate };
   const first = states[0];
@@ -193,7 +235,7 @@ export function pluginHarnessLayerState(key, harness, cwd, root) {
       if (!registration.target) return { state: 'unverified', reason: `explicit OpenCode registration ${registration.specifier} is not a local plugin directory, so byte currency cannot be inspected statically` };
       if (!existsSync(registration.target)) return { state: 'missing', reason: `explicit OpenCode plugin target is absent at ${registration.target}` };
       if (!registration.targetIsDirectory) return { state: 'unregistered', reason: `explicit OpenCode plugin target ${registration.target} is not a directory; OpenCode loads configured local plugin directories, so this registration is skipped` };
-      return treeLayerState(shippedTreeState(join(root, '.opencode', 'plugins', 'tna-gate'), registration.target));
+      return treeLayerState(byteCurrencyState(join(root, '.opencode', 'plugins', 'tna-gate'), registration.target));
     }
     return treeLayerState(opencodePluginState(root, cwd));
   }

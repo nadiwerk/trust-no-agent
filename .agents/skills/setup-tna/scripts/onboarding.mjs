@@ -24,7 +24,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { COMPONENTS, serializeStamp, parseStamp } from './onboarding-stamp.mjs';
 import { writeLiveHostProof, readLiveHostProof, formatLiveHostProof, terminalSafeText, proofRunbook, formatProofRunbook } from './live-host-proof.mjs';
-import { pluginHarnessLayerState } from './plugin-readiness.mjs';
+import { pluginHarnessLayerState, canonicalPluginRoot, claudeInstallPath, codexPluginCandidates } from './plugin-readiness.mjs';
+import { writeVerificationRecord, comparePayloadToCanonical } from './byte-verification.mjs';
 import { openCodeVetoInstallPlan } from './opencode-wiring.mjs';
 import { normalizePathKey, ownershipRegistryPath, readOwnershipRegistry, serializeOwnershipRegistry, runOwnershipCli, dirHash, dirResourceKey, fileResourceKey } from './ownership-registry.mjs';
 import * as m from './upgrade-migration.mjs';
@@ -349,7 +350,7 @@ export function tnaRuntimeDir() { return join(homedir(), '.tna'); }
 // would-deny (the only approval prepare/record channel) and doctor plus its
 // transitive closure — pinned by onboarding-layers AC6o, which scans the
 // installed modules' instructions and fails on any unresolvable reference.
-const GATE_RUNTIME = ['gate-hook', 'gate-meter', 'hook-composition', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'ownership-registry', 'live-host-proof', 'plugin-readiness', 'codex-readiness', 'opencode-wiring', 'upgrade-migration', 'receipt-enforcement', 'action-gate', 'action-approval', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals', 'would-deny', 'doctor', 'doctor-checks', 'harness-readiness-matrix', 'known-failures', 'corrective-tier', 'ledger-audit'];
+const GATE_RUNTIME = ['gate-hook', 'gate-meter', 'hook-composition', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'ownership-registry', 'byte-verification', 'live-host-proof', 'plugin-readiness', 'codex-readiness', 'opencode-wiring', 'upgrade-migration', 'receipt-enforcement', 'action-gate', 'action-approval', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals', 'would-deny', 'doctor', 'doctor-checks', 'harness-readiness-matrix', 'known-failures', 'corrective-tier', 'ledger-audit'];
 
 function tnaAdapterPairs(harness) {
   const tna = tnaRuntimeDir();
@@ -1017,6 +1018,65 @@ function registerSharedOwnership({ cwd, families, components, layers, tx }) {
     }
   }
   if (touched || state.existed) writeOwnershipRegistry(registry, tx);
+}
+
+/**
+ * Byte-currency verification moments (v1.1.4 T-A). Install/refresh is the one
+ * moment canonical bytes are in hand — the payload this very installer carries.
+ * For every plugin-harness payload present on the machine, compare per-file
+ * against that canonical and, on an exact match, record the verification
+ * moment. Doctors at any position later prove byte currency against the
+ * record — the position-independence the tree-comparison verifier cannot have
+ * in real adopter layouts. Opportunistic by design: positions carrying no
+ * canonical bytes simply record nothing, never a regression against today.
+ * Payloads that do not match canonical are never recorded — a claude/codex
+ * payload upgraded by its own machinery ahead of this installer is drift the
+ * doctor must report, not bytes we may bless.
+ */
+function recordByteVerifications({ cwd, version }) {
+  const recorded = [];
+  const attempt = (label, canonicalRoot, installedRoot) => {
+    if (!canonicalRoot || !existsSync(canonicalRoot) || !existsSync(installedRoot)) return;
+    // Self-referential equality needs no special case: in the dev checkout the
+    // installed copy IS the canonical source, every file trivially matches, and
+    // recording is still correct — it is what lets the dev repo's own doctor
+    // verify through the record instead of the refusing tree comparison.
+    const cmp = comparePayloadToCanonical(canonicalRoot, installedRoot);
+    if (cmp.empty || !cmp.match) return;
+    const w = writeVerificationRecord({ installedRoot: resolve(installedRoot), canonicalRoot, version });
+    if (w.written) recorded.push(label);
+  };
+
+  attempt('opencode', join(ROOT, '.opencode', 'plugins', 'tna-gate'), join(cwd, '.opencode', 'plugins', 'tna-gate'));
+  // The canonical plugin tree resolution must see every installer position
+  // adopters actually run from. In the packaged layout the nested payload at
+  // <cache>/.agents/skills/setup-tna carries only its own scripts — the
+  // COMPLETE plugin tree (manifests, hooks, skills) is the cache root itself,
+  // three levels up (measured 2026-12-15: canonicalPluginRoot(ROOT) null there,
+  // so claude/codex verification moments were never recorded while opencode's
+  // — whose canonical the nested payload does carry — recorded fine). The walk
+  // is constrained by canonicalPluginRoot's own completeness check: a parent
+  // without the full manifest set never resolves.
+  const canonicalPluginRootNear = (base) => {
+    const direct = canonicalPluginRoot(base);
+    if (direct) return direct;
+    let dir = resolve(base);
+    for (let i = 0; i < 4; i++) {
+      dir = dirname(dir);
+      const found = canonicalPluginRoot(dir);
+      if (found) return found;
+    }
+    return null;
+  };
+  const canonical = canonicalPluginRootNear(ROOT);
+  if (canonical) {
+    const claude = claudeInstallPath();
+    if (claude && resolve(claude) !== resolve(canonical)) attempt('claude', canonical, claude);
+    for (const candidate of codexPluginCandidates()) {
+      if (resolve(candidate) !== resolve(canonical)) attempt('codex', canonical, candidate);
+    }
+  }
+  return recorded;
 }
 
 // Shipped sources are addressed under ROOT, but this detector also runs from
@@ -2310,6 +2370,8 @@ async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = ''
     if (missingAdapters.length) throw new Error(`missing required adapter source(s): ${missingAdapters.join(', ')}`);
     if (layers.unwiredConfigs.length) throw new Error(`invalid harness config(s): ${layers.unwiredConfigs.join(', ')}`);
     registerSharedOwnership({ cwd, families, components, layers, tx });
+    const byteVerificationsRecorded = recordByteVerifications({ cwd, version: readRouterVersion() });
+    if (byteVerificationsRecorded.length) console.log(`  Byte currency: verification moment recorded for ${byteVerificationsRecorded.join(', ')} — byte currency is now provable from any inspector position.`);
     if (families.length > 1) console.log(`Harnesses detected in this tree: ${families.join(', ')} — adapters installed for each.`);
     const vetoHookCopiedOmp = copiedAdapters.some((p) => p.includes(`${basename(join(homedir(), '.omp'))}`));
     const vetoHookCopiedPi = copiedAdapters.some((p) => p.endsWith(join('.pi', 'extensions', 'tna-veto.ts')));

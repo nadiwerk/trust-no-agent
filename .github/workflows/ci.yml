@@ -400,6 +400,9 @@ jobs:
       - name: Correct-install readiness matrix
         run: node scripts/readiness-correct-install.test.mjs
 
+      - name: Adopter-position byte-currency verification
+        run: node scripts/adopter-position-verification.test.mjs
+
       - name: Plugin readiness registration
         run: node scripts/plugin-readiness-registration.test.mjs
 

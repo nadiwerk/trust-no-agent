@@ -519,8 +519,11 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     // denial-text closure — would-deny, doctor and its transitive deps;
     // 2026-12-14: +2 for the T09 install-closure repair — hook-composition and
     // gate-meter, the modules the end-to-end smoke test measured missing).
+    // 2026-12-15: +1 for byte-verification, the T-A position-independent
+    // verification substrate — registered in GATE_RUNTIME because the installed
+    // runtime copies must carry it or every installed doctor/import crashes.
     check('T02a runtime evidence makes every required missing runtime file visible',
-      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 39,
+      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 40,
       JSON.stringify(runtime ?? null).slice(0, 500));
     check('T02b missing runtime rows carry their exact destination paths',
       Boolean(runtime) && runtime.adapters.some((a) => a.state === 'missing' && a.path === missingGateHook)

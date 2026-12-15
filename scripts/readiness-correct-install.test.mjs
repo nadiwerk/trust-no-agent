@@ -78,13 +78,33 @@ for (const [label, make, harness, expected] of correctFixtures) {
     return nested.inspectLayerReadiness({ cwd: fx.dir, harness: 'claude', components: stamp.components });
   });
   const states = Object.fromEntries(rows.map((r) => [r.key, r.state]));
-  check('RV7b a payload inspecting itself never proves byte currency self-referentially',
-    states.floor === 'unverified' && states.veto === 'unverified' && states.ledgerAppendOnly === 'unverified',
+  // RV7b evolved (v1.1.4 T-A): the pre-T-A doctrine — self-inspection never
+  // proves currency — held only because no proof substrate existed besides the
+  // circular tree comparison. The verification record breaks the circularity:
+  // the moment was written by the external installer with canonical bytes in
+  // hand, so reading it is evidence of an independent verification, never
+  // self-certification. The honesty branch is preserved by RV7c: strip the
+  // record and the same inspection must fall back to unverified naming the
+  // self-reference exactly.
+  check('RV7b a payload inspecting itself proves byte currency through the recorded verification moment, never the circular comparison',
+    states.floor === 'active' && states.veto === 'active' && states.ledgerAppendOnly === 'active'
+    && rows.find((r) => r.key === 'floor')?.reason?.includes('verified canonical at'),
     JSON.stringify(rows));
-  check('RV7c the unverified reason names the self-reference exactly, not a missing readiness branch',
-    rows.find((r) => r.key === 'floor')?.reason?.includes('self-referential')
-    && !rows.find((r) => r.key === 'floor')?.reason?.includes('not present beside this inspector'),
-    JSON.stringify(rows));
+  const { rmSync: rm2, existsSync: ex2 } = await import('node:fs');
+  const storePath = join(fx.home, '.tna', 'byte-verification.json');
+  check('RV7c-setup the verification record exists before it is stripped', ex2(storePath));
+  rm2(storePath, { force: true });
+  const rowsStripped = withHome(fx.home, () => {
+    const stamp = parseStamp(readFileSync(join(fx.dir, '.trust', 'onboarding.json'), 'utf8'));
+    return nested.inspectLayerReadiness({ cwd: fx.dir, harness: 'claude', components: stamp.components });
+  });
+  const strippedStates = Object.fromEntries(rowsStripped.map((r) => [r.key, r.state]));
+  check('RV7c without the record the same self-inspection falls back to unverified naming the self-reference exactly',
+    strippedStates.floor === 'unverified'
+    && rowsStripped.find((r) => r.key === 'floor')?.reason?.includes('self-referential')
+    && rowsStripped.find((r) => r.key === 'floor')?.reason?.includes('no verification moment is recorded')
+    && !rowsStripped.find((r) => r.key === 'floor')?.reason?.includes('not present beside this inspector'),
+    JSON.stringify(rowsStripped));
   rmSync(fx.dir, { recursive: true, force: true });
 }
 

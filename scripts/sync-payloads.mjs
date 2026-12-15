@@ -158,7 +158,7 @@ const PAYLOAD_MAP = [
 
 // Modules shared by plugin/scripts and scripts/ are paired — one forgotten
 // half is the import-closure hole this generator prevents.
-for (const file of ['reinject.mjs', 'resume-brief.mjs', 'onboarding-stamp.mjs', 'ownership-registry.mjs', 'hook-composition.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs', 'upgrade-migration.mjs']) {
+for (const file of ['reinject.mjs', 'resume-brief.mjs', 'onboarding-stamp.mjs', 'ownership-registry.mjs', 'byte-verification.mjs', 'hook-composition.mjs', 'live-host-proof.mjs', 'plugin-readiness.mjs', 'codex-readiness.mjs', 'opencode-wiring.mjs', 'upgrade-migration.mjs']) {
   for (const prefix of ['plugin/scripts', 'scripts']) {
     PAYLOAD_MAP.push([`${prefix}/${file}`, join(ROOT, 'scripts', file)]);
   }
@@ -380,7 +380,17 @@ const discoverSkillMirrors = () => {
   return out;
 };
 
-/** Same-name .mjs mirrors: { mirrorPath, canonicalPath } for plugin/scripts and the vendored opencode core. */
+/**
+ * Same-name .mjs mirrors: { mirrorPath, canonicalPath } for plugin/scripts and
+ * the vendored opencode core. Existence-driven discovery alone can never add a
+ * NEW module — a file absent from the mirror has nothing to compare, so the
+ * omission is invisible (measured live 2026-12-15: byte-verification.mjs joined
+ * the runtime surface and propagated to every payload root while plugin/scripts
+ * silently stayed behind, crashing every packaged install at preflight). The
+ * spec-driven half closes that class: every plugin/scripts destination in
+ * PAYLOAD_MAP must exist in the repo plugin tree too — membership comes from
+ * the spec, never from what happens to be present.
+ */
 const discoverScriptMirrors = () => {
   const out = [];
   for (const dir of [join(ROOT, 'plugin', 'scripts'), join(ROOT, '.opencode', 'plugins', 'tna-gate')]) {
@@ -390,6 +400,12 @@ const discoverScriptMirrors = () => {
       const canonical = join(ROOT, 'scripts', f);
       if (existsSync(canonical)) out.push({ mirror: join(dir, f), canonical });
     }
+  }
+  const seen = new Set(out.map((m) => m.mirror));
+  for (const [rel, canonical] of PAYLOAD_MAP) {
+    if (!rel.startsWith('plugin/scripts/')) continue;
+    const mirror = join(ROOT, 'plugin', 'scripts', rel.slice('plugin/scripts/'.length));
+    if (!seen.has(mirror)) { out.push({ mirror, canonical }); seen.add(mirror); }
   }
   return out;
 };
