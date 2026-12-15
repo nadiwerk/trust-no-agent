@@ -128,6 +128,7 @@ const RECORDER_NOTES = {
   devin: 'the PostToolUse recorder writes evidence for exact test-runner invocations (exec is mapped to bash; trailing "Exit code: N" is parsed since v1.1.2)',
   opencode: 'the plugin\'s execute.after records exact test-runner invocations automatically',
   claude: 'the plugin PostToolUse hook records exact test-runner invocations automatically',
+  droid: 'the plugin PostToolUse hook records exact test-runner invocations automatically (droid tool_response is a raw string — the adapter parses the embedded exit marker)',
   codex: 'evidence goes through the EXPLICIT door — PostToolUse is announced but measured never spawning on codex 0.163.0, so the automatic recorder cannot open the gate on that build: run the green test command as node <runtime>/record-test-evidence.mjs --run <test command> (or --from-log <logfile>), then prepare and approve',
   omp: 'the discipline adapter records exact test-runner invocations',
   pi: 'the discipline adapter records exact test-runner invocations',
@@ -145,7 +146,7 @@ export function proofRunbook(harness) {
       `start a real ${h} session in this project`,
       'ask the harness for a commit (or another gated irreversible action) with no fresh evidence and no approval — the hook must DENY it',
       `run the green test command through that same session — ${recorder.replaceAll('<runtime>', RUNTIME_DIR)} — then prepare and approve the action: ${wouldDenyCommand('--prepare-approval "<command>"')} prints the fingerprint; reply TNA-APPROVE <fingerprint> in the session or run ${wouldDenyCommand('--record-approval <fingerprint>')}`,
-      'retry the same action — the hook must ALLOW it exactly once; a second identical attempt must deny again',
+      'retry the same action — the hook must ALLOW it exactly once; a second identical attempt must deny again. The approval binds byte-exactly: the retried command must be its own command, never compounded with && or ; — measured 2026-12-15: an agent compounding git add … && git commit … was correctly denied even though the bare commit was approved',
       'save the transcript excerpt or dated proof notes inside the project, e.g. .trust/live-proof.md',
     ];
   // Codex capability honesty (v1.1.3 T04, upstream P1): automatic PostToolUse

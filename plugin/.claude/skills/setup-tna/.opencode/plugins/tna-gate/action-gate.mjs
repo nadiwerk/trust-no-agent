@@ -81,7 +81,12 @@ export const IRREVERSIBLE_PATTERNS = [
  * It is NOT advisory for the ledger rule, which keys on the name — hence the
  * PowerShell entries.
  */
-export const SHELL_TOOLS = new Set(['bash', 'shell', 'exec_command', 'pwsh', 'powershell']);
+// 'execute' is Factory droid's shell tool — measured live 2026-12-15: the
+// PreToolUse veto fired through the generic command-carrying-tool path while
+// observeAfter bailed on this exact membership test, so a green run inside a
+// real droid session could never reach the evidence state. The recorder and
+// the veto must cover the same surface or the gate can only ever deny.
+export const SHELL_TOOLS = new Set(['bash', 'shell', 'exec_command', 'execute', 'pwsh', 'powershell']);
 
 /**
  * The private ledger is append-only by contract (`.trust/progress.txt`).

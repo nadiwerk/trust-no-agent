@@ -687,9 +687,26 @@ async function main() {  // Opt-in reporting path: the harness never passes --se
           // nothing, the state stayed stale, and every commit/push was refused
           // while the PreToolUse veto kept firing. Read BOTH names, tool_response
           // preferred (Codex canonical shape) so the two cannot drift apart.
+          // Droid's Execute tool_response is a STRING, not an object (measured
+          // live on the owner machine 2026-12-15, first droid dogfood): the
+          // terminal output verbatim with the exit signal embedded as
+          // "[Process exited with code N]". Normalize it into the object shape
+          // before the shared read — stdout is the output with the marker
+          // stripped, exitCode comes from the marker alone. Absent the marker
+          // the shape stays unknown: no exitCode key, no completion attestation,
+          // and observeAfter records nothing — F8 doctrine unchanged.
+          const droidString = typeof payload.tool_response === 'string' ? payload.tool_response : null;
+          const droidExit = droidString !== null ? /\[Process exited with code (\d+)\]/.exec(droidString) : null;
+          const droidNormalized = droidString !== null
+            ? {
+                stdout: droidString.replace(/\[Process exited with code \d+\]/, '').trim(),
+                ...(droidExit ? { exitCode: Number(droidExit[1]) } : {}),
+              }
+            : null;
           const resp =
             (payload.tool_response && typeof payload.tool_response === 'object' ? payload.tool_response : null) ??
             (payload.toolUseResult && typeof payload.toolUseResult === 'object' ? payload.toolUseResult : null) ??
+            droidNormalized ??
             {};
           const output = {
             metadata: { error: resp.error ?? null, ...(resp.exitCode !== undefined ? { exitCode: resp.exitCode } : {}) },

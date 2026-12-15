@@ -761,6 +761,66 @@ const passedDir = () => {
   rmSync(dir, { recursive: true, force: true });
 }
 
+// ---- L11-L13. Droid tool_response is a STRING, not an object (measured live
+// on the owner machine 2026-12-15, first droid dogfood): the payload carries
+// the terminal output verbatim with the exit signal embedded as
+// "[Process exited with code N]". The object-only read fell through to {} and
+// the recorder stayed blind on the harness the matrix reports active — an
+// unknown outcome records nothing by design, so no green run inside a real
+// droid session ever reached the evidence state. The parse targets exactly
+// the emitted marker; absent the marker the shape stays unknown and records
+// nothing (F8 doctrine unchanged — a guessed pass is the forgery hole).
+{
+  const dir = mkdtempSync(join(tmpdir(), 'tna-post-'));
+  const r = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({
+      hook_event_name: 'PostToolUse',
+      tool_name: 'Execute',
+      tool_input: { command: 'npm test' },
+      tool_response: '\n> test\n> node -e "console.log(1)"\n\nproof test green\n\n\n[Process exited with code 0]',
+      cwd: dir,
+    }),
+    encoding: 'utf8',
+  });
+  let state = null;
+  try { state = JSON.parse(readFileSync(join(dir, '.trust', 'tna-gate-state.json'), 'utf8')); } catch { /* reported below */ }
+  check('L11 a droid string tool_response with exit-code-0 marker records GREEN evidence', r.status === 0 && state?.testPassFresh === true, `exit=${r.status} state=${JSON.stringify(state)}`);
+  check('L11b the recorded command is the npm test invocation', state?.command === 'npm test', JSON.stringify(state));
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  const dir = mkdtempSync(join(tmpdir(), 'tna-post-'));
+  const r = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({
+      hook_event_name: 'PostToolUse',
+      tool_name: 'Execute',
+      tool_input: { command: 'npm test' },
+      tool_response: '\n> test\nTests  1 failed | 2 passed\n\n[Process exited with code 1]',
+      cwd: dir,
+    }),
+    encoding: 'utf8',
+  });
+  let state = null;
+  try { state = JSON.parse(readFileSync(join(dir, '.trust', 'tna-gate-state.json'), 'utf8')); } catch { /* reported below */ }
+  check('L12 a droid string tool_response with nonzero exit records RED (red runs are evidence too)', r.status === 0 && state?.testPassFresh === false, `exit=${r.status} state=${JSON.stringify(state)}`);
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  const dir = mkdtempSync(join(tmpdir(), 'tna-post-'));
+  const r = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({
+      hook_event_name: 'PostToolUse',
+      tool_name: 'Execute',
+      tool_input: { command: 'npm test' },
+      tool_response: '\n> test\nsome output with no exit marker',
+      cwd: dir,
+    }),
+    encoding: 'utf8',
+  });
+  check('L13 a droid string tool_response WITHOUT the exit marker records NOTHING (unknown stays unknown)', r.status === 0 && !existsSync(join(dir, '.trust', 'tna-gate-state.json')), `exit=${r.status}`);
+  rmSync(dir, { recursive: true, force: true });
+}
+
 // ---- M. The receipt rule matches EXECUTION position, not the whole string ----
 // (finding #3, live proof 2026-10-22). receiptVerdict matched /git\s+commit/
 // against the whole command string, so a pure ledger append whose heredoc body
