@@ -1152,6 +1152,161 @@ function installDroidPlugin({ cwd, version }) {
   return result;
 }
 
+// ---- Claude adapter install (v1.1.4 T-D, owner decision 2026-12-15)
+// The historical position — "adopters install the claude plugin themselves
+// from the published marketplace" — left the owner's own machine permanently
+// stale: the marketplace channel only serves RELEASED bytes, so a dev
+// checkout's capabilities could never reach claude, and the matrix honestly
+// reported partial. The installer now drives the machine's own `claude plugin`
+// CLI exactly like the droid pass, with two differences the probes measured
+// (2026-12-15, HOME-isolated toy marketplace):
+//   - the cache copy is VERBATIM — no manifest transposition, no hooks
+//     variant; the payload is the canonical tree byte for byte.
+//   - install over an existing install is a no-op, so convergence must
+//     uninstall first; and the marketplace registers under the marketplace.json
+//     name field, never the directory basename.
+// Two protections the droid pass does not carry, because claude — unlike
+// droid — has a public release channel adopters update through:
+//   - CONVERGENCE: a byte-current install is kept as-is whatever its
+//     marketplace id, so an adopter's release-channel binding is never
+//     replaced pointlessly. The dance only fires on stale or absent bytes.
+//   - DOWNGRADE GUARD: an installed version semver-newer than canonical is
+//     never replaced by older bytes — the marketplace update channel wins.
+// The local marketplace carries the distinct name trust-no-agent-local
+// (owner-visible Ruling): the public `trust-no-agent` marketplace registration
+// is the adopter's own config and is never removed — only plugin installations
+// are converged, and the single-installation invariant (exactly one enabled
+// trust-no-agent@*) is enforced because two enabled registrations fire every
+// hook twice.
+function claudeBinary() {
+  const r = spawnSync('claude', ['--version'], { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] });
+  return r.status === 0 ? 'claude' : null;
+}
+
+function runClaudeCli(args, { timeoutMs = 30000 } = {}) {
+  const r = spawnSync('claude', args, { encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'] });
+  return { code: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+}
+
+function claudeRegistryEntries() {
+  const registryFile = join(homedir(), '.claude', 'plugins', 'installed_plugins.json');
+  let parsed = null;
+  try { parsed = JSON.parse(readFileSync(registryFile, 'utf8')); } catch { /* no registry */ }
+  const entries = [];
+  for (const [id, value] of Object.entries(parsed?.plugins ?? {})) {
+    if (!id.startsWith('trust-no-agent@')) continue;
+    for (const entry of Array.isArray(value) ? value : []) entries.push({ id, ...entry });
+  }
+  return entries;
+}
+
+function claudePresenceConfigured() {
+  // Independent evidence only: the plugins/ tree is residue the install
+  // itself produces. A settings.json, projects/, or any other content is what
+  // a real claude machine carries.
+  const dir = join(homedir(), '.claude');
+  try {
+    return readdirSync(dir).some((name) => name !== 'plugins');
+  } catch { return false; }
+}
+
+function semverTuple(v) {
+  return String(v ?? '0').split('.').map((n) => parseInt(n, 10) || 0);
+}
+function semverNewer(installed, canonical) {
+  const a = semverTuple(installed); const b = semverTuple(canonical);
+  for (let i = 0; i < 3; i++) {
+    if ((a[i] ?? 0) > (b[i] ?? 0)) return true;
+    if ((a[i] ?? 0) < (b[i] ?? 0)) return false;
+  }
+  return false;
+}
+
+function installClaudePlugin({ cwd, version }) {
+  const result = { attempted: false, installed: false, converged: false, reason: '', installPath: null };
+  const entries = claudeRegistryEntries();
+  if (!entries.length && !claudePresenceConfigured()) {
+    result.reason = 'no independent claude evidence — nothing wired (phantom prohibition)';
+    return result;
+  }
+  if (!claudeBinary()) {
+    result.reason = entries.length
+      ? 'claude registration exists but the binary does not resolve on PATH — cannot converge honestly'
+      : 'claude evidence present but the binary does not resolve on PATH — skipping the CLI-driven install honestly';
+    return result;
+  }
+  const canonical = canonicalPluginRootNear(ROOT);
+  if (!canonical) {
+    result.reason = 'no complete canonical plugin tree resolvable from this installer position — the marketplace payload would be partial, which is worse than none';
+    return result;
+  }
+  // Convergence measurement before any mutation: a byte-current install is
+  // kept whatever its marketplace id — the adopter's channel binding is
+  // theirs. Surviving duplicates are still uninstalled below.
+  const canonicalVersion = (() => { try { return JSON.parse(readFileSync(join(canonical, 'plugin.json'), 'utf8')).version; } catch { return null; } })();
+  const current = entries.find((e) => e?.installPath && existsSync(e.installPath)
+    && comparePayloadToCanonical(canonical, e.installPath).match);
+  if (current) {
+    const duplicates = entries.filter((e) => e !== current);
+    for (const dup of duplicates) runClaudeCli(['plugin', 'uninstall', dup.id]);
+    result.converged = true;
+    result.installed = true;
+    result.installPath = String(current.installPath);
+    result.reason = duplicates.length
+      ? `already byte-current at ${result.installPath} — kept; ${duplicates.length} duplicate registration(s) uninstalled (single-installation invariant)`
+      : `already byte-current at ${result.installPath} — no reinstall needed (convergence)`;
+    return result;
+  }
+  // Downgrade guard: a semver-newer install than canonical must not be
+  // replaced by older bytes — the release channel wins over the installer.
+  const newer = entries.find((e) => e?.version && canonicalVersion && semverNewer(e.version, canonicalVersion));
+  if (newer) {
+    result.reason = `installed version ${newer.version} is newer than canonical ${canonicalVersion} — the release channel wins; skipping rather than downgrading`;
+    return result;
+  }
+  result.attempted = true;
+  const home = homedir();
+  const mktRoot = join(home, '.tna', 'marketplaces', 'trust-no-agent-local');
+  const payloadDest = join(mktRoot, 'payload');
+  // Re-synthesize from scratch — a stale tree patched in place is unverifiable
+  // drift. Verbatim copy: claude consumes the canonical hooks.json shape
+  // natively, no variant transformation.
+  rmSync(mktRoot, { recursive: true, force: true });
+  mkdirSync(join(mktRoot, '.claude-plugin'), { recursive: true });
+  cpSync(canonical, payloadDest, { recursive: true });
+  writeFileSync(join(mktRoot, '.claude-plugin', 'marketplace.json'), JSON.stringify({
+    name: 'trust-no-agent-local',
+    owner: { name: 'trust-no-agent installer' },
+    plugins: [{ name: 'trust-no-agent', source: './payload', description: 'trust-no-agent discipline enforcement — installed by the TNA onboarding machinery' }],
+  }, null, 2) + '\n');
+  const pluginId = 'trust-no-agent@trust-no-agent-local';
+  // Fixed-order deterministic sequence: uninstall every existing registration
+  // (stale AND duplicate alike — the single-installation invariant), clear any
+  // prior local marketplace registration, then add + install. Every step
+  // tolerates absence.
+  for (const entry of entries) runClaudeCli(['plugin', 'uninstall', entry.id]);
+  runClaudeCli(['plugin', 'marketplace', 'remove', 'trust-no-agent-local']);
+  const add = runClaudeCli(['plugin', 'marketplace', 'add', mktRoot]);
+  if (add.code !== 0) {
+    result.reason = `claude plugin marketplace add failed: ${add.out.trim().slice(0, 200)}`;
+    return result;
+  }
+  const inst = runClaudeCli(['plugin', 'install', pluginId], { timeoutMs: 120000 });
+  if (inst.code !== 0) {
+    result.reason = `claude plugin install failed: ${inst.out.trim().slice(0, 200)}`;
+    return result;
+  }
+  const after = claudeRegistryEntries().find((e) => e.id === pluginId && e.installPath);
+  if (!after) {
+    result.reason = 'install reported success but no trust-no-agent@trust-no-agent-local registration with an installPath exists — the registration contract drifted';
+    return result;
+  }
+  result.installed = true;
+  result.installPath = String(after.installPath);
+  result.reason = `installed through the claude plugin CLI at ${result.installPath}`;
+  return result;
+}
+
 function recordByteVerifications({ cwd, version }) {
   const recorded = [];
   const attempt = (label, canonicalRoot, installedRoot, pathRemap = []) => {
@@ -2490,6 +2645,9 @@ async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = ''
     const droidInstall = installDroidPlugin({ cwd, version: readRouterVersion() });
     if (droidInstall.installed) console.log(`  Droid adapter: ${droidInstall.reason}`);
     else if (droidInstall.reason && droidInstall.reason !== 'no independent droid evidence — nothing wired (phantom prohibition)') console.log(`  Droid adapter: not wired — ${droidInstall.reason}`);
+    const claudeInstall = installClaudePlugin({ cwd, version: readRouterVersion() });
+    if (claudeInstall.installed) console.log(`  Claude adapter: ${claudeInstall.reason}`);
+    else if (claudeInstall.reason && claudeInstall.reason !== 'no independent claude evidence — nothing wired (phantom prohibition)') console.log(`  Claude adapter: not wired — ${claudeInstall.reason}`);
     const byteVerificationsRecorded = recordByteVerifications({ cwd, version: readRouterVersion() });
     if (byteVerificationsRecorded.length) console.log(`  Byte currency: verification moment recorded for ${byteVerificationsRecorded.join(', ')} — byte currency is now provable from any inspector position.`);
     if (families.length > 1) console.log(`Harnesses detected in this tree: ${families.join(', ')} — adapters installed for each.`);
@@ -2579,6 +2737,9 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
   const droidInstall = installDroidPlugin({ cwd, version: readRouterVersion() });
   if (droidInstall.installed) console.log(`  Droid adapter: ${droidInstall.reason}`);
   else if (droidInstall.attempted) console.log(`  Droid adapter: install attempted but incomplete — ${droidInstall.reason}`);
+  const claudeInstall = installClaudePlugin({ cwd, version: readRouterVersion() });
+  if (claudeInstall.installed) console.log(`  Claude adapter: ${claudeInstall.reason}`);
+  else if (claudeInstall.attempted) console.log(`  Claude adapter: install attempted but incomplete — ${claudeInstall.reason}`);
   // Verification moments belong to refresh as much as to first install — a
   // refresh is when upgraded bytes actually land, so a record written only at
   // first install would report drift against the stale moment forever (the

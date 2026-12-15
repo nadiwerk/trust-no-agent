@@ -253,8 +253,17 @@ export function claudePluginEnablement(cwd, { managedFile = defaultClaudeManaged
   for (const source of sources) {
     let parsed = null;
     try { parsed = JSON.parse(readFileSync(source.file, 'utf8')); } catch { continue; }
-    const value = parsed?.enabledPlugins?.['trust-no-agent@trust-no-agent'];
-    if (typeof value === 'boolean') effective = { value, ...source };
+    // The plugin identity is the plugin NAME — the marketplace suffix is only
+    // the delivery channel: the public marketplace registers
+    // trust-no-agent@trust-no-agent while the installer-driven local channel
+    // (v1.1.4 T-D) registers trust-no-agent@trust-no-agent-local. Keying the
+    // literal public id reads the installer-converged machine as missing even
+    // though it is enabled (measured in the T-D fixture). Scan by prefix; the
+    // single-installation invariant keeps at most one match in practice.
+    for (const [key, value] of Object.entries(parsed?.enabledPlugins ?? {})) {
+      if (!key.startsWith('trust-no-agent@')) continue;
+      if (typeof value === 'boolean') effective = { value, ...source };
+    }
   }
   if (effective?.value === true) return { state: 'enabled', file: effective.file, scope: effective.scope };
   if (effective?.value === false) return { state: 'disabled', reason: `trust-no-agent is explicitly disabled by ${effective.scope} settings at ${effective.file}`, file: effective.file };

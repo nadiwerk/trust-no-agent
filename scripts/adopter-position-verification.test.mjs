@@ -22,10 +22,10 @@
  * mechanism.
  */
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ROOT, installClaudeFixture, installCodexFixture } from './test-fixtures/readiness.mjs';
+import { ROOT, installCodexFixture } from './test-fixtures/readiness.mjs';
 
 let failures = 0;
 function check(name, cond, detail = '') {
@@ -168,6 +168,99 @@ if (args[0] === '--version' || args[0] === '-v') {
   return shimPath;
 }
 
+// ---- Claude CLI shim (T-D fixture contract). Implements exactly the surface
+// the 2026-12-15 probe measured on the real binary (HOME-isolated, toy
+// marketplace): the marketplace registers under the marketplace.json NAME
+// field (never the directory basename — measured with diffdir/name-field-wins);
+// install copies the source verbatim into cache/<mkt>/<plugin>/<version>,
+// writes a version-2 installed_plugins.json entry carrying installPath, and
+// auto-enables in settings.json; install over an existing install is a NO-OP
+// ("already installed"), so any refresh dance must uninstall first; uninstall
+// drops the registry entry and the enablement key. The cache copy is verbatim
+// — unlike droid there is no manifest transposition. The shim is TEST-SIDE
+// simulation of the transport; the real binary's semantics are proven by the
+// live dogfood, never here.
+function plantClaudeShim(binDir) {
+  mkdirSync(binDir, { recursive: true });
+  const shim = `#!/usr/bin/env node
+// Fixture shim — probe-measured claude plugin CLI contract (2026-12-15).
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+const home = homedir();
+const claudeDir = join(home, '.claude');
+const pluginsDir = join(claudeDir, 'plugins');
+const registryFile = join(pluginsDir, 'installed_plugins.json');
+const settingsFile = join(claudeDir, 'settings.json');
+const mktFile = join(pluginsDir, 'fixture-marketplaces.json');
+const read = (f, fb) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return fb; } };
+const write = (f, d) => { mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, JSON.stringify(d, null, 2) + '\\n'); };
+const [, , ...args] = process.argv;
+if (args[0] === '--version' || args[0] === '-v') {
+  console.log('claude/0.0.0-fixture-shim');
+} else if (args[0] === 'plugin' && args[1] === 'marketplace' && args[2] === 'add') {
+  const src = resolve(args[3]);
+  const manifest = JSON.parse(readFileSync(join(src, '.claude-plugin', 'marketplace.json'), 'utf8'));
+  const reg = read(mktFile, {});
+  reg[manifest.name] = { source: src };
+  write(mktFile, reg);
+  console.log('Successfully added marketplace: ' + manifest.name);
+} else if (args[0] === 'plugin' && args[1] === 'marketplace' && (args[2] === 'remove' || args[2] === 'rm')) {
+  const reg = read(mktFile, {});
+  delete reg[args[3]];
+  write(mktFile, reg);
+  console.log('Successfully removed marketplace: ' + args[3]);
+} else if (args[0] === 'plugin' && args[1] === 'marketplace' && args[2] === 'list') {
+  const reg = read(mktFile, {});
+  const names = Object.keys(reg);
+  console.log(names.length ? names.join('\\n') : 'No marketplaces configured.');
+} else if (args[0] === 'plugin' && (args[1] === 'install' || args[1] === 'i')) {
+  const spec = args[2];
+  const [name, mkt] = spec.split('@');
+  const registry = read(registryFile, { version: 2, plugins: {} });
+  if (registry.plugins[spec]?.length) {
+    console.log('Plugin "' + spec + '" is already installed (scope: user)');
+    process.exit(0);
+  }
+  const mktReg = read(mktFile, {});
+  const mktEntry = mktReg[mkt];
+  if (!mktEntry) { console.error('Marketplace "' + mkt + '" not found.'); process.exit(1); }
+  const marketplace = JSON.parse(readFileSync(join(mktEntry.source, '.claude-plugin', 'marketplace.json'), 'utf8'));
+  const plug = marketplace.plugins.find((p) => p.name === name);
+  if (!plug) { console.error('Plugin not found: ' + name); process.exit(1); }
+  const srcDir = resolve(mktEntry.source, plug.source);
+  const version = JSON.parse(readFileSync(join(srcDir, 'plugin.json'), 'utf8')).version ?? '0.0.0';
+  const dest = join(pluginsDir, 'cache', mkt, name, version);
+  mkdirSync(dest, { recursive: true });
+  cpSync(srcDir, dest, { recursive: true });
+  const now = new Date().toISOString();
+  registry.plugins[spec] = [{ scope: 'user', installPath: dest, version, installedAt: now, lastUpdated: now }];
+  write(registryFile, registry);
+  const settings = read(settingsFile, {});
+  settings.enabledPlugins = { ...(settings.enabledPlugins ?? {}), [spec]: true };
+  write(settingsFile, settings);
+  console.log('Successfully installed plugin: ' + spec + ' (scope: user)');
+} else if (args[0] === 'plugin' && (args[1] === 'uninstall' || args[1] === 'remove')) {
+  const spec = args[2];
+  const registry = read(registryFile, { version: 2, plugins: {} });
+  if (!registry.plugins[spec]) { console.error('Plugin "' + spec + '" not found in installed plugins'); process.exit(1); }
+  delete registry.plugins[spec];
+  write(registryFile, registry);
+  const settings = read(settingsFile, {});
+  if (settings.enabledPlugins) { delete settings.enabledPlugins[spec]; write(settingsFile, settings); }
+  try { rmSync(join(pluginsDir, 'cache', spec.split('@')[1], spec.split('@')[0]), { recursive: true }); } catch {}
+  console.log('Successfully uninstalled plugin: ' + spec.split('@')[0] + ' (scope: user)');
+} else {
+  console.error('shim: unsupported invocation: ' + args.join(' '));
+  process.exit(1);
+}
+`;
+  const shimPath = join(binDir, 'claude');
+  writeFileSync(shimPath, shim);
+  chmodSync(shimPath, 0o755);
+  return shimPath;
+}
+
 // ---- The realistic multi-harness adopter scenario (mirrors the owner machine):
 // devin marker + opencode marker in the project, claude/codex plugins in HOME,
 // one install through the nested canonical entrypoint, then inspection from the
@@ -181,7 +274,35 @@ if (args[0] === '--version' || args[0] === '-v') {
   mkdirSync(join(proj, '.opencode'), { recursive: true });
   writeFileSync(join(proj, 'AGENTS.md'), '# fixture project\n');
   writeFileSync(join(proj, '.gitignore'), '.trust/\n');
-  installClaudeFixture(home);
+  // Claude presence, mirroring the owner machine exactly (measured 2026-12-15):
+  // a STALE plugin install delivered through the public marketplace channel —
+  // same version directory as canonical (the dev tree is pre-release, so the
+  // version number cannot distinguish them) but bytes that have drifted behind
+  // the dev tree, registered as trust-no-agent@trust-no-agent and enabled.
+  // The installer pass under test must converge this to currency — uninstall
+  // the stale entry, synthesize the local marketplace, install through the CLI
+  // — never leave the drift in place, never double-install.
+  {
+    const version = JSON.parse(readFileSync(join(ROOT, 'plugin', 'plugin.json'), 'utf8')).version;
+    const stalePath = join(home, '.claude', 'plugins', 'cache', 'trust-no-agent', 'trust-no-agent', version);
+    cpSync(join(ROOT, 'plugin'), stalePath, { recursive: true });
+    // The measured owner-machine drift shape: files the dev tree carries are
+    // absent (byte-verification.mjs did not exist at 1.1.3) and files both
+    // carry have drifted content.
+    writeFileSync(join(stalePath, 'scripts', 'gate-hook.mjs'), '// stale 1.1.3-era bytes — drifted behind the dev tree\n');
+    rmSync(join(stalePath, 'scripts', 'byte-verification.mjs'));
+    mkdirSync(join(home, '.claude', 'plugins'), { recursive: true });
+    writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({
+      version: 2,
+      plugins: {
+        'trust-no-agent@trust-no-agent': [{ scope: 'user', installPath: stalePath, version }],
+      },
+    }, null, 2) + '\n');
+    writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({
+      theme: 'adopter-owned',
+      enabledPlugins: { 'trust-no-agent@trust-no-agent': true },
+    }, null, 2) + '\n');
+  }
   installCodexFixture(home);
   // Droid presence, the T06-honest shape: independent evidence a real adopter
   // machine carries — a .factory dir with non-TNA content of its own — plus the
@@ -190,6 +311,7 @@ if (args[0] === '--version' || args[0] === '-v') {
   writeFileSync(join(home, '.factory', 'settings.json'), JSON.stringify({ theme: 'adopter-owned' }) + '\n');
   const shimBin = join(tmp, 'bin');
   plantDroidShim(shimBin);
+  plantClaudeShim(shimBin);
   // Independent opencode presence evidence, the T06-honest shape: a real adopter
   // has their own non-TNA opencode config — wiring-only presence is circular
   // residue by design and correctly prints no matrix row at all.
@@ -220,8 +342,12 @@ if (args[0] === '--version' || args[0] === '-v') {
 
   check('C4 control devin verifies full from the adopter position', rows.devin === 'full', JSON.stringify(rows));
 
+  const claudeBlockStart = doctor.out.indexOf('  claude: installation readiness');
+  const claudeBlockRest = claudeBlockStart === -1 ? '' : doctor.out.slice(claudeBlockStart);
+  const claudeBlockEnd = claudeBlockRest.search(/\n  \w+: installation readiness/);
+  const claudeBlock = claudeBlockStart === -1 ? '(no claude block)' : (claudeBlockEnd === -1 ? claudeBlockRest : claudeBlockRest.slice(0, claudeBlockEnd)).slice(0, 900);
   check('W1 claude byte currency verifies full from the adopter position', rows.claude === 'full',
-    `rows.claude=${rows.claude} unverified=${unverifiedCount(doctor.out, 'claude')}`);
+    `rows.claude=${rows.claude} unverified=${unverifiedCount(doctor.out, 'claude')}\n${claudeBlock}`);
   check('W2 opencode byte currency verifies full from the adopter position', rows.opencode === 'full',
     `rows.opencode=${rows.opencode} unverified=${unverifiedCount(doctor.out, 'opencode')}`);
   check('W3 codex byte currency verifies full from the adopter position', rows.codex === 'full',
@@ -265,6 +391,24 @@ if (args[0] === '--version' || args[0] === '-v') {
   try { layer = JSON.parse(String(devLayer.stdout).trim().split('\n').pop()); } catch { /* reported below */ }
   check('W7 droid layer verdict is position-independent — active from the dev position too (transformation-aware anchor)',
     layer.state === 'active', `state=${layer.state} reason=${String(layer.reason || '').slice(0, 160)}`);
+
+  // W8 — the single-installation invariant for claude (T-D). Two enabled
+  // trust-no-agent registrations mean every hook fires twice — enforcement
+  // noise at best, double-consumed one-shot approvals at worst. After the
+  // installer pass converges the machine, exactly ONE trust-no-agent@*
+  // registration may exist, it must be the installer-driven local-marketplace
+  // one, and the stale public-channel entry must be gone — enablement keys
+  // included.
+  {
+    const registry = JSON.parse(readFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), 'utf8'));
+    const ids = Object.keys(registry.plugins ?? {}).filter((k) => k.startsWith('trust-no-agent@'));
+    const settings = JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'));
+    const enabledIds = Object.keys(settings.enabledPlugins ?? {}).filter((k) => k.startsWith('trust-no-agent@'));
+    check('W8 exactly one claude registration, the installer-driven local one — no stale entry, no double hooks',
+      ids.length === 1 && ids[0] === 'trust-no-agent@trust-no-agent-local'
+        && enabledIds.length === 1 && enabledIds[0] === 'trust-no-agent@trust-no-agent-local',
+      `registered=${JSON.stringify(ids)} enabled=${JSON.stringify(enabledIds)}`);
+  }
 }
 
 console.log(failures ? `\n${failures} FAIL` : '\nALL PASS');
