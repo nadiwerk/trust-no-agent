@@ -1391,4 +1391,44 @@ The failing expectation goes first; this body must never be injected wholesale.
   }
 }
 
+
+// ---- V. Opening-time obligation stamping (F1/F24) ----
+// A MANDATORY-domain classification at UserPromptSubmit IS the unit opening —
+// the stamp into the done-gate state file is what makes shell-only
+// operational units visible at Stop. Benign and recommended-only prompts
+// stamp nothing; a declined evidenceGate consents away the obligation layer
+// with the rest of evidence enforcement.
+{
+  const { spawnSync } = await import('node:child_process');
+  const stampCase = (prompt, components) => {
+    const dir = mkdtempSync(join(tmpdir(), 'gate-hook-obl-'));
+    mkdirSync(join(dir, '.trust'), { recursive: true });
+    writeFileSync(join(dir, '.trust', 'onboarding.json'),
+      JSON.stringify({ schema: 1, consentedAt: '2026-10-14T00:00:00.000Z', routerVersion: '0.1.28', harness: 'test', components, did: {} }));
+    const r = spawnSync(process.execPath, [HOOK], {
+      input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt, cwd: dir }),
+      encoding: 'utf8', timeout: 30000,
+      env: { ...process.env, HOME: dir, USERPROFILE: dir },
+    });
+    let state = null;
+    try { state = JSON.parse(readFileSync(join(dir, '.trust', 'done-gate-devin.json'), 'utf8')); } catch { /* absent */ }
+    rmSync(dir, { recursive: true, force: true });
+    return { status: r.status, state };
+  };
+  const ALL = { floor: true, hooks: true, overlays: true, evidenceGate: true };
+
+  const hit = stampCase('fix the crash in the payment flow', ALL);
+  check('V1 a MANDATORY-domain prompt stamps the opening obligation into done-gate state',
+    typeof hit.state?.obligationTs === 'number' && hit.state.obligationTs > 0, JSON.stringify(hit.state));
+
+  const benign = stampCase('what does the parser function do?', ALL);
+  check('V2 a benign prompt stamps nothing', benign.state?.obligationTs === undefined, JSON.stringify(benign.state));
+
+  const declined = stampCase('fix the crash in the payment flow', { ...ALL, evidenceGate: false });
+  check('V3 a declined evidenceGate consents away the obligation stamp', declined.state?.obligationTs === undefined, JSON.stringify(declined.state));
+
+  const hitDomains = stampCase('write tests for the parser', ALL);
+  check('V4 the stamp names the classified domains', Array.isArray(hitDomains.state?.obligationDomains) && hitDomains.state.obligationDomains.length > 0, JSON.stringify(hitDomains.state));
+}
+
 process.exit(failures ? 1 : 0);

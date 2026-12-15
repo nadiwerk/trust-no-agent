@@ -59,13 +59,13 @@
  * on it. A load failure is now the documented warn-but-allow answer: exit 0
  * with a user-visible `systemMessage` that names the gate as inactive.
  */
-let readFileSync, existsSync, writeSync;
+let readFileSync, existsSync, writeSync, writeFileSync, mkdirSync;
 let dirname, join;
 let fileURLToPath;
 let buildReinject, decideBefore, logVeto, observeAfter, recordedTestRun, TEST_RUN, codexTranscriptExit, reconcileTranscriptEvidence, parseSkillOverlays, composeFloor, parseStamp, vetoVerdict, matchesAnyCommand, gitTargetDir, recordApproval, consumeApproval, wouldDenyCommand;
 let LOAD_ERROR = null;
 try {
-  ({ readFileSync, existsSync, writeSync } = await import('node:fs'));
+  ({ readFileSync, existsSync, writeSync, writeFileSync, mkdirSync } = await import('node:fs'));
   ({ dirname, join } = await import('node:path'));
   ({ fileURLToPath } = await import('node:url'));
   // The EAGER set is exactly what the exported SYNC functions need —
@@ -340,7 +340,32 @@ let mandatoryDomains = [];
 let recommendSkills = null;
 let formatRecommendations = null;
 
-function buildPromptContext(prompt, cwd = process.cwd()) {
+/**
+ * Opening-time obligation (F1/F24, measured on devin 2026-12-15): operational
+ * units — install/config/audit sessions — are shell-only, so write-detection
+ * never engages and the done-gate saw nothing to evaluate; the session closed
+ * with no receipt owed. The MANDATORY-domain classification already runs here
+ * at admission, and that IS the unit opening: stamp it into the done-gate
+ * state the Stop evaluation reads. Harness-agnostic by design — the file is
+ * inert where no devin done-gate runs, and the obligation itself is real
+ * regardless of which harness the session rides. Never throws: admission is
+ * never broken by the obligation layer.
+ */
+function stampDoneObligation(cwd, domains) {
+  try {
+    const project = process.env.DEVIN_PROJECT_DIR || cwd || process.cwd();
+    const statePath = process.env.TNA_DONE_GATE_STATE || join(project, '.trust', 'done-gate-devin.json');
+    let s = {};
+    try { s = JSON.parse(readFileSync(statePath, 'utf8')); } catch { /* blank or unreadable — merge over */ }
+    if (!s || typeof s !== 'object') s = {};
+    s.obligationTs = Date.now();
+    s.obligationDomains = domains;
+    mkdirSync(dirname(statePath), { recursive: true });
+    writeFileSync(statePath, JSON.stringify(s));
+  } catch { /* the obligation layer never breaks admission */ }
+}
+
+function buildPromptContext(prompt, cwd = process.cwd(), hitsOut = null) {
   if (!prompt) return null;
   const sections = [];
   let hits = [];
@@ -393,6 +418,7 @@ function buildPromptContext(prompt, cwd = process.cwd()) {
       /* advisory recall never breaks admission */
     }
   }
+  if (Array.isArray(hitsOut)) hitsOut.push(...hits);
   return sections.length ? sections.join('\n\n') : null;
 }
 
@@ -586,7 +612,16 @@ async function main() {  // Opt-in reporting path: the harness never passes --se
       if (hooksOff) process.exit(0);
       const promptText = String(payload.prompt || '');
       const approvalNote = capturePromptApproval(promptText, cwdFor(payload));
-      emit(event, [approvalNote, buildPromptContext(promptText, cwdFor(payload))].filter(Boolean).join('\n\n'));
+      const promptHits = [];
+      const promptCtx = buildPromptContext(promptText, cwdFor(payload), promptHits);
+      // The stamp rides the evidenceGate consent: the obligation is the
+      // opening half of evidence enforcement, so declining the gate declines
+      // the obligation with it (xwf-04 ruling logic, extended at opening).
+      if ((!consent || consent.components.evidenceGate !== false) && Array.isArray(mandatoryDomains)) {
+        const mandatory = promptHits.filter((h) => mandatoryDomains.includes(h));
+        if (mandatory.length) stampDoneObligation(cwdFor(payload), mandatory);
+      }
+      emit(event, [approvalNote, promptCtx].filter(Boolean).join('\n\n'));
     } else if (event === 'SessionStart') {
       await loadGate();
       if (LOAD_ERROR) emitLoadFailure();

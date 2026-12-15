@@ -10,7 +10,7 @@
  * project-specific UI rules). Zero dependencies.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, appendFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -245,6 +245,71 @@ const blocked = (r) => { try { return JSON.parse(out(r)).decision === 'block'; }
   const r = run(stop);
   check('D11 the adapter routes the done-gate target and blocks unverified work',
     blocked(r), `status=${r.status} out=${out(r).slice(0, 200)} err=${String(r.stderr ?? '').slice(0, 160)}`);
+  rmSync(dir, { recursive: true, force: true });
+}
+
+
+// ---- D12 opening-time obligation (F1/F24): operational units — shell-only
+// install/config/audit work — leave no write-tool trace, so write-detection
+// never engages and the session closes with no receipt obligation at all
+// (measured on devin 2026-12-15; master's memory was the only backstop). The
+// mandatory-gate classification already runs at UserPromptSubmit — the unit
+// OPENS there — so gate-hook stamps the obligation into this state file and
+// Stop demands the close regardless of write-detection.
+function stampObligation(dir, extra = {}) {
+  const statePath = join(dir, '.trust', 'done-gate-devin.json');
+  let s = {};
+  try { s = JSON.parse(readFileSync(statePath, 'utf8')); } catch { /* blank */ }
+  writeFileSync(statePath, JSON.stringify({ ...s, obligationTs: Date.now(), obligationDomains: ['root-cause'], ...extra }));
+}
+{
+  const dir = fixture();
+  writeFileSync(join(dir, '.trust', 'progress.txt'), '# ledger\n');
+  fire(dir, sessionStart);
+  stampObligation(dir);
+  const r = fire(dir, stop);
+  check('D12a a stamped obligation with zero writes still blocks at Stop (the F1 hole closed)',
+    blocked(r) && /receipt/i.test(out(r)), `out=${out(r).slice(0, 250)}`);
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  const dir = fixture();
+  writeFileSync(join(dir, '.trust', 'progress.txt'), '# ledger\n');
+  fire(dir, sessionStart);
+  stampObligation(dir);
+  appendFileSync(join(dir, '.trust', 'progress.txt'), '\n### audit entry\n\n#### Receipt\n\n**Verdict** ok\n');
+  const r = fire(dir, stop);
+  check('D12b the obligation is satisfied by a session receipt — no writes needed', !blocked(r), `out=${out(r).slice(0, 200)}`);
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  const dir = fixture();
+  writeFileSync(join(dir, '.trust', 'progress.txt'), '# ledger\n');
+  fire(dir, sessionStart);
+  const r = fire(dir, stop);
+  check('D12c no obligation and no writes stays open (status quo preserved)', !blocked(r), `out=${out(r).slice(0, 200)}`);
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  const dir = fixture();
+  // no ledger file at all — a project without one is never told to keep one
+  fire(dir, sessionStart);
+  stampObligation(dir);
+  const r = fire(dir, stop);
+  check('D12d obligation never demands a ledger in a project that has none', !blocked(r), `out=${out(r).slice(0, 200)}`);
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  const dir = fixture();
+  writeFileSync(join(dir, '.trust', 'progress.txt'), '# ledger\n');
+  fire(dir, sessionStart);
+  stampObligation(dir, { obligationTs: 1000 });
+  fire(dir, stop); // correction fires once
+  const r2 = fire(dir, stop);
+  check('D12e the same obligation never blocks twice (anti-loop)', !blocked(r2), `out=${out(r2).slice(0, 200)}`);
+  stampObligation(dir, { obligationTs: 2000 });
+  const r3 = fire(dir, stop);
+  check('D12f a NEW obligation re-arms the demand', blocked(r3), `out=${out(r3).slice(0, 200)}`);
   rmSync(dir, { recursive: true, force: true });
 }
 

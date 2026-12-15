@@ -55,6 +55,7 @@ const MAX_CORRECTIONS = 4;
 const CORRECTION_VERIFY = 'TNA done-gate: this turn changed code/config files WITHOUT running any verification. Run the project verify command (tests/typecheck/lint/build), read the output, then close the turn.';
 const CORRECTION_LEDGER = 'TNA ledger gate: this turn changed files but .trust/progress.txt was not updated. Append the session entry carrying a "#### Receipt" block BEFORE closing the turn.';
 const CORRECTION_RECEIPT = 'TNA receipt gate: the ledger entry written this session carries no "#### Receipt" block. Canonical shape (receipts skill): "#### Receipt" then **Verdict**/**Evidence**/**Open**/**Next** with the evidence lines. Add it to this session\'s entry, then close the turn.';
+const CORRECTION_OBLIGATION = 'TNA obligation gate: this session\'s work was flagged into a MANDATORY discipline domain at admission (the opening classification), so it closes with a ledger receipt even when no file was edited — operational units count. Append the entry carrying a "#### Receipt" block, then close the turn.';
 
 const RECEIPT_BLOCK_RE = /^####\s+Receipt\b/m;
 // `### Self-Review` is a subsection inside an entry, not an entry boundary.
@@ -110,8 +111,7 @@ function main() {
 
   if (event !== 'Stop' || payload.stop_hook_active) return;
   const nonLedger = s.writes.filter((w) => !LEDGER_RE.test(w.f));
-  if (!nonLedger.length) return;
-  const lastWrite = Math.max(...nonLedger.map((w) => w.ts));
+  const lastWrite = nonLedger.length ? Math.max(...nonLedger.map((w) => w.ts)) : 0;
   const pending = nonLedger.filter((w) => w.ts > s.verifyTs && !DOCS_RE.test(w.f) && !w.f.includes('.scratch/'));
   const issues = [];
   if (pending.length) issues.push(['verify', pending.map((w) => w.f), CORRECTION_VERIFY]);
@@ -124,8 +124,22 @@ function main() {
     // below still gates WHAT landed, so a read-only touch never opens the gate.
     let ledgerTs = s.ledgerTs;
     try { ledgerTs = Math.max(ledgerTs, statSync(LEDGER_PATH).mtimeMs); } catch { /* unreadable -> tool-observed only */ }
-    if (ledgerTs < lastWrite) issues.push(['ledger', nonLedger.map((w) => w.f), CORRECTION_LEDGER]);
-    else if (!tailHasReceipt(s)) issues.push(['receipt', nonLedger.map((w) => w.f), CORRECTION_RECEIPT]);
+    // Write-triggered gates keep their original semantics exactly: no writes,
+    // no evaluation — a pure-read session never pays the write-path checks.
+    if (nonLedger.length) {
+      if (ledgerTs < lastWrite) issues.push(['ledger', nonLedger.map((w) => w.f), CORRECTION_LEDGER]);
+      else if (!tailHasReceipt(s)) issues.push(['receipt', nonLedger.map((w) => w.f), CORRECTION_RECEIPT]);
+    }
+    // Opening-time obligation (F1/F24): the admission classification stamped
+    // a MANDATORY-domain unit at UserPromptSubmit — the close is owed even
+    // when write-detection saw nothing (shell-only operational units were
+    // invisible end-to-end, measured 2026-12-15). A write-path correction
+    // already covers it, so this only engages when nothing else fired. The
+    // grading is STRICTLY this session's appended region — the newest-entry
+    // fallback grades history the session never wrote (D12d doctrine).
+    if (!issues.length && s.obligationTs && !sessionRegionHasReceipt(s)) {
+      issues.push(['obligation', [`obligation:${s.obligationTs}`], CORRECTION_OBLIGATION]);
+    }
   }
   if (!issues.length) return;
   const print = fp(issues.map(([k, files]) => k + ':' + files.sort().join(',')).join('\n'));
@@ -137,6 +151,23 @@ function main() {
     decision: 'block',
     reason: issues.map(([, , text]) => text).join('\n\n'),
   }) + '\n');
+}
+
+/**
+ * STRICTLY this session's appended ledger region carries a #### Receipt
+ * block. Unlike tailHasReceipt there is no newest-entry fallback: the
+ * opening-time obligation grades what THIS session closed, and history it
+ * never wrote cannot satisfy or convict it. ledgerBase 0 means the ledger
+ * itself is this session's work — the whole file is the region.
+ */
+function sessionRegionHasReceipt(s) {
+  let buf;
+  try { buf = readFileSync(LEDGER_PATH); } catch { return true; }
+  const appended = s.ledgerBase > 0
+    ? (buf.length > s.ledgerBase ? buf.slice(s.ledgerBase).toString('utf8') : '')
+    : buf.toString('utf8');
+  if (!appended.trim()) return false;
+  return RECEIPT_BLOCK_RE.test(appended);
 }
 
 /**
