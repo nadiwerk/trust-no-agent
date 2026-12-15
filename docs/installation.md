@@ -284,13 +284,19 @@ hook whose source is `Plugin — trust-no-agent`. A hook that is installed but n
 trusted shows there and asks for review; a hook that never loaded shows nowhere.
 `node scripts/codex-plugin.test.mjs` pins the manifest shape (C1, C7, F1–F13).
 
-**Full gate on Codex = deny (hook) + explicit evidence (command).** Measured
-2026-10-26 on codex 0.163.0: `PostToolUse` prints "Completed" but never spawns
-the hook command, so the automatic recorder has no event to listen to and a
-green suite writes no evidence. The gate would deny every commit forever — a
-wall, not a gate. The honest pair is: the `PreToolUse` hook denies without
-fresh evidence, after a green run the agent earns the evidence half itself with the
-verified explicit path (no `--pass` flag exists; a forged log is refused):
+**Full gate on Codex = deny (hook) + automatic evidence (transcript reconciliation, since 0.177.4).**
+Older guidance — measured 2026-10-26 on codex 0.163.0 — said `PostToolUse` never spawns the
+hook command. That measurement is stale: re-measured 2026-12-15 on codex 0.177.4, `PostToolUse`
+fires with a payload carrying `transcript_path` + `tool_use_id`, and the rollout journal records
+`Process exited with code N` per command. The recorder now works automatically on codex: the
+journal entry lands after `PostToolUse` returns, so the hook reconciles the journal at the next
+gated `PreToolUse` — the agent's own pure test run becomes fresh evidence with no manual step
+(live-verified end-to-end 2026-12-15: a real codex session's `npm test` recorded itself, and the
+commit gate still demanded sign-off). Two caveats survive: the test command must be PURE (the
+runner invocation as the final shell segment — a trailing `; echo` decoration is correctly
+refused as unattributable, and the hook now says so), and the sign-off half is unchanged.
+The explicit path below remains valid as a fallback and for older codex builds (no `--pass`
+flag exists; a forged log is refused):
 
 ```bash
 # After your test command goes green:
@@ -304,10 +310,10 @@ node <plugin-root>/scripts/would-deny.mjs --record-approval <fingerprint>
 # Then retry the commit — the gate that denied it now allows it once.
 ```
 
-Until a Codex build executes `PostToolUse`, skip the recorder-wiring step at
-your peril: without this command the veto cannot open. `node
-scripts/codex-plugin.test.mjs` pins the pair (G1–G4): the deny hook, the
-shipped recorder, and this section teaching both.
+`node scripts/codex-plugin.test.mjs` pins the pair (G1–G4): the deny hook, the
+shipped recorder, and this section teaching both. On codex < 0.177.x the automatic
+path may not exist — the explicit command above is then the only way evidence lands,
+and skipping it means the veto cannot open.
 
 ### Hermes Agent
 ```bash

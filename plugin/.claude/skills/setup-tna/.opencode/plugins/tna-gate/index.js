@@ -7,7 +7,11 @@
  * `{ id, setup }`, hook via `ctx.tool.hook("execute.before", (input) => …)`
  * receiving ONE argument `{ tool, input }` (per the official V2 migration
  * guide + the live workflow-delegation plugin on this machine). Deny is by
- * throwing — proven live on opencode v2.0.27 (probe-4/5/6 denied, 2026-10-12).
+ * throwing — proven live on an opencode build self-reporting v2.0.27
+ * (probe-4/5/6 denied, 2026-10-12). Version-honesty note (F12, measured
+ * 2026-12-15): no stable 2.x line exists on npm — that proof ran on a beta/dev
+ * build, so the version reference is unverifiable and the V2 contract it
+ * describes belongs to that line, not a stable release.
  *
  * Evidence lives in `ctx.storage` (the only durable write a V2 hook has —
  * hook FS-writes vanish live, proven by the probe that wrote directly and
