@@ -112,7 +112,7 @@ function projectMarkerEvidence(cwd, harness, rel) {
   if (!existsSync(path)) return false;
   // Installer-owned hook/plugin locations are residue, not independent harness
   // evidence. Any other file in the harness directory is real project evidence.
-  if (harness === 'opencode' && rel === '.opencode') return hasFilesBesides(path, ['plugins/tna-gate']);
+  if (harness === 'opencode' && rel === '.opencode') return hasFilesBesides(path, ['plugins/tna-gate', 'plugins/tna-gate.js', 'plugins/tna-gate.ts']);
   if (harness === 'pi' && rel === '.pi') return hasFilesBesides(path, ['extensions/tna-veto.ts', 'extensions/tna-discipline.ts']);
   // A bare `.dsh` directory is an intentional marker; a `.dsh/profiles` tree
   // with no real profile is installer residue, not a harness.

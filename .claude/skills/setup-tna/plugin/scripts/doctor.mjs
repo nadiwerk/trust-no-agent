@@ -358,6 +358,51 @@ if (missing.length)
 else
   pass(`${skillNames.length} skills found in harness discovery path(s)`);
 
+// ---- C3b. cross-location skill copy skew (F11) ----
+// The same skill name is discovered from several roots (project .agents/
+// .opencode/.claude, user ~/.agents, ~/.config/opencode). First-wins ordering
+// makes a stale copy shadow the current one SILENTLY — measured in opencode
+// session logs as duplicate-skill warnings 2026-12-15. Bytes cannot be unified
+// away (each harness owns its discovery root), so the honest defense is drift
+// detection: byte-compare every copy of every skill across roots and name any
+// skew. The nested setup-tna payload mirror is excluded — it is the installer
+// payload by design, not a discovery copy.
+{
+  const skewRoots = [
+    join(cwd, '.agents', 'skills'),
+    join(cwd, '.opencode', 'skills'),
+    join(cwd, '.claude', 'skills'),
+    join(homedir(), '.agents', 'skills'),
+    join(homedir(), '.config', 'opencode', 'skills'),
+  ].filter((d) => existsSync(d));
+  const hashFile = (f) => {
+    try { return createHash('sha256').update(readFileSync(f)).digest('hex').slice(0, 16); } catch { return null; }
+  };
+  const skews = [];
+  for (const name of skillNames) {
+    const copies = new Map(); // hash -> [locations]
+    for (const root of skewRoots) {
+      for (const variant of [join(root, name, 'SKILL.md'), ...(['engineering', 'discipline', 'meta'].map((cat) => join(root, cat, name, 'SKILL.md')))]) {
+        if (!existsSync(variant)) continue;
+        if (variant.includes(`setup-tna${join('/', 'skills')}`) || variant.includes('setup-tna/skills') || variant.includes('setup-tna\\skills')) continue;
+        const h = hashFile(variant);
+        if (!h) continue;
+        if (!copies.has(h)) copies.set(h, []);
+        copies.get(h).push(variant);
+      }
+    }
+    if (copies.size > 1) {
+      const detail = [...copies.entries()].map(([h, locs]) => `${h}:${locs.length}`).join(' vs ');
+      skews.push(`${name} (${detail})`);
+    }
+  }
+  if (skews.length) {
+    warn(`skill copy skew across discovery roots — first-wins shadowing risk (F11): ${skews.slice(0, 3).join('; ')}${skews.length > 3 ? ` +${skews.length - 3} more` : ''} — re-sync copies from one canonical source`);
+  } else if (skewRoots.length > 1) {
+    pass('skill copies byte-identical across discovery roots (no first-wins shadowing risk)');
+  }
+}
+
 // ---- C6. update check (stale skills) ----
 // Detection is mechanical; the update itself is a user decision — see
 // docs/installation.md "Updating" (model proposes, user approves).

@@ -227,6 +227,17 @@ function discoverForeignOpenCodeAutoPlugins(cwd, home) {
         if (seenTargets.has(targetKey)) continue;
         seenTargets.add(targetKey);
         if (root.scope === 'project-plural-foreign-auto' && targetKey === resolve(join(cwd, '.opencode', 'plugins', 'tna-gate'))) continue;
+        // The canonical discovery shim is NOT foreign ownership (F9/F10,
+        // measured 2026-12-15): the stable line autodiscovers only direct
+        // .js/.ts files one level inside .opencode/plugins/, so tna-gate.js
+        // re-exporting ./tna-gate/index.js is THE load vector of the canonical
+        // install — the same single gate, not a second one. Content-based:
+        // only a thin re-export shim earns the exclusion; a self-contained
+        // copy at the same path is a second gate (OW24/OW25).
+        if (root.scope === 'project-plural-foreign-auto'
+          && (targetKey === resolve(join(cwd, '.opencode', 'plugins', 'tna-gate.js'))
+            || targetKey === resolve(join(cwd, '.opencode', 'plugins', 'tna-gate.ts')))
+          && isThinReexportShim(target)) continue;
         const lower = entry.name.toLowerCase();
         if (targetLooksLikeTnaPayload(target) || lower.includes('tna-gate') || lower.includes('trust-no-agent')) {
           found.push({ key: 'auto-discovery', specifier: target, target, file: target, scope: root.scope });
@@ -240,6 +251,18 @@ function discoverForeignOpenCodeAutoPlugins(cwd, home) {
 function selectorMatchesTnaGate(selector) {
   if (selector === '*' || selector === 'tna-gate') return true;
   return selector.endsWith('.*') && 'tna-gate'.startsWith(selector.slice(0, -1));
+}
+
+/** True when the file is a thin re-export of the canonical plugin directory —
+ *  the canonical discovery vector — not a self-contained second gate. */
+function isThinReexportShim(file) {
+  let src = '';
+  try { src = readFileSync(file, 'utf8'); } catch { return false; }
+  if (src.length > 1200) return false;
+  return /export\s*\*\s*from\s*['"]\.\/tna-gate\//.test(src)
+    || /export\s*\{\s*default\s*\}\s*from\s*['"]\.\/tna-gate\//.test(src)
+    || /export\s*\{\s*default\s*\}\s*from\s*['"]\.\/tna-gate\/index\.js['"]/.test(src)
+    || /from\s*['"]\.\/tna-gate\/index\.(js|ts)['"]/.test(src);
 }
 
 function analyzeOpenCodeRegistration({ specifier, key }, config, autoRoot) {
@@ -256,7 +279,13 @@ function analyzeOpenCodeRegistration({ specifier, key }, config, autoRoot) {
 
 export function inspectOpenCodeWiring(cwd, { home = homedir() } = {}) {
   const autoRoot = join(cwd, '.opencode', 'plugins', 'tna-gate');
-  const autoLoaded = existsSync(join(autoRoot, 'index.js'));
+  const autoDirPresent = existsSync(join(autoRoot, 'index.js'));
+  const autoShimPresent = [join(cwd, '.opencode', 'plugins', 'tna-gate.js'), join(cwd, '.opencode', 'plugins', 'tna-gate.ts')]
+    .some((f) => existsSync(f) && isThinReexportShim(f));
+  // Stable-line loadability (F9/F10, measured 2026-12-15): a bare directory
+  // loads NOTHING — the direct-file shim is the discovery vector. autoLoaded
+  // means opencode will actually execute the gate: payload dir + shim.
+  const autoLoaded = autoDirPresent && autoShimPresent;
   const foreignAuto = discoverForeignOpenCodeAutoPlugins(cwd, home);
   const registrations = [];
   const errors = [];
@@ -322,6 +351,20 @@ export function inspectOpenCodeWiring(cwd, { home = homedir() } = {}) {
       'custom-config-dir-auto': 'custom config-directory auto-discovery',
     }[foreignAuto[0].scope] ?? 'global auto-discovery';
     return { state: 'unverified', reason: `non-canonical foreign ${kind} — ${foreignAuto[0].target} is not the canonical project-local plural auto-discovery path or a sole explicit outside-auto registration`, autoRoot, registrations, foreignAuto };
+  }
+  if (autoDirPresent && !autoShimPresent && !registrations.length) {
+    return {
+      state: 'inert',
+      reason: `OpenCode plugin directory is present at ${autoRoot} but the discovery shim .opencode/plugins/tna-gate.js is absent — the stable 1.19.x line autodiscovers only direct .js/.ts files, so this install loads nothing (F9/F10). Repair: copy the shim next to the directory.`,
+      autoRoot, registrations, foreignAuto,
+    };
+  }
+  if (!autoDirPresent && autoShimPresent) {
+    return {
+      state: 'unverified',
+      reason: `OpenCode discovery shim .opencode/plugins/tna-gate.js exists without the plugin directory ${autoRoot} — the load target is absent, so the shim is a dangling reference`,
+      autoRoot, registrations, foreignAuto,
+    };
   }
   return { state: autoLoaded ? 'auto' : 'none', autoRoot, registrations, foreignAuto };
 }

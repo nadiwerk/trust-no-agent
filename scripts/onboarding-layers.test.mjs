@@ -522,9 +522,12 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     // 2026-12-15: +1 for byte-verification, the T-A position-independent
     // verification substrate — registered in GATE_RUNTIME because the installed
     // runtime copies must carry it or every installed doctor/import crashes.
+    // 2026-12-15 (F9 payload closure): +1 for transcript-evidence — gate-hook
+    // dynamically imports it, so a runtime missing it silently degrades the
+    // recorder path (measured live before the GATE_RUNTIME fix).
     check('T02a runtime evidence makes every required missing runtime file visible',
-      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 40,
-      JSON.stringify(runtime ?? null).slice(0, 500));
+      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 41,
+      `count=${runtime?.adapters?.filter((a) => a.state === 'missing').length} ` + JSON.stringify(runtime ?? null).slice(0, 300));
     check('T02b missing runtime rows carry their exact destination paths',
       Boolean(runtime) && runtime.adapters.some((a) => a.state === 'missing' && a.path === missingGateHook)
       && runtime.adapters.some((a) => a.state === 'missing' && a.path === missingReinject),

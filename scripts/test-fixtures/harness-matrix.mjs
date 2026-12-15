@@ -74,9 +74,20 @@ export function installUserLevelFixture(fx, harness, { unwired = false, drift = 
   });
 }
 
-export function installOpenCodeFixture(root, fx, { unwired = false, drift = false } = {}) {
+export function installOpenCodeFixture(root, fx, { unwired = false, drift = false, shim = true } = {}) {
   const dest = join(fx.dir, '.opencode', 'plugins', 'tna-gate');
   copyTree(join(root, '.opencode', 'plugins', 'tna-gate'), dest);
-  if (unwired) rmSync(join(dest, 'index.js'), { force: true });
+  // The shim is part of the real install shape (F9, measured 2026-12-15):
+  // opencode's stable line discovers only direct .js/.ts files in plugins/.
+  // Fixtures pass shim:false to reproduce the broken no-shim install class.
+  if (shim) {
+    writeFileSync(join(fx.dir, '.opencode', 'plugins', 'tna-gate.js'),
+      "export { default } from './tna-gate/index.js';\n");
+  }
+  // 'unwired' on the stable line means NOT LOADABLE (F9/F10): the discovery
+  // shim is the load vector, so removing it — not gutting the payload — is the
+  // canonical broken-install spelling. Byte currency then still matches while
+  // nothing executes: exactly the phantom class F10 exists to catch.
+  if (unwired) rmSync(join(fx.dir, '.opencode', 'plugins', 'tna-gate.js'), { force: true });
   if (drift) appendFileSync(join(dest, 'index.js'), '\n// drift\n');
 }

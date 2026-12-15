@@ -45,8 +45,15 @@ function rowsFor(fx) {
   installOpenCodeFixture(ROOT, fx);
   cpSync(join(ROOT, '.opencode', 'plugins', 'tna-gate', 'index.js'), join(fx.dir, '.opencode', 'plugins', 'tna-gate.js'));
   const floor = rowsFor(fx).find((row) => row.key === 'floor');
-  check('OW25 canonical directory plus direct-file auto-discovery copy is duplicate ownership',
-    floor?.state === 'duplicate', JSON.stringify(floor));
+  // Doctrine correction (F9/F10, measured 2026-12-15): on the stable line the
+  // direct file is the ONLY thing opencode discovers — the directory never
+  // loads without a thin shim. A full-copy file at the shim path therefore is
+  // not a second executing gate (no duplicate execution is possible); it is
+  // foreign/corrupted ownership that has displaced the canonical shim — the
+  // inert-directory residue beside it changes nothing. The honest verdict is
+  // the non-canonical-foreign naming, not duplicate.
+  check('OW25 full copy displacing the shim is named non-canonical foreign ownership',
+    floor?.state === 'unverified' && /foreign|non-canonical/i.test(floor?.reason ?? ''), JSON.stringify(floor));
   rmSync(fx.dir, { recursive: true, force: true });
 }
 

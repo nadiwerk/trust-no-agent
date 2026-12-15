@@ -1322,6 +1322,123 @@ function installClaudePlugin({ cwd, version }) {
   return result;
 }
 
+// ---- Codex adapter install (v1.1.4 F4, measured 2026-12-15)
+// Codex consumes the same claude-shape marketplace manifest — the owner's
+// machine registers the REPO ITSELF as a local marketplace ([marketplaces.
+// trust-no-agent] source_type="local" in config.toml). Measured CLI semantics:
+//   - `codex plugin marketplace upgrade` refuses local marketplaces — it is a
+//     Git-only refresh path, so convergence is remove+add.
+//   - `codex plugin add trust-no-agent@trust-no-agent` re-copies the payload
+//     even over an existing install (verified byte-identical re-convergence
+//     2026-12-15 — cache had drifted to the pre-F9 tree and re-copied clean).
+//   - Registration lives in config.toml as [plugins."name@marketplace"].
+//   - The cache layout is versioned: plugins/cache/<mkt>/<name>/<version>/.
+// Convergence guards mirror claude: byte-current installs are kept whatever
+// their marketplace binding; a semver-newer install is never downgraded.
+function codexBinary() {
+  const r = spawnSync('codex', ['--version'], { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] });
+  return r.status === 0 ? 'codex' : null;
+}
+
+function runCodexCli(args, { timeoutMs = 30000 } = {}) {
+  const r = spawnSync('codex', args, { encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'] });
+  return { code: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+}
+
+function codexMarketplaceNames() {
+  // config.toml is the registry of both marketplaces and plugin enablement.
+  // The parse is line-oriented by design — a full TOML parse for two keys is
+  // unjustified weight here, and a malformed line degrades to absence.
+  const file = join(homedir(), '.codex', 'config.toml');
+  let text = '';
+  try { text = readFileSync(file, 'utf8'); } catch { return { marketplaces: [], plugins: [] }; }
+  const marketplaces = [...text.matchAll(/^\[marketplaces\.([^\]]+)\]/gm)].map((m) => m[1]);
+  const plugins = [...text.matchAll(/^\[plugins\."([^"@]+@[^"]+)"\]/gm)].map((m) => m[1]);
+  return { marketplaces, plugins };
+}
+
+function codexPresenceConfigured(cwd) {
+  if (existsSync(join(cwd, '.codex'))) return true;
+  const home = homedir();
+  if (existsSync(join(home, '.codex', 'config.toml'))) return true;
+  return codexPluginCandidates().length > 0;
+}
+
+function installCodexPlugin({ cwd, version }) {
+  const result = { attempted: false, installed: false, converged: false, reason: '', installPath: null };
+  const candidates = codexPluginCandidates();
+  if (!candidates.length && !codexPresenceConfigured(cwd)) {
+    result.reason = 'no independent codex evidence — nothing wired (phantom prohibition)';
+    return result;
+  }
+  if (!codexBinary()) {
+    result.reason = candidates.length
+      ? 'codex registration exists but the binary does not resolve on PATH — cannot converge honestly'
+      : 'codex evidence present but the binary does not resolve on PATH — skipping the CLI-driven install honestly';
+    return result;
+  }
+  const canonical = canonicalPluginRootNear(ROOT);
+  if (!canonical) {
+    result.reason = 'no complete canonical plugin tree resolvable from this installer position — the marketplace payload would be partial, which is worse than none';
+    return result;
+  }
+  const canonicalVersion = (() => { try { return JSON.parse(readFileSync(join(canonical, 'plugin.json'), 'utf8')).version; } catch { return null; } })();
+  const current = candidates.find((c) => comparePayloadToCanonical(canonical, c).match);
+  if (current) {
+    result.converged = true;
+    result.installed = true;
+    result.installPath = String(current);
+    result.reason = `already byte-current at ${result.installPath} — no reinstall needed (convergence)`;
+    return result;
+  }
+  const newer = candidates.find((c) => {
+    try {
+      const v = JSON.parse(readFileSync(join(c, 'plugin.json'), 'utf8')).version;
+      return v && canonicalVersion && semverNewer(v, canonicalVersion);
+    } catch { return false; }
+  });
+  if (newer) {
+    result.reason = `an installed codex payload is semver-newer than canonical — the release channel wins; skipping rather than downgrading`;
+    return result;
+  }
+  result.attempted = true;
+  const home = homedir();
+  const mktRoot = join(home, '.tna', 'marketplaces', 'trust-no-agent-codex');
+  const payloadDest = join(mktRoot, 'payload');
+  rmSync(mktRoot, { recursive: true, force: true });
+  mkdirSync(join(mktRoot, '.claude-plugin'), { recursive: true });
+  cpSync(canonical, payloadDest, { recursive: true });
+  writeFileSync(join(mktRoot, '.claude-plugin', 'marketplace.json'), JSON.stringify({
+    name: 'trust-no-agent-codex',
+    owner: { name: 'trust-no-agent installer' },
+    plugins: [{ name: 'trust-no-agent', source: './payload', description: 'trust-no-agent discipline enforcement — installed by the TNA onboarding machinery' }],
+  }, null, 2) + '\n');
+  const pluginId = 'trust-no-agent@trust-no-agent-codex';
+  // Fixed-order deterministic sequence — every step tolerates absence. Codex
+  // uses add/remove (not install/uninstall).
+  runCodexCli(['plugin', 'remove', pluginId]);
+  runCodexCli(['plugin', 'marketplace', 'remove', 'trust-no-agent-codex']);
+  const add = runCodexCli(['plugin', 'marketplace', 'add', mktRoot]);
+  if (add.code !== 0) {
+    result.reason = `codex plugin marketplace add failed: ${add.out.trim().slice(0, 200)}`;
+    return result;
+  }
+  const inst = runCodexCli(['plugin', 'add', pluginId], { timeoutMs: 120000 });
+  if (inst.code !== 0) {
+    result.reason = `codex plugin add failed: ${inst.out.trim().slice(0, 200)}`;
+    return result;
+  }
+  const after = codexPluginCandidates().find((c) => comparePayloadToCanonical(canonical, c).match);
+  if (!after) {
+    result.reason = 'install reported success but no byte-current trust-no-agent payload exists in the codex cache — the registration contract drifted';
+    return result;
+  }
+  result.installed = true;
+  result.installPath = String(after);
+  result.reason = `installed through the codex plugin CLI at ${result.installPath}`;
+  return result;
+}
+
 function recordByteVerifications({ cwd, version }) {
   const recorded = [];
   const attempt = (label, canonicalRoot, installedRoot, pathRemap = []) => {
@@ -2663,6 +2780,9 @@ async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = ''
     const claudeInstall = installClaudePlugin({ cwd, version: readRouterVersion() });
     if (claudeInstall.installed) console.log(`  Claude adapter: ${claudeInstall.reason}`);
     else if (claudeInstall.reason && claudeInstall.reason !== 'no independent claude evidence — nothing wired (phantom prohibition)') console.log(`  Claude adapter: not wired — ${claudeInstall.reason}`);
+    const codexInstall = installCodexPlugin({ cwd, version: readRouterVersion() });
+    if (codexInstall.installed) console.log(`  Codex adapter: ${codexInstall.reason}`);
+    else if (codexInstall.reason && codexInstall.reason !== 'no independent codex evidence — nothing wired (phantom prohibition)') console.log(`  Codex adapter: not wired — ${codexInstall.reason}`);
     const byteVerificationsRecorded = recordByteVerifications({ cwd, version: readRouterVersion() });
     if (byteVerificationsRecorded.length) console.log(`  Byte currency: verification moment recorded for ${byteVerificationsRecorded.join(', ')} — byte currency is now provable from any inspector position.`);
     if (families.length > 1) console.log(`Harnesses detected in this tree: ${families.join(', ')} — adapters installed for each.`);
@@ -2755,6 +2875,9 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
   const claudeInstall = installClaudePlugin({ cwd, version: readRouterVersion() });
   if (claudeInstall.installed) console.log(`  Claude adapter: ${claudeInstall.reason}`);
   else if (claudeInstall.attempted) console.log(`  Claude adapter: install attempted but incomplete — ${claudeInstall.reason}`);
+  const codexInstall = installCodexPlugin({ cwd, version: readRouterVersion() });
+  if (codexInstall.installed) console.log(`  Codex adapter: ${codexInstall.reason}`);
+  else if (codexInstall.attempted) console.log(`  Codex adapter: install attempted but incomplete — ${codexInstall.reason}`);
   // Verification moments belong to refresh as much as to first install — a
   // refresh is when upgraded bytes actually land, so a record written only at
   // first install would report drift against the stale moment forever (the

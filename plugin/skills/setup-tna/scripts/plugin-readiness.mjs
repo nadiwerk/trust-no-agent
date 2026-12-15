@@ -323,6 +323,7 @@ export function pluginHarnessLayerState(key, harness, cwd, root) {
     const wiring = inspectOpenCodeWiring(cwd);
     if (wiring.state === 'duplicate') return { state: 'duplicate', reason: wiring.reason };
     if (wiring.state === 'unverified') return { state: 'unverified', reason: wiring.reason };
+    if (wiring.state === 'inert') return { state: 'missing', reason: wiring.reason };
     if (wiring.state === 'declined') return { state: 'declined', reason: wiring.reason };
     if (wiring.state === 'explicit') {
       const registration = wiring.registration;

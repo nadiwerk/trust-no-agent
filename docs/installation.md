@@ -166,6 +166,13 @@ stable line: the done-gate is flag-only (no steer-prompt seam exists) and the
 
 **Wiring:** [wiring](opencode-wiring.md).
 
+**Credential storage note (F12, measured 2026-12-15):** opencode stores provider
+API keys in plaintext inside `~/.config/opencode/opencode.jsonc` — the same
+storage class as claude's config. TNA neither reads nor writes these keys, and
+no audit artifact may echo them; if a key is ever exposed in a transcript or
+log, treat it as compromised and rotate it. File permissions are the only
+protection layer — keep the config owner-read-only.
+
 Verify: `node <trust-no-agent>/scripts/tna-portable.test.mjs` exits 0 (proves the installed copy denies without evidence).
 
 ### [Claude Code] CLI

@@ -54,6 +54,39 @@ function runDoctor(fx) {
   rmSync(fx.dir, { recursive: true, force: true });
 }
 
+// ---- OW-Shim. F10/F9 loadability: a bare plugin DIRECTORY is not discovery (measured 2026-12-15)
+{
+  const fx = baseFixture('tna-ow-dir-no-shim-', (dir) => {
+    writeFileSync(join(dir, 'opencode.json'), '{}\n');
+  });
+  installOpenCodeFixture(ROOT, fx);
+  // The real install writes the discovery shim next to the dir — the fixture
+  // mirrors a BROKEN install here: directory present, shim absent. On the
+  // stable 1.19.x line opencode autodiscovers only direct .js/.ts files one
+  // level inside .opencode/plugins/ — a bare directory loads nothing, so a
+  // readiness verdict of active here is the phantom F10 names.
+  rmSync(join(fx.dir, '.opencode', 'plugins', 'tna-gate.js'), { force: true });
+  const floor = rowsFor(fx).find((row) => row.key === 'floor');
+  check('OWS1 bare plugin directory without the discovery shim is NOT readiness-active',
+    floor?.state !== 'active', JSON.stringify(floor));
+  check('OWS2 the degraded verdict names the discovery shim as the missing piece',
+    /tna-gate\.js|shim/i.test(String(floor?.reason ?? '')), JSON.stringify(floor));
+  rmSync(fx.dir, { recursive: true, force: true });
+}
+
+{
+  const fx = baseFixture('tna-ow-dir-with-shim-', (dir) => {
+    writeFileSync(join(dir, 'opencode.json'), '{}\n');
+  });
+  installOpenCodeFixture(ROOT, fx);
+  writeFileSync(join(fx.dir, '.opencode', 'plugins', 'tna-gate.js'),
+    "export { default } from './tna-gate/index.js';\n");
+  const floor = rowsFor(fx).find((row) => row.key === 'floor');
+  check('OWS3 directory + discovery shim IS readiness-active (the real install shape)',
+    floor?.state === 'active', JSON.stringify(floor));
+  rmSync(fx.dir, { recursive: true, force: true });
+}
+
 {
   const fx = baseFixture('tna-ow-auto-plus-explicit-', (dir) => {
     writeFileSync(join(dir, 'opencode.json'), JSON.stringify({ plugins: ['./.opencode/plugins/tna-gate'] }, null, 2) + '\n');
