@@ -58,29 +58,30 @@ description: Use when splitting work into tickets, creating branches, creating w
 ---
 Classify says what kind of work this is; this body must never be injected wholesale.
 `);
-  await pluginP.setup({
-    location: { directory: promptDir },
-    storage: { get: async () => undefined, set: async () => {} },
-    tool: { hook: async () => ({ dispose: async () => {} }) },
-    event: { subscribe: () => (async function* () {})() },
-    session: { hook: async (name, cb) => { if (name === 'prompt') promptCb = cb; return { dispose: async () => {} }; } },
-  });
-  check('A9 plugin registers a prompt hook', typeof promptCb === 'function');
-  if (typeof promptCb === 'function') {
+  // Stable-line seam (F9 port): the prompt surface is chat.message — output.parts
+  // carries the mutable text parts.
+  const hooksP = await pluginP.server({ directory: promptDir, worktree: promptDir });
+  check('A9 plugin exposes the chat.message prompt seam', typeof hooksP['chat.message'] === 'function');
+  if (typeof hooksP['chat.message'] === 'function') {
+    const promptCb = async (draft) => {
+      const parts = [{ type: 'text', text: draft.prompt.text }];
+      await hooksP['chat.message']({ sessionID: 's' }, { message: {}, parts });
+      draft.prompt.text = parts[0].text;
+    };
     const draft = { prompt: { text: 'perbaiki bug login' }, metadata: {} };
-    promptCb(draft);
+    await promptCb(draft);
     check('A10 prompt hook injects the flagged instruction into the draft', /<tna-mandatory\b/.test(draft.prompt.text), draft.prompt.text);
     const splitDraft = { prompt: { text: 'pecah pekerjaan ini jadi tiket', skills: [] }, metadata: {} };
-    promptCb(splitDraft);
+    await promptCb(splitDraft);
     check('A16 prompt hook names the relevant package-owned skill in text (never mutates skills — causes HTTP 500)', /slice-it/.test(splitDraft.prompt.text) && (splitDraft.prompt.skills ?? []).length === 0, JSON.stringify({ text: splitDraft.prompt.text?.slice(-160), skills: splitDraft.prompt.skills }));
     const branchDraft = { prompt: { text: 'buat branch dan worktree untuk fitur ini' }, metadata: {} };
-    promptCb(branchDraft);
+    await promptCb(branchDraft);
     check('A18 prompt hook injects registry-driven lifecycle recommendation', /skill recommendations/i.test(branchDraft.prompt.text) && /slice-it/.test(branchDraft.prompt.text), branchDraft.prompt.text);
     check('A19 registry recommendation carries no skill body or path', !/Classify says|SKILL\.md|\.agents[\/]skills/.test(branchDraft.prompt.text), branchDraft.prompt.text);
     const advisory = branchDraft.prompt.text.match(/trust-no-agent skill recommendations[\s\S]*$/)?.[0] ?? '';
     check('A20 registry recommendation block stays inside its strict budget', advisory.length > 0 && advisory.length <= 500, `len=${advisory.length}`);
     const beforeRetry = branchDraft.prompt.text;
-    promptCb(branchDraft);
+    await promptCb(branchDraft);
     check('A21 registry recommendation is retry-safe/idempotent', branchDraft.prompt.text === beforeRetry, branchDraft.prompt.text);
   }
 }
@@ -122,67 +123,16 @@ if (rc) {
   check('B9 receipts-skill template shape passes the gate', rc.receiptVerdict(skillShape).ok === true, JSON.stringify(rc.receiptVerdict(skillShape)));
   check('B10 canonical colon shape still passes', rc.receiptVerdict(full).ok === true);
 
-  // Integration: fake ctx with a prompt hook and a commit attempt.
-  const { mkdtempSync: mk } = await import('node:fs');
-  const projDir = mk(join(tmpdir(), 'tna-parity-receipt-'));
-  mkdirSync(join(projDir, '.trust'));
-  writeFileSync(join(projDir, '.trust', 'tna-gate-state.json'), JSON.stringify({ testPassFresh: true, updatedAt: new Date().toISOString() }));
-  const { default: plugin } = await import(plug('index.js'));
-  let before;
-  let messages = partial;
-  const fakeCtx = {
-    location: { directory: projDir },
-    storage: { get: async () => undefined, set: async () => {} },
-    tool: {
-      hook: async (name, cb) => {
-        if (name === 'execute.before') before = cb;
-        return { dispose: async () => {} };
-      },
-    },
-    event: { subscribe: () => (async function* () {})() },
-    session: {
-      hook: async () => ({ dispose: async () => {} }),
-      list: async () => ({ data: [{ id: 'ses_receipt' }] }),
-      context: async () => messages, // commit whose last turn lacks a receipt
-    },
-  };
-  await plugin.setup(fakeCtx);
-  let denied = '';
-  try {
-    await before({ tool: 'shell', input: { command: 'git commit -m "docs: x"' } });
-  } catch (e) {
-    denied = String(e?.message ?? e);
-  }
-  check('B6 plugin denies commit when the last turn has no receipt', /receipt/i.test(denied), denied || 'no throw');
-  messages = [assistant('Selesai, sudah beres.')];
-  let ordinary = true;
-  try {
-    await before({ tool: 'read', input: { file_path: 'x' } });
-  } catch {
-    ordinary = false;
-  }
-  check('B8 ordinary read is not blocked by a mid-turn claim', ordinary, 'ordinary tool call was denied');
-
-  messages = full;
-  // Ticket 04: the allow arm also needs a real repository and a one-shot
-  // sign-off — evidence alone no longer opens (spec §7).
-  {
-    const { gitSpawn } = await import('./test-fixtures/hermetic-git.mjs');
-    const { prepareApproval, recordApproval } = await import('./action-approval.mjs');
-    for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) gitSpawn(args, { cwd: projDir });
-    writeFileSync(join(projDir, 'seed.txt'), 'seed\n');
-    gitSpawn(['add', 'seed.txt'], { cwd: projDir });
-    gitSpawn(['commit', '-q', '-m', 'seed'], { cwd: projDir });
-    const prep = prepareApproval({ hit: 'git commit', command: 'git commit -m "docs: x"', target: projDir });
-    if (prep.ok) recordApproval(prep.fingerprint, { root: projDir });
-  }
-  let allowed = true;
-  try {
-    await before({ tool: 'shell', input: { command: 'git commit -m "docs: x"' } });
-  } catch (e) {
-    allowed = false;
-  }
-  check('B7 plugin allows the same commit with a complete receipt and sign-off', allowed, 'denied with full receipt');
+  // Integration note (F9 port, 2026-12-15): the beta receipt gate read live
+  // session messages through ctx.session.context — a surface the stable
+  // 1.19.x plugin API does not expose to hooks. On the stable line the
+  // receipt gate is DORMANT (documented in the port header + fixlist): the
+  // evidence precondition remains the fail-closed owner of irreversible
+  // actions. The module-level verdict logic above stays pinned and is the
+  // same code every harness consumes. The commit-denial behavior itself is
+  // pinned end-to-end in tna-gate-v2.test.mjs (B/C/F series).
+  // B6/B7/B8 beta-integration pins retired with the degradation note above —
+  // the allow arm they covered is pinned end-to-end in tna-gate-v2 (C1/F1).
 }
 
 // ---- C. Four stacks installed on OpenCode (Claude four-stacks parity)
@@ -247,25 +197,28 @@ const { default: pluginF } = await import(plug('index.js'));
   mkdirSync(join(proj, '.trust', 'keep'), { recursive: true });
   writeFileSync(join(proj, 'AGENTS.md'), 'wip edit by this session\n' + 'x'.repeat(20010));
   writeFileSync(join(proj, '.trust', 'keep', 'AGENTS.md'), 'snapshot from HEAD\n');
-  let after;
-  const events = [{ type: 'session.created', data: { sessionID: 'ses_restore' } }];
-  await pluginF.setup({
-    location: { directory: proj },
-    storage: { get: async () => undefined, set: async () => {} },
-    tool: { hook: async (name, cb) => { if (name === 'execute.after') after = cb; return { dispose: async () => {} }; } },
-    event: { subscribe: () => (async function* () { for (const e of events) yield e; })() },
-    session: { hook: async () => ({ dispose: async () => {} }), list: async () => ({ data: [] }) },
-  });
-  await new Promise((r) => setTimeout(r, 1500));
+  const hooksF = await pluginF.server({ directory: proj, worktree: proj });
+  await hooksF.event({ event: { type: 'session.created', properties: { sessionID: 'ses_restore' } } });
+  const after = async (ev) => {
+    // Stable after-hook shape: (input{tool,sessionID,callID,args}, output{title,output,metadata})
+    // — output.output is the mutable RESULT STRING. The beta fixture shape
+    // {result:{output:{text}}} is mapped here so the pins below stay readable.
+    const output = { title: '', output: ev.result?.output?.text ?? '', metadata: ev.result?.metadata ?? {} };
+    await hooksF['tool.execute.after'](
+      { tool: ev.tool, sessionID: ev.sessionID, callID: ev.id, args: ev.input ?? {} },
+      output,
+    );
+    if (ev.result?.output && typeof ev.result.output.text === 'string') ev.result.output.text = output.output;
+  };
   const logPath = join(proj, '.trust', 'tna-gate-log.jsonl');
   let restoreLogged = false;
   try {
-    restoreLogged = readFileSync(logPath, 'utf8').split('\n').filter(Boolean).some((l) => JSON.parse(l).harness === 'opencode-v2-restore');
+    restoreLogged = readFileSync(logPath, 'utf8').split('\n').filter(Boolean).some((l) => JSON.parse(l).harness === 'opencode-stable-restore');
   } catch { /* no log yet */ }
   check('F1 restore guard logs a WARN at session start', restoreLogged, logPath);
   let sizeLogged = false;
   try {
-    sizeLogged = readFileSync(logPath, 'utf8').split('\n').filter(Boolean).some((l) => JSON.parse(l).harness === 'opencode-v2-agentsize');
+    sizeLogged = readFileSync(logPath, 'utf8').split('\n').filter(Boolean).some((l) => JSON.parse(l).harness === 'opencode-stable-agentsize');
   } catch { /* no log yet */ }
   check('F4 oversized project AGENTS.md is flagged at session start', sizeLogged, logPath);
 

@@ -26,7 +26,9 @@
  *
  * Documented degradations vs the beta shape (no stable seam exists):
  *   - done-gate is FLAG-ONLY (veto-log entry): there is no steer-prompt or
- *     instructions-entry mechanism in the stable plugin Hooks.
+ *     instructions-entry mechanism in the stable plugin Hooks. The claim side
+ *     IS live: assistant prose is snapshotted through
+ *     experimental.chat.messages.transform and evaluated at session.idle.
  *   - no /output-trim slash command (no command seam); compression itself
  *     still applies in execute.after when the vendored adapter is present.
  *   - the receipt gate cannot read live session messages through the plugin
@@ -125,6 +127,12 @@ export default {
     } catch { /* fail-open */ }
 
     const sessionsFloored = new Set();
+    // Done-gate state (stable-line mechanism, F9 port): no hook can read a
+    // session back on demand, but experimental.chat.messages.transform carries
+    // the FULL message list before every model call — snapshot the assistant
+    // prose per session there, and evaluate claims at session.idle against the
+    // evidence the recorder wrote. Bounded: idle/delete drops the snapshot.
+    const sessionMessages = new Map();
 
     return {
       // ---- veto: the enforcement core ------------------------------------
@@ -189,6 +197,31 @@ export default {
           await observeAfterWith(store, { tool, command: String(args.command ?? ''), pass: exit === 0 });
         } catch {
           /* recording/compression never breaks the session */
+        }
+      },
+
+      // ---- message snapshot for the done-gate (assistant prose capture) ----
+      async 'experimental.chat.messages.transform'(input, output) {
+        try {
+          const msgs = Array.isArray(output?.messages) ? output.messages : [];
+          // Shape-normalize to what doneGateVerdict consumes: {type, content:[{type,text}]}
+          const normalized = msgs.map((m) => ({
+            type: m?.info?.role ?? m?.info?.type ?? '',
+            content: (Array.isArray(m?.parts) ? m.parts : []).map((pt) => ({ ...pt })),
+          }));
+          // The transform input carries no sessionID on some builds — key by
+          // the session of the first message that has one, else a shared bucket.
+          const sid = msgs.find((m) => m?.info?.sessionID)?.info?.sessionID
+            ?? msgs.find((m) => m?.sessionID)?.sessionID
+            ?? '_shared';
+          sessionMessages.set(sid, normalized);
+          // Bound the map — a long-lived server process must not grow forever.
+          if (sessionMessages.size > 50) {
+            const first = sessionMessages.keys().next().value;
+            sessionMessages.delete(first);
+          }
+        } catch {
+          /* snapshotting never breaks the pipeline */
         }
       },
 
@@ -261,6 +294,17 @@ export default {
           if (!floor) return;
           if (!output.context.some((entry) => typeof entry === 'string' && entry.includes('Iron Laws'))) {
             output.context.push(floor);
+            // Audit mirror (beta-parity): the attach is observable only inside
+            // the plugin — the FS log is the externally verifiable artifact.
+            try {
+              logVeto(directory, {
+                harness: 'opencode-stable-reinject',
+                tool: 'experimental.session.compacting',
+                command: `[${input?.sessionID ?? ''}] tna-floor (${floor.length} chars)`,
+              });
+            } catch {
+              /* mirror failure never breaks the session */
+            }
           }
         } catch {
           /* re-injection never breaks the session */
@@ -278,11 +322,20 @@ export default {
           // the same turn is recorded in the veto log. No steer mechanism
           // exists on the stable line — the flag is the honest artifact.
           if (type === 'session.idle' || type === 'session.execution.succeeded') {
-            // The stable event stream carries no message text — reading the
-            // session through the plugin input client is possible but
-            // intentionally not wired here (documented degradation): the
-            // flag requires claim text, so without a reader this layer is
-            // dormant rather than phantom. See fixlist F9 followups.
+            const sessionID = props.sessionID ?? props.id ?? '';
+            const messages = sessionMessages.get(sessionID) ?? sessionMessages.get('_shared') ?? [];
+            if (messages.length) {
+              const v = doneGateVerdict(messages);
+              if (v.claim && !v.evidence) {
+                const entry = {
+                  harness: 'opencode-stable-donegate',
+                  tool: 'session.idle',
+                  command: `[${sessionID}] ${v.claim}`,
+                };
+                await logVetoWith(store, entry);
+              }
+            }
+            if (sessionID) sessionMessages.delete(sessionID);
           }
 
           // Restore/audit guards at session creation (Claude SessionStart

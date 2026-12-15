@@ -107,22 +107,20 @@ if (typeof mod.delegateVerdict === 'function') {
 }
 
 // --- integration: the plugin vetoes a naked delegation -----------------------
+// Stable-line seam (F9 port): server(input) returns the Hooks map directly.
 try {
   const plugMod = await import(new URL('../.opencode/plugins/tna-gate/index.js', import.meta.url).href);
   const plugin = plugMod.default;
 
-  const mem = new Map();
-  const fakeCtx = {
-    location: { directory: '/tmp/whatever' },
-    storage: { get: async (k) => mem.get(k), set: async (k, v) => { mem.set(k, v); } },
-    tool: {
-      hook: async (name, fn) => { mem.set('hook:' + name, fn); return { dispose: async () => {} }; },
-    },
-    event: { subscribe: (opts) => (async function* gen() { yield { type: 'session.idle', data: {} }; })() },
-    session: {},
-  };
-  await plugin.setup(fakeCtx);
-  const before = mem.get('hook:execute.before');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'tna-delegate-v2-'));
+  const hooks = await plugin.server({ directory: dir, worktree: dir });
+  const before = (input) => hooks['tool.execute.before'](
+    { tool: input.tool, sessionID: 's', callID: 'c' },
+    { args: input.input ?? {} },
+  );
 
   // A naked delegation (no discipline block) must throw — the veto contract.
   let vetoed = null;

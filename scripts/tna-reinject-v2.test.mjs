@@ -96,43 +96,21 @@ try {
   writeFileSync(join(routerDir, 'AGENTS.md'), MANDATORY_TEXT);
   process.env.TNA_ROUTER_ROOT = routerDir;
 
-  const compactionEvents = [
-    { type: 'session.compaction.ended', data: { sessionID: 'ses_c1' } },
-    { type: 'session.compaction.started', data: { sessionID: 'ses_c1' } }, // not the trigger
-    { type: 'session.idle', data: { sessionID: 'ses_c1' } },               // not the trigger
-    { type: 'session.compaction.ended', data: {} },                        // shapeless -> ignored
-  ];
-  const subscribeCalls = [];
-  const entries = [];
-  const mem = new Map();
+  // Stable-line seam (F9 port): reinjection is the experimental.session.compacting
+  // hook — output.context[] is the mutable reinjection surface, synchronous.
+  const projDir1 = mkdtempSync(join(tmpdir(), 'tna-reinject-proj-'));
+  const hooks = await plugin.server({ directory: projDir1, worktree: projDir1 });
 
-  const fakeCtx = {
-    location: { directory: routerDir },
-    storage: { get: async (k) => mem.get(k), set: async (k, v) => { mem.set(k, v); } },
-    tool: { hook: async () => ({ dispose: async () => {} }) },
-    event: {
-      subscribe: (opts) => {
-        subscribeCalls.push(opts?.types ?? []);
-        return (async function* gen() { for (const e of compactionEvents) yield e; })();
-      },
-    },
-    session: {
-      instructions: {
-        entry: {
-          put: async (input) => { entries.push(input); return { ok: true }; },
-        },
-      },
-    },
-  };
-
-  await plugin.setup(fakeCtx);
-  await new Promise((r) => setTimeout(r, 200));
-
-  check('plugin subscribes to the bare event stream (types is ignored by the service — measured 2026-11-15)', subscribeCalls.length >= 1, JSON.stringify(subscribeCalls));
-  check('floor is attached as a keyed instruction entry', entries.length === 1 && entries[0].key === 'tna-floor', JSON.stringify(entries));
-  check('entry carries the complete floor', entries.length === 1 && /No acting until the user confirms/.test(entries[0].value ?? '') && /receipts/.test(entries[0].value ?? ''), entries[0]?.value?.slice(0, 200));
-  check('entry targets the compacted session', entries.length === 1 && entries[0].sessionID === 'ses_c1', JSON.stringify(entries.map((e) => e.sessionID)));
+  check('plugin exposes the compacting hook', typeof hooks['experimental.session.compacting'] === 'function');
+  const out1 = { context: ['compaction summary so far'] };
+  await hooks['experimental.session.compacting']({ sessionID: 'ses_c1' }, out1);
+  check('floor rides the compaction context', out1.context.length === 2, JSON.stringify(out1.context.map((c) => c.length)));
+  check('context floor carries the complete laws', out1.context.some((c) => /No acting until the user confirms/.test(c) && /receipts/.test(c)), (out1.context[1] ?? '').slice(0, 200));
+  const out2 = { context: ['summary again', out1.context[1]] };
+  await hooks['experimental.session.compacting']({ sessionID: 'ses_c1' }, out2);
+  check('reinjection never duplicates the floor', out2.context.length === 2, `${out2.context.length} entries`);
   process.env.TNA_ROUTER_ROOT = '';
+
 } catch (e) {
   check('plugin integration importable and drivable', false, String(e));
 }
@@ -151,31 +129,21 @@ try {
   const plugin = plugMod.default;
 
   const projDir = mkdtempSync(join(osMod.tmpdir(), 'tna-floor-fs-'));
-  // A router for the floor to be built from (the done-gate block above reset
-  // TNA_ROUTER_ROOT to '' — point it at a fixture router again).
-  const routerFix = mkdtempSync(join(osMod.tmpdir(), 'tna-floor-router-'));
-  wf(join(routerFix, 'WORKFLOW.md'), LAWS_TEXT);
-  wf(join(routerFix, 'AGENTS.md'), MANDATORY_TEXT);
-  process.env.TNA_ROUTER_ROOT = routerFix;
-  const fakeCtx3 = {
-    location: { directory: projDir },
-    storage: { get: async () => undefined, set: async () => {} },
-    tool: { hook: async () => ({ dispose: async () => {} }) },
-    event: { subscribe: (opts) => (async function* gen() { yield { type: 'session.compaction.ended', data: { sessionID: 'ses_floor' } }; })() },
-    session: {
-      instructions: { entry: { put: async () => ({ ok: true }) } },
-    },
-  };
-  await plugin.setup(fakeCtx3);
-  await new Promise((r) => setTimeout(r, 200));
+  // The floor builds from the project router — fixture it (block 1 reset the env root).
+  wf(join(projDir, 'WORKFLOW.md'), LAWS_TEXT);
+  wf(join(projDir, 'AGENTS.md'), MANDATORY_TEXT);
+  const hooks2 = await plugin.server({ directory: projDir, worktree: projDir });
+  const outc = { context: ['summary'] };
+  await hooks2['experimental.session.compacting']({ sessionID: 'ses_floor' }, outc);
 
   const logPath = join(projDir, '.trust', 'tna-gate-log.jsonl');
-  check('floor attach is mirrored to the project FS log', ex(logPath), 'no .trust/tna-gate-log.jsonl written');
+  check('floor reinjection is mirrored to the project FS log', ex(logPath), 'no .trust/tna-gate-log.jsonl written');
   if (ex(logPath)) {
     const line = rf(logPath, 'utf8').trim().split('\n').pop();
     const entry = JSON.parse(line);
-    check('FS mirror carries the reinjection harness tag', entry.harness === 'opencode-v2-reinject' && String(entry.command).includes('ses_floor'), line ?? '');
+    check('FS mirror carries the reinjection harness tag', entry.harness === 'opencode-stable-reinject' && String(entry.command).includes('ses_floor'), line ?? '');
   }
+
 } catch (e) {
   check('floor FS-mirror integration drivable', false, String(e));
 }

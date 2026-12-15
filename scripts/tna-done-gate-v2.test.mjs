@@ -90,118 +90,90 @@ if (typeof doneGateVerdict === 'function') {
   check('non-conversation message kinds are skipped', v6.claim !== null && v6.evidence === false, JSON.stringify(v6));
 }
 
-// --- integration: plugin wiring on a fake ctx ------------------------------
+// --- integration: plugin wiring on the stable seam (F9 port, 2026-12-15) ----
+// Mechanism: assistant prose is snapshotted through
+// experimental.chat.messages.transform (the full message list rides every
+// model call on the stable line); session.idle events evaluate the snapshot.
 try {
   const mod = await import(pluginUrl);
   const plugin = mod.default;
 
-  const idleEvents = [
-    { type: 'session.idle', data: { sessionID: 'ses_claim' } },
-    { type: 'session.idle', data: { sessionID: 'ses_evidence' } },
-    { type: 'session.idle', data: {} }, // shapeless -> ignored, no throw
-    { type: 'session.execution.succeeded', data: { sessionID: 'ses_claim2' } }, // measured 2026-11-15 on service 2.2.6
-  ];
-  const sessions = {
-    ses_claim: [
-      user('perbaiki'),
-      { type: 'assistant', content: [textPart('Sudah selesai.')] },
-    ],
-    ses_evidence: [
-      user('perbaiki'),
-      { type: 'assistant', content: [toolPart('shell'), textPart('Selesai.')] },
-    ],
-    ses_claim2: [
-      user('perbaiki'),
-      { type: 'assistant', content: [textPart('Beres, sudah jadi.')] },
-    ],
-  };
-  const subscribeCalls = [];
-  const mem = new Map();
+  const { mkdtempSync } = await import('node:fs');
+  const osModI = await import('node:os');
+  const projDir = mkdtempSync(join(osModI.tmpdir(), 'tna-donegate-int-'));
 
-  const fakeCtx = {
-    location: { directory: '/tmp/whatever' },
-    storage: {
-      get: async (k) => mem.get(k),
-      set: async (k, v) => { mem.set(k, v); },
-    },
-    tool: { hook: async () => ({ dispose: async () => {} }) },
-    event: {
-      subscribe: (opts) => {
-        subscribeCalls.push(opts?.types ?? []);
-        return (async function* gen() {
-          for (const e of idleEvents) yield e;
-        })();
-      },
-    },
-    session: {
-      context: async ({ sessionID }) => sessions[sessionID] ?? [],
-    },
-  };
+  const hooks = await plugin.server({ directory: projDir, worktree: projDir });
+  check('plugin exposes the messages transform seam', typeof hooks['experimental.chat.messages.transform'] === 'function');
+  check('plugin exposes the lifecycle event hook', typeof hooks.event === 'function');
 
-  let cleanup = null;
-  try {
-    cleanup = await plugin.setup(fakeCtx);
-  } catch (e) {
-    check('plugin.setup with done-gate wiring runs', false, String(e));
+  // Feed snapshots per session, then fire the idle events.
+  const feed = async (sid, convo) => {
+    const messages = convo.map((m) => ({
+      info: { role: m.type, sessionID: sid },
+      parts: (m.content ?? []).map((pt) => ({ ...pt })),
+    }));
+    await hooks['experimental.chat.messages.transform']({}, { messages });
+  };
+  await feed('ses_claim', [
+    user('perbaiki'),
+    { type: 'assistant', content: [textPart('Sudah selesai.')] },
+  ]);
+  await feed('ses_evidence', [
+    user('perbaiki'),
+    { type: 'assistant', content: [toolPart('shell'), textPart('Selesai.')] },
+  ]);
+  await feed('ses_claim2', [
+    user('perbaiki'),
+    { type: 'assistant', content: [textPart('Beres, sudah jadi.')] },
+  ]);
+
+  for (const ev of [
+    { type: 'session.idle', properties: { sessionID: 'ses_claim' } },
+    { type: 'session.idle', properties: { sessionID: 'ses_evidence' } },
+    { type: 'session.idle', properties: {} }, // shapeless -> ignored, no throw
+    { type: 'session.execution.succeeded', properties: { sessionID: 'ses_claim2' } },
+  ]) {
+    await hooks.event({ event: ev });
   }
-  check('plugin.setup with done-gate wiring runs', cleanup !== null || cleanup === undefined);
-  check('plugin subscribes to the bare event stream (types is ignored by the service — measured 2026-11-15)', subscribeCalls.length >= 1, JSON.stringify(subscribeCalls));
 
-  // The idle loop is async; poll briefly for the two judged events to land.
-  await new Promise((r) => setTimeout(r, 200));
-
-  // The plugin persists flags through its OWN store built from ctx.storage
-  // (the V2 durable-write surface) — observe the in-memory copy, not a
-  // side channel.
-  const vetoLog = (await fakeCtx.storage.get('tna-gate-log')) || [];
-  const flagged = vetoLog.filter((e) => e && e.harness === 'opencode-v2-donegate');
-  check('claim session is flagged in the veto log', flagged.some((e) => String(e.command).includes('ses_claim') || String(e.command).includes('selesai')), JSON.stringify(vetoLog));
-  check('execution.succeeded claim session is also flagged (the 2.2.6 trigger)', flagged.some((e) => String(e.command).includes('ses_claim2')), JSON.stringify(vetoLog));
-  check('evidence session is NOT flagged', !flagged.some((e) => String(e.command).includes('ses_evidence')), JSON.stringify(vetoLog));
+  // Flags persist through the FS-backed store (stable plugins write FS
+  // in-process — the vanish finding belonged to the beta build).
+  const { readFileSync: rfI, existsSync: exI } = await import('node:fs');
+  const logPathI = join(projDir, '.trust', 'tna-gate-log.jsonl');
+  const entries = exI(logPathI) ? rfI(logPathI, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+  const flagged = entries.filter((e) => e && e.harness === 'opencode-stable-donegate');
+  check('claim session is flagged in the veto log', flagged.some((e) => String(e.command).includes('ses_claim') || String(e.command).includes('selesai')), JSON.stringify(entries));
+  check('execution.succeeded claim session is also flagged', flagged.some((e) => String(e.command).includes('ses_claim2')), JSON.stringify(entries));
+  check('evidence session is NOT flagged', !flagged.some((e) => String(e.command).includes('ses_evidence')), JSON.stringify(entries));
   check('shapeless idle event did not throw or log', flagged.length <= 2, JSON.stringify(flagged.length));
 } catch (e) {
   check('plugin integration importable and drivable', false, String(e));
 }
 
 // --- integration: FS mirror of the done-gate flag ---------------------------
-// The veto log lives in plugin ctx.storage — durable (proven) but not
-// externally readable (no public API reads plugin storage), so a live flag
-// cannot be verified outside the plugin. The event loop (unlike hook
-// callbacks, where FS writes are proven to vanish) MAY persist FS writes —
-// unmeasured. This test pins the contract: the flag ALSO lands in the
-// project's .trust/tna-gate-log.jsonl, best-effort, when the event loop's FS
-// access persists; storage remains the source of truth either way.
+// On the stable line the flag lands in the project's .trust/tna-gate-log.jsonl
+// directly — the FS copy IS the primary artifact (in-process writes persist).
 try {
-  const { mkdtempSync, writeFileSync: wf, existsSync: ex, readFileSync: rf } = await import('node:fs');
+  const { mkdtempSync, existsSync: ex, readFileSync: rf } = await import('node:fs');
   const osMod = await import('node:os');
   const plugMod = await import(new URL('../.opencode/plugins/tna-gate/index.js', import.meta.url).href);
   const plugin = plugMod.default;
 
   const projDir = mkdtempSync(join(osMod.tmpdir(), 'tna-donegate-fs-'));
-  const sessions = {
-    ses_fs: [
-      user('perbaiki'),
-      { type: 'assistant', content: [textPart('Sudah selesai, beres.')] },
+  const hooks2 = await plugin.server({ directory: projDir, worktree: projDir });
+  await hooks2['experimental.chat.messages.transform']({}, {
+    messages: [
+      { info: { role: 'user', sessionID: 'ses_fs' }, parts: [{ type: 'text', text: 'perbaiki' }] },
+      { info: { role: 'assistant', sessionID: 'ses_fs' }, parts: [{ type: 'text', text: 'Sudah selesai, beres.' }] },
     ],
-  };
-  const idleEvents = [{ type: 'session.idle', data: { sessionID: 'ses_fs' } }];
-  const fakeCtx2 = {
-    location: { directory: projDir },
-    storage: { get: async () => undefined, set: async () => {} }, // storage that swallows
-    tool: { hook: async () => ({ dispose: async () => {} }) },
-    event: { subscribe: (opts) => (async function* gen() { for (const e of idleEvents) yield e; })() },
-    session: { context: async ({ sessionID }) => sessions[sessionID] ?? [] },
-  };
-  await plugin.setup(fakeCtx2);
-  await new Promise((r) => setTimeout(r, 200));
+  });
+  await hooks2.event({ event: { type: 'session.idle', properties: { sessionID: 'ses_fs' } } });
 
   const logPath = join(projDir, '.trust', 'tna-gate-log.jsonl');
   check('done-gate flag is mirrored to the project FS log', ex(logPath), 'no .trust/tna-gate-log.jsonl written');
   if (ex(logPath)) {
     const entries = rf(logPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    // An enforcement audit entry may follow the flag entry — assert the flag
-    // is present, not that it is last (contract expanded 2026-11-17).
-    const flag = entries.find((e) => e.harness === 'opencode-v2-donegate');
+    const flag = entries.find((e) => e.harness === 'opencode-stable-donegate');
     check('FS mirror carries the done-gate harness tag', !!flag && String(flag.command).includes('ses_fs'), JSON.stringify(entries));
   }
 } catch (e) {

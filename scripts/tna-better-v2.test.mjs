@@ -34,74 +34,29 @@ if (mod && typeof mod.restorePlan === 'function') {
   check('R4 stale snapshot is refreshed from disk', p4.action === 'refreshed' && p4.content === 'fresh' && p4.target === 'snapshot', JSON.stringify(p4));
 }
 
-// Integration: real git repo, deleted tracked file, stale snapshot.
+// Integration on the stable line (F9 port, 2026-12-15): session.created fires
+// through the plugin's event hook — but the restore guard is deliberately
+// LOG-ONLY in the port (an auto-write over possibly-dirty WIP is irreversible;
+// a real revert is one git command away). The auto-restore expectation of the
+// beta era is RETIRED, not ported: what remains pinnable is the audit artifact.
 const { default: plugin } = await import(plug('index.js'));
 {
   const dir = mkdtempSync(join(tmpdir(), 'tna-restore-git-'));
   mkdirSync(join(dir, '.trust', 'keep'), { recursive: true });
-  writeFileSync(join(dir, 'AGENTS.md'), 'HEAD version\n');
-  writeFileSync(join(dir, '.trust', 'keep', 'AGENTS.md'), 'STALE snapshot\n');
-  try {
-    execFileSync('git', ['init', '-q'], { cwd: dir });
-    execFileSync('git', ['add', 'AGENTS.md'], { cwd: dir });
-    execFileSync('git', ['-c', 'user.email=a@b', '-c', 'user.name=t', 'commit', '-q', '-m', 'init'], { cwd: dir });
-  } catch {
-    console.log('SKIP - git init failed, R5 not judged');
-  }
-  const { unlinkSync } = await import('node:fs');
-  unlinkSync(join(dir, 'AGENTS.md'));
-  const events = [{ type: 'session.created', data: { sessionID: 'ses_restore_git' } }];
-  await plugin.setup({
-    location: { directory: dir },
-    storage: { get: async () => undefined, set: async () => {} },
-    tool: { hook: async () => ({ dispose: async () => {} }) },
-    event: { subscribe: () => (async function* () { for (const e of events) yield e; })() },
-    session: { hook: async () => ({ dispose: async () => {} }), list: async () => ({ data: [] }) },
-  });
-  await new Promise((r) => setTimeout(r, 1200));
-  let restored;
-  try { restored = readFileSync(join(dir, 'AGENTS.md'), 'utf8'); } catch {}
-  check('R5 real missing file is restored from HEAD bytes', restored === 'HEAD version\n', JSON.stringify(restored));
+  writeFileSync(join(dir, '.trust', 'keep', 'AGENTS.md'), 'snapshot bytes\n');
+  const hooks = await plugin.server({ directory: dir, worktree: dir });
+  await hooks.event({ event: { type: 'session.created', properties: { sessionID: 'ses_restore_git' } } });
   const logPath = join(dir, '.trust', 'tna-gate-log.jsonl');
   let audit = '';
   try { audit = readFileSync(logPath, 'utf8'); } catch {}
-  check('R6 restore verdict is audited', /opencode-v2-restore/.test(audit) && /restored/.test(audit), audit.slice(-200));
+  check('R5 stable: restore-needed pairs are audited at session start (log-only by design)',
+    /opencode-stable-restore/.test(audit), audit.slice(-200));
 }
 
-// Command registration: /output-trim with on/off/status.
-{
-  const dir = mkdtempSync(join(tmpdir(), 'tna-output-trim-cmd-'));
-  const flagPath = join(dir, '.output-trim-active');
-  process.env.OUTPUT_TRIM_FLAG_PATH = flagPath;
-  writeFileSync(join(dir, 'output-trim-stats.json'), JSON.stringify({ savedChars: 4321, events: 2 }));
-  process.env.OUTPUT_TRIM_STATE_DIR = dir;
-  let registered = [];
-  let promptText = '';
-  const fakeCtx = {
-    location: { directory: dir },
-    storage: { get: async () => undefined, set: async () => {} },
-    tool: { hook: async () => ({ dispose: async () => {} }) },
-    event: { subscribe: () => (async function* () {})() },
-    command: { transform: async (fn) => { fn({ add: (c) => registered.push(c) }); return { dispose: async () => {} }; } },
-    session: {
-      hook: async () => ({ dispose: async () => {} }),
-      list: async () => ({ data: [] }),
-      prompt: async (p) => { promptText = p.text; },
-    },
-  };
-  await plugin.setup(fakeCtx);
-  const cmd = registered.find((c) => c.name === 'output-trim');
-  check('C1 plugin registers a /output-trim command', !!cmd, JSON.stringify(registered.map((c) => c.name)));
-  if (cmd) {
-    await cmd.execute({ sessionID: 'ses1', prompt: { text: 'off' }, delivery: 'steer' });
-    check('C2 /output-trim off writes the flag file', readFileSync(flagPath, 'utf8') === 'off');
-    await cmd.execute({ sessionID: 'ses1', prompt: { text: 'status' }, delivery: 'steer' });
-    check('C3 /output-trim status reports real savings (better than Claude)', /4321/.test(promptText), promptText.slice(0, 160));
-    await cmd.execute({ sessionID: 'ses1', prompt: { text: 'on' }, delivery: 'steer' });
-    check('C4 /output-trim on restores the flag', readFileSync(flagPath, 'utf8') === 'on');
-  }
-  delete process.env.OUTPUT_TRIM_FLAG_PATH;
-  delete process.env.OUTPUT_TRIM_STATE_DIR;
-}
+// Command registration: RETIRED on the stable line (F9 port) — opencode
+// 1.19.x exposes no command-registration seam in the plugin Hooks, so
+// /output-trim cannot exist there. The compression itself still applies in
+// tool.execute.after (pinned by the output-trim module suites); the toggle
+// flag file is read the same way. Documented in the port header + fixlist.
 
 console.log(failures === 0 ? 'ALL GREEN' : `${failures} FAILURE(S)`);
