@@ -254,6 +254,18 @@ docs fails CI).
 # Skills:
 cp -r <trust-no-agent>/skills/*/* .agents/skills/     # repo
 cp -r <trust-no-agent>/skills/*/* ~/.agents/skills/   # or user
+```
+
+**Skill invocation caveat (measured on codex 0.177.4, 2026-12-15):** the two
+user-invoked-only skills (`make-it-so`, `setup-tna`) carry
+`allow_implicit_invocation: false`, and on codex that flag means **total
+unreachability** — the skill is absent from the catalog and cannot be invoked
+even by naming it. This is deliberate (Ruling F5): the implementation step
+stays user-driven, and an installer must never model-auto-invoke (Iron Law 4).
+On codex, drive implementation by plain instruction — tickets + the receipts
+gate still enforce the close — and run setup through the CLI path
+(`node scripts/onboarding.mjs`), which needs no skill invocation. Other
+harnesses express user-invoked-only correctly (listed but never auto-fired).
 
 # Plugin (the only path that wires the hooks — without them the skills are inert):
 codex plugin marketplace add nadiwerk/trust-no-agent
@@ -367,6 +379,13 @@ omp additionally carries the floor/mandatory-gate (`hooks/pre/tna-discipline.ts`
 and the done-gate (`extensions/tna-receipts-gate.ts`) — both are in the
 setup-tna payload and are what make omp the most complete non-plugin install.
 
+**Runtime/install friction (measured 2026-12-15):** omp requires bun >= 1.4.4 —
+bun 1.3.9 crashes with an obscure `native:11:43` error carrying no version
+hint. `bun install -g` defaults to a Tencent mirror that 404s scoped
+`@oh-my-pi` packages — pass `--registry https://registry.npmjs.org` explicitly.
+`omp --version` prints source-loading noise before the version line; the
+version itself is the LAST line.
+
 ### pi
 ```bash
 # Skills: pi discovers `.agents/skills/` project-locally (through the working
@@ -382,6 +401,12 @@ cp <trust-no-agent>/veto-hooks/pi/tna-veto.ts .pi/extensions/tna-veto.ts
 # three layers are this one extension):
 cp <trust-no-agent>/veto-hooks/pi/tna-discipline.ts .pi/extensions/tna-discipline.ts
 ```
+Runtime requirement (measured 2026-12-15): pi itself — the harness, not these
+hooks — hard-fails on node < 22.19 (`SyntaxError: enableCompileCache missing`)
+and npm silently resolves the engines-compatible 0.74.2 instead of current
+when you install under node20 — a silent downgrade. Install/run pi under
+node22.19+ or node24 (a user-level node in `~/.local/bin` shadowing the system
+one is the low-friction path; `pi.dev/install.sh` installs node itself).
 Verify: `node scripts/pi-discipline.test.mjs` (floor injection, prompt
 classification, settle-boundary gate) and `node scripts/veto-adapter.test.mjs`
 (the `tool_call`/`tool_result` contract, including the powershell path). Live
@@ -485,6 +510,9 @@ just the project's own: running doctor inside an opencode repo used to print
 mkdir -p ~/.dsh/skills && cp -r <trust-no-agent>/skills/*/* ~/.dsh/skills/
 # AGENTS.md: read from the workspace root like every other harness.
 
+# Runtime requirement (measured 2026-12-15): dsh requires node24 — under
+# node20 it does not even fail loudly: it exits 0 having done NOTHING, a
+# success-shaped void worse than a crash. Run it under node24 only.
 # Veto: dsh has no hook JSON file and no `tool_call` event. Its extension
 # point is the cordis `tools/pre-execute` waterfall, so the veto is a profile
 # plugin loaded by path:
