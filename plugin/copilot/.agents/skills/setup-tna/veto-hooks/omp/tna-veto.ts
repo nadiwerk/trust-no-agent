@@ -429,6 +429,48 @@ function commandsInCode(code) {
 }
 
 /**
+ * Eval capability-namespace actions (F16, census 2026-12-15 from the installed
+ * omp 19.6.1 prelude definitions): eval cells expose typed namespaces —
+ * archive, browser, commit, computer, dsm, ratchet — whose privileged calls
+ * cross the language VM into the host with NO shell text anywhere. The commit
+ * pipeline is the default path omp's own system prompt teaches (measured:
+ * commit eb70da4 landed with zero command extractable — the bash-path
+ * two-sided proof passed while the agent's real path bypassed). The commit
+ * namespace object is frozen with only draft(); the Draft carries the action:
+ *   d.commit(subject, ...)   — the commit; positional subject, or bare-ish for amends
+ * A bare .commit() is ALSO valid amend usage inside the pipeline, but the same
+ * shape is ordinary db-transaction code — so the bare shape gates only when
+ * 'draft' corroborates the pipeline context, while an argument-carrying
+ * .commit( gates outright. Drafting alone stays open: it is staging, and
+ * staging is not the action (git add is not gated either). The synthetic
+ * 'git commit' candidate inherits the whole downstream machinery — evidence,
+ * sign-off, receipt rule — because the call IS a git commit semantically.
+ */
+function namespaceActionsIn(code) {
+  const text = String(code ?? '');
+  const out = [];
+  const bridged = /__omp_prelude__\s*\(\s*["'`]commit["'`]/.test(text);
+  const methodCall = /\.\s*commit\s*\(\s*[^\s)]/.test(text);
+  const bareCorroborated = /\.\s*commit\s*\(\s*\)/.test(text) && /\bdraft\b/.test(text);
+  if (!(bridged || methodCall || bareCorroborated)) return out;
+  // The synthetic candidate carries the subject when the cell writes it as a
+  // literal: a bare 'git commit' is the editor-invoking form, which the
+  // sign-off layer refuses by design — without the subject the gate could
+  // only ever deny, a wall instead of a gate. JSON-quoting keeps the
+  // synthetic command exactly preparable through would-deny (the denial
+  // prints it verbatim).
+  const subject = /\.\s*commit\s*\(\s*("([^"\n]*)"|'([^'\n]*)'|`([^`\n]*)`)/.exec(text);
+  const message = subject ? (subject[2] ?? subject[3] ?? subject[4] ?? '') : null;
+  out.push(message !== null ? `git commit -m ${JSON.stringify(message)}` : 'git commit -m ""');
+  return out;
+}
+
+/** Every action candidate inside a code cell: embedded shell strings plus the typed-namespace surface. */
+function candidatesInCode(code) {
+  return [...commandsInCode(code), ...namespaceActionsIn(code)];
+}
+
+/**
  * Pattern match ANYWHERE in a text (word-boundary, whitespace-tolerant).
  * Delegation payloads only: the payload is an INSTRUCTION a child agent
  * executes, so the words ARE the action. Shell prose keeps the stricter
@@ -1364,7 +1406,7 @@ function resolveCwd(event, ctx) {
  */
 function classifyPayload(toolName, input) {
   if (CODE_TOOLS.has(toolName)) {
-    for (const candidate of commandsInCode(payloadText(input))) {
+    for (const candidate of candidatesInCode(payloadText(input))) {
       const hit = classifyCommand(candidate);
       if (hit.irreversible) return hit;
     }
@@ -1552,7 +1594,7 @@ export default function tnaVeto(pi) {
     // exact instruction text. Both are preparable through the same canonical
     // CLI — anything looser would re-open the very seam the shell path closed.
     const key = CODE_TOOLS.has(toolName)
-      ? (commandsInCode(payloadText(event?.input)).find((c) => classifyCommand(c).irreversible) ?? payloadText(event?.input))
+      ? (candidatesInCode(payloadText(event?.input)).find((c) => classifyCommand(c).irreversible) ?? payloadText(event?.input))
       : payloadText(event?.input);
     const verdict = approvalVerdict(cwd, { hit: hit.pattern, key }, evidence);
     if (verdict.allow) return;

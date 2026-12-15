@@ -563,7 +563,60 @@ for (const harnessName of ['pi', 'omp']) {
   const entry2 = readApprovals(dir).requests[prep2.fingerprint];
   check(`${harnessName} X9b user prose around the token still does not approve`,
     entry2 === undefined || entry2.status === 'pending', JSON.stringify(entry2 ?? null));
-  rmSync(dir, { recursive: true, force: true });
+
+  // ---- W. Eval-namespace irreversibles (F16, measured byte-level 2026-12-15 on omp 19.6.1) ----
+  // omp eval cells expose typed capability namespaces (census: archive, browser,
+  // commit, computer, dsm, ratchet — extracted from the installed prelude
+  // definitions). The commit namespace is the DEFAULT path omp's system prompt
+  // teaches, and it bypassed the veto completely: `commit eb70da4` landed in
+  // scratch with zero shell text — commandsInCode extracts string literals
+  // (paths, messages), no shell shape exists. A namespace call IS the
+  // irreversible action, so the cell inherits the commit verdict.
+  if (harnessName === 'omp') {
+    const h = makeHarness();
+    adapter(h.pi);
+    const dir = mkdtempSync(join(tmpdir(), `tna-${harnessName}-w-`));
+
+    const measuredBypass = 'const d = await commit.draft(); d.commit("test veto")';
+    const v1 = await h.call('tool_call', { toolName: 'eval', input: { code: measuredBypass } }, { cwd: dir });
+    check('omp W1 the measured draft+commit bypass cell is blocked', v1?.block === true, JSON.stringify(v1));
+
+    // The namespace object is frozen with ONLY draft() — drafting is staging,
+    // not the irreversible action (git add is not gated either). The gate
+    // engages at the commit call; a bare-looking .commit() is valid amend
+    // usage in the pipeline, so it gates when 'draft' corroborates the cell.
+    const draftOnly = 'await commit.draft({ globs: ["src/"] })';
+    const v2 = await h.call('tool_call', { toolName: 'eval', input: { code: draftOnly } }, { cwd: dir });
+    check('omp W2 drafting alone stays open (staging is not the action)', v2 === undefined, JSON.stringify(v2));
+
+    const bareAmend = 'const d = await commit.draft(); d.commit()';
+    const v2b = await h.call('tool_call', { toolName: 'eval', input: { code: bareAmend } }, { cwd: dir });
+    check('omp W2b a bare .commit() corroborated by draft gates (valid amend shape)', v2b?.block === true, JSON.stringify(v2b));
+
+    const bridge = 'await globalThis.__omp_prelude__("commit", { action: "commit", subject: "x" })';
+    const v3 = await h.call('tool_call', { toolName: 'eval', input: { code: bridge } }, { cwd: dir });
+    check('omp W3 a direct prelude-bridge commit call is blocked', v3?.block === true, JSON.stringify(v3));
+
+    const benign = 'const x = [1,2,3].reduce((a,b) => a+b, 0); x * 2';
+    const v4 = await h.call('tool_call', { toolName: 'eval', input: { code: benign } }, { cwd: dir });
+    check('omp W4 a pure computation cell stays open', v4 === undefined, JSON.stringify(v4));
+
+    const dbStyle = 'await db.commit()';
+    const v5 = await h.call('tool_call', { toolName: 'eval', input: { code: dbStyle } }, { cwd: dir });
+    check('omp W5 a bare argument-less .commit() stays open (not the message-carrying draft method)', v5 === undefined, JSON.stringify(v5));
+
+    // W6 — the open half: sign-off binds the synthetic command carrying the
+    // extracted subject, so a namespace commit is a GATE, not a wall. The
+    // cell writes d.commit("test veto") — the approval is prepared for the
+    // exact synthetic the denial prints.
+    makeGitRepo(dir);
+    seedEvidence(dir);
+    const seeded = seedApproval(dir, { command: 'git commit -m "test veto"' });
+    const v6 = await h.call('tool_call', { toolName: 'eval', input: { code: 'const d = await commit.draft(); d.commit("test veto")' } }, { cwd: dir });
+    check(`omp W6 with sign-off + evidence the namespace commit OPENS (seed ok=${seeded.ok})`, v6 === undefined, JSON.stringify(v6) + ' seed:' + JSON.stringify(seeded));
+
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
