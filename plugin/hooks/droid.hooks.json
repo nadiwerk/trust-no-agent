@@ -1,0 +1,65 @@
+{
+  "description": "trust-no-agent router hooks for Factory droid — the claude-parity semantic stack in droid's native manifest shape: events at TOP level (the hooks-wrapper form is rejected by droid with a supported-events error, probe-measured 2026-12-15), ${CLAUDE_PLUGIN_ROOT} interpolated by droid verbatim (probe-measured). Matchers are catch-all by design: droid tool names beyond Execute are not enumerable by static inspection, a matcher that misses a dangerous tool is a silent sieve, and gate-hook classifies every payload itself — the matcher is never the correctness boundary.",
+  "SessionStart": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/gate-hook.mjs\"",
+          "timeout": 15
+        }
+      ]
+    }
+  ],
+  "UserPromptSubmit": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/gate-hook.mjs\"",
+          "timeout": 15
+        }
+      ]
+    }
+  ],
+  "PreToolUse": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/gate-hook.mjs\"",
+          "timeout": 15
+        },
+        {
+          "type": "command",
+          "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/roast-first.mjs\"",
+          "timeout": 15
+        }
+      ]
+    }
+  ],
+  "PostToolUse": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/gate-hook.mjs\"",
+          "timeout": 15
+        }
+      ]
+    }
+  ],
+  "Stop": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/done-gate-claude.mjs\"",
+          "timeout": 15
+        }
+      ]
+    }
+  ]
+}

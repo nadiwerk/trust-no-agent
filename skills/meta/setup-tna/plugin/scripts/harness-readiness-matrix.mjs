@@ -8,7 +8,7 @@ import { detectHarnessFamilies, hasDshProfileAt, inspectLayerReadiness, formatLa
 import { readLiveHostProof, proofRunbook, formatProofRunbook } from './live-host-proof.mjs';
 import { adapterVerdict } from './doctor-checks.mjs';
 
-const READINESS_HARNESSES = ['opencode', 'omp', 'pi', 'dsh', 'devin', 'antigravity', 'gemini', 'claude', 'codex'];
+const READINESS_HARNESSES = ['opencode', 'omp', 'pi', 'dsh', 'devin', 'antigravity', 'gemini', 'claude', 'codex', 'droid'];
 
 const PROJECT_MARKERS = {
   opencode: ['.opencode'],
@@ -20,6 +20,7 @@ const PROJECT_MARKERS = {
   gemini: ['.gemini/settings.json'],
   claude: ['.claude/settings.json', '.claude/settings.local.json'],
   codex: ['.codex/config.toml'],
+  droid: ['.factory'],
 };
 
 const PLATFORM_SUPPORT = {
@@ -33,7 +34,7 @@ const PLATFORM_SUPPORT = {
 const BOTH_SHELLS = ['bash', 'powershell'];
 const HARNESS_SHELL_SURFACES = {
   opencode: ['shell'], claude: BOTH_SHELLS, codex: ['bash'], omp: BOTH_SHELLS, pi: BOTH_SHELLS,
-  dsh: BOTH_SHELLS, devin: ['bash'], antigravity: ['bash'], gemini: ['bash'], omo: [],
+  dsh: BOTH_SHELLS, devin: ['bash'], antigravity: ['bash'], gemini: ['bash'], omo: [], droid: ['bash'],
 };
 
 const normalizeShell = (shell) => String(shell).toLowerCase() === 'pwsh' ? 'powershell' : String(shell).toLowerCase();
@@ -62,6 +63,7 @@ const BINARIES = {
   gemini: ['gemini'],
   claude: ['claude'],
   codex: ['codex'],
+  droid: ['droid'],
 };
 
 function executableFile(path) {
@@ -229,6 +231,15 @@ function homeConfigEvidence(home, harness, env) {
   ]);
   if (harness === 'claude') return anyExisting([join(home, '.claude', 'settings.json'), join(home, '.claude', 'plugins', 'installed_plugins.json')]);
   if (harness === 'codex') return anyExisting([join(home, '.codex', 'config.toml')]);
+  if (harness === 'droid') return evidencePaths(home, harness, env, [
+    // residueFiles covers BOTH our own install writes (plugins/) AND the
+    // side-effect files the droid CLI drops merely by being run (cache/,
+    // certs/, host.json — measured in the HOME-override probe 2026-12-15):
+    // the installer drives that CLI, so those files are circular evidence
+    // too. What remains — settings.json, auth, sessions, anything the user
+    // or their organization actually created — is the independent signal.
+    { path: join(home, '.factory'), kind: 'dir', residueFiles: ['plugins', 'cache', 'certs', 'host.json'] },
+  ]);
   if (harness === 'opencode') return anyExisting([join(home, '.config', 'opencode', 'opencode.json'), join(home, '.config', 'opencode', 'opencode.jsonc')]);
   if (harness === 'dsh') return anyExisting([join(home, '.dsh', 'profiles')]);
   if (harness === 'pi') return anyExisting([join(home, '.pi', 'agent', 'settings.json'), join(home, '.pi', 'agent', 'config.json')]);
@@ -262,6 +273,14 @@ function harnessPayloadResidue(cwd, harness, groups = []) {
   const home = homedir();
   if (harness === 'opencode') return existsSync(join(cwd, '.opencode', 'plugins', 'tna-gate'));
   if (harness === 'claude' || harness === 'codex') return pluginCachePayloadResidue(home, harness);
+  if (harness === 'droid') {
+    const cache = join(home, '.factory', 'plugins', 'cache');
+    try {
+      return readdirSync(cache, { withFileTypes: true })
+        .some((mkt) => mkt.isDirectory() && readdirSync(join(cache, mkt.name), { withFileTypes: true })
+          .some((plug) => plug.isDirectory() && plug.name.startsWith('trust-no-agent')));
+    } catch { return false; }
+  }
   if (harness === 'devin' || harness === 'antigravity' || harness === 'gemini') {
     return existsSync(join(home, '.tna', 'veto-hooks', harness, 'hook.mjs'));
   }

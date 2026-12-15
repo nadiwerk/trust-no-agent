@@ -15,7 +15,7 @@
  * stamp parses as NO consent (null) — never partial consent; the doctor's
  * grandfather verdict handles the pre-stamp world.
  */
-import { accessSync, constants, readdirSync, existsSync, readFileSync, mkdirSync, writeFileSync, rmSync, rmdirSync } from 'node:fs';
+import { accessSync, constants, readdirSync, existsSync, readFileSync, mkdirSync, writeFileSync, rmSync, rmdirSync, cpSync } from 'node:fs';
 import { join, dirname, basename, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
@@ -24,7 +24,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { COMPONENTS, serializeStamp, parseStamp } from './onboarding-stamp.mjs';
 import { writeLiveHostProof, readLiveHostProof, formatLiveHostProof, terminalSafeText, proofRunbook, formatProofRunbook } from './live-host-proof.mjs';
-import { pluginHarnessLayerState, canonicalPluginRoot, claudeInstallPath, codexPluginCandidates } from './plugin-readiness.mjs';
+import { pluginHarnessLayerState, canonicalPluginRoot, claudeInstallPath, codexPluginCandidates, droidInstallEntries, droidInstallPath } from './plugin-readiness.mjs';
 import { writeVerificationRecord, comparePayloadToCanonical } from './byte-verification.mjs';
 import { openCodeVetoInstallPlan } from './opencode-wiring.mjs';
 import { normalizePathKey, ownershipRegistryPath, readOwnershipRegistry, serializeOwnershipRegistry, runOwnershipCli, dirHash, dirResourceKey, fileResourceKey } from './ownership-registry.mjs';
@@ -1033,6 +1033,125 @@ function registerSharedOwnership({ cwd, families, components, layers, tx }) {
  * payload upgraded by its own machinery ahead of this installer is drift the
  * doctor must report, not bytes we may bless.
  */
+// ---- Factory droid adapter install (v1.1.4 T-B, spec .trust/v114-candidates/droid-spec.md)
+// Unlike claude/codex — whose plugins adopters install themselves from a
+// published marketplace — no public droid marketplace carries trust-no-agent,
+// so the installer drives the machine's own `droid plugin` CLI: synthesize a
+// local marketplace whose payload is a byte copy of the canonical plugin tree,
+// then uninstall/remove/add/install in a fixed order. The fixed order is
+// deliberate: duplicate-add and update-in-place semantics are unmeasured, so
+// the deterministic remove-then-add path is the only honest one (measured
+// probe 2026-12-15: marketplace registers under the DIRECTORY basename,
+// install copies the source into the cache tree, and escape-sources outside
+// the marketplace root are rejected — the payload copy is unavoidable).
+// The canonical plugin tree resolution must see every installer position
+// adopters actually run from. In the packaged layout the nested payload at
+// <cache>/.agents/skills/setup-tna carries only its own scripts — the
+// COMPLETE plugin tree (manifests, hooks, skills) is the cache root itself,
+// three levels up (measured 2026-12-15: canonicalPluginRoot(ROOT) null there,
+// so claude/codex verification moments were never recorded while opencode's
+// — whose canonical the nested payload does carry — recorded fine). The walk
+// is constrained by canonicalPluginRoot's own completeness check: a parent
+// without the full manifest set never resolves.
+function canonicalPluginRootNear(base) {
+  const direct = canonicalPluginRoot(base);
+  if (direct) return direct;
+  let dir = resolve(base);
+  for (let i = 0; i < 4; i++) {
+    dir = dirname(dir);
+    const found = canonicalPluginRoot(dir);
+    if (found) return found;
+  }
+  return null;
+}
+
+function droidBinary() {
+  const r = spawnSync('droid', ['--version'], { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] });
+  return r.status === 0 ? 'droid' : null;
+}
+
+function droidPresenceConfigured(cwd) {
+  // Parallel implementation of the matrix's droid evidence rule — inlined
+  // because harness-readiness-matrix imports FROM onboarding, never the other
+  // way. Independent evidence only: plugins/, cache/, certs/, host.json are
+  // residue the install or the mere CLI execution itself produces.
+  if (existsSync(join(cwd, '.factory'))) return true;
+  const factory = join(homedir(), '.factory');
+  const RESIDUE = new Set(['plugins', 'cache', 'certs', 'host.json']);
+  try {
+    return readdirSync(factory).some((name) => !RESIDUE.has(name));
+  } catch { return false; }
+}
+
+function runDroidCli(args, { timeoutMs = 30000 } = {}) {
+  const r = spawnSync('droid', args, { encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'] });
+  return { code: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+}
+
+function installDroidPlugin({ cwd, version }) {
+  const result = { attempted: false, installed: false, reason: '', installPath: null };
+  if (!droidPresenceConfigured(cwd)) {
+    result.reason = 'no independent droid evidence — nothing wired (phantom prohibition)';
+    return result;
+  }
+  if (!droidBinary()) {
+    result.reason = 'droid evidence present but the binary does not resolve on PATH — skipping the CLI-driven install honestly';
+    return result;
+  }
+  const canonical = canonicalPluginRootNear(ROOT);
+  if (!canonical) {
+    result.reason = 'no complete canonical plugin tree resolvable from this installer position — the marketplace payload would be partial, which is worse than none';
+    return result;
+  }
+  result.attempted = true;
+  const home = homedir();
+  const mktRoot = join(home, '.tna', 'marketplaces', 'trust-no-agent');
+  const payloadDest = join(mktRoot, 'payload');
+  // Re-synthesize from scratch: the payload copy must equal the canonical
+  // bytes exactly, and a stale tree patched in place is unverifiable drift.
+  rmSync(mktRoot, { recursive: true, force: true });
+  mkdirSync(join(mktRoot, '.claude-plugin'), { recursive: true });
+  cpSync(canonical, payloadDest, { recursive: true });
+  writeFileSync(join(mktRoot, '.claude-plugin', 'marketplace.json'), JSON.stringify({
+    name: 'trust-no-agent',
+    owner: { name: 'trust-no-agent installer' },
+    plugins: [{ name: 'trust-no-agent', source: './payload', description: 'trust-no-agent discipline enforcement — installed by the TNA onboarding machinery' }],
+  }, null, 2) + '\n');
+  // The droid hooks manifest must be the payload's hooks.json — droid rejects
+  // the claude-shape wrapper. The plugin payload ships the variant beside it;
+  // the copy step renames it into the position droid reads.
+  const droidManifest = join(payloadDest, 'hooks', 'droid.hooks.json');
+  if (!existsSync(droidManifest)) {
+    result.reason = 'the canonical payload carries no hooks/droid.hooks.json — the closure is incomplete';
+    return result;
+  }
+  cpSync(droidManifest, join(payloadDest, 'hooks', 'hooks.json'));
+  const pluginId = 'trust-no-agent@trust-no-agent';
+  // Fixed-order deterministic sequence — every step tolerates absence.
+  if (droidInstallEntries().length) runDroidCli(['plugin', 'uninstall', pluginId, '-s', 'user']);
+  runDroidCli(['plugin', 'marketplace', 'remove', 'trust-no-agent']);
+  const add = runDroidCli(['plugin', 'marketplace', 'add', mktRoot]);
+  if (add.code !== 0) {
+    result.reason = `droid plugin marketplace add failed: ${add.out.trim().slice(0, 200)}`;
+    return result;
+  }
+  const inst = runDroidCli(['plugin', 'install', pluginId, '-s', 'user'], { timeoutMs: 120000 });
+  if (inst.code !== 0) {
+    result.reason = `droid plugin install failed: ${inst.out.trim().slice(0, 200)}`;
+    return result;
+  }
+  const entries = droidInstallEntries();
+  const entry = entries.find((e) => e?.entry?.installPath);
+  if (!entry) {
+    result.reason = 'install reported success but no trust-no-agent registration with an installPath exists — the registration contract drifted';
+    return result;
+  }
+  result.installed = true;
+  result.installPath = String(entry.entry.installPath);
+  result.reason = `installed through the droid plugin CLI at ${result.installPath}`;
+  return result;
+}
+
 function recordByteVerifications({ cwd, version }) {
   const recorded = [];
   const attempt = (label, canonicalRoot, installedRoot) => {
@@ -1048,26 +1167,6 @@ function recordByteVerifications({ cwd, version }) {
   };
 
   attempt('opencode', join(ROOT, '.opencode', 'plugins', 'tna-gate'), join(cwd, '.opencode', 'plugins', 'tna-gate'));
-  // The canonical plugin tree resolution must see every installer position
-  // adopters actually run from. In the packaged layout the nested payload at
-  // <cache>/.agents/skills/setup-tna carries only its own scripts — the
-  // COMPLETE plugin tree (manifests, hooks, skills) is the cache root itself,
-  // three levels up (measured 2026-12-15: canonicalPluginRoot(ROOT) null there,
-  // so claude/codex verification moments were never recorded while opencode's
-  // — whose canonical the nested payload does carry — recorded fine). The walk
-  // is constrained by canonicalPluginRoot's own completeness check: a parent
-  // without the full manifest set never resolves.
-  const canonicalPluginRootNear = (base) => {
-    const direct = canonicalPluginRoot(base);
-    if (direct) return direct;
-    let dir = resolve(base);
-    for (let i = 0; i < 4; i++) {
-      dir = dirname(dir);
-      const found = canonicalPluginRoot(dir);
-      if (found) return found;
-    }
-    return null;
-  };
   const canonical = canonicalPluginRootNear(ROOT);
   if (canonical) {
     const claude = claudeInstallPath();
@@ -1075,6 +1174,17 @@ function recordByteVerifications({ cwd, version }) {
     for (const candidate of codexPluginCandidates()) {
       if (resolve(candidate) !== resolve(canonical)) attempt('codex', canonical, candidate);
     }
+    // Droid verifies against the marketplace payload copy, never the raw
+    // canonical tree: the synthesis applies one deterministic transformation
+    // (hooks/hooks.json is the droid manifest variant — droid rejects the
+    // claude-shape wrapper, probe-measured), so the cache bytes match the
+    // marketplace payload exactly and diverge from raw canonical by design.
+    // The chain of custody stays honest — canonical → marketplace copy →
+    // CLI-installed cache — with the comparison anchored at the bytes the
+    // CLI actually consumed.
+    const droid = droidInstallPath();
+    const droidReference = join(homedir(), '.tna', 'marketplaces', 'trust-no-agent', 'payload');
+    if (droid && resolve(droid) !== resolve(canonical)) attempt('droid', droidReference, droid);
   }
   return recorded;
 }
@@ -1374,6 +1484,7 @@ const READINESS_SUPPORT = {
   opencode: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: true, ledgerAppendOnly: true },
   claude: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: true, ledgerAppendOnly: true },
   codex: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: false, ledgerAppendOnly: true },
+  droid: { floor: true, mandatoryGate: true, veto: true, evidenceRecorder: true, doneGate: true, ledgerAppendOnly: true },
 };
 
 const READINESS_EVENTS = {
@@ -1429,7 +1540,7 @@ export function inspectLayerReadiness({ cwd, harness, components = null, groups 
     if (!support[key]) return { key, label, state: 'unsupported' };
     const declined = readinessComponentState(key, components);
     if (declined) return { key, label, state: declined };
-    if (key === 'floor' && components && components.hooks === false && (harness === 'devin' || harness === 'omp' || harness === 'pi' || harness === 'dsh' || harness === 'opencode' || harness === 'claude' || harness === 'codex')) {
+    if (key === 'floor' && components && components.hooks === false && (harness === 'devin' || harness === 'omp' || harness === 'pi' || harness === 'dsh' || harness === 'opencode' || harness === 'claude' || harness === 'codex' || harness === 'droid')) {
       return { key, label, state: 'missing' };
     }
     let state = 'unverified';
@@ -1438,7 +1549,7 @@ export function inspectLayerReadiness({ cwd, harness, components = null, groups 
       else state = userHarnessLayerState(key, harness, scan);
     } else if (harness === 'omp' || harness === 'pi' || harness === 'dsh') {
       state = copiedHarnessLayerState(key, harness, scan);
-    } else if (harness === 'opencode' || harness === 'claude' || harness === 'codex') {
+    } else if (harness === 'opencode' || harness === 'claude' || harness === 'codex' || harness === 'droid') {
       const pluginState = pluginHarnessLayerState(key, harness, cwd, ROOT);
       state = pluginState.state;
       if (pluginState.reason) return { key, label, state, reason: pluginState.reason };
@@ -2370,6 +2481,9 @@ async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = ''
     if (missingAdapters.length) throw new Error(`missing required adapter source(s): ${missingAdapters.join(', ')}`);
     if (layers.unwiredConfigs.length) throw new Error(`invalid harness config(s): ${layers.unwiredConfigs.join(', ')}`);
     registerSharedOwnership({ cwd, families, components, layers, tx });
+    const droidInstall = installDroidPlugin({ cwd, version: readRouterVersion() });
+    if (droidInstall.installed) console.log(`  Droid adapter: ${droidInstall.reason}`);
+    else if (droidInstall.reason && droidInstall.reason !== 'no independent droid evidence — nothing wired (phantom prohibition)') console.log(`  Droid adapter: not wired — ${droidInstall.reason}`);
     const byteVerificationsRecorded = recordByteVerifications({ cwd, version: readRouterVersion() });
     if (byteVerificationsRecorded.length) console.log(`  Byte currency: verification moment recorded for ${byteVerificationsRecorded.join(', ')} — byte currency is now provable from any inspector position.`);
     if (families.length > 1) console.log(`Harnesses detected in this tree: ${families.join(', ')} — adapters installed for each.`);
@@ -2456,6 +2570,15 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
     currentDestinations: currentDests,
   });
   registerSharedOwnership({ cwd, families: [...families], components, layers, tx });
+  const droidInstall = installDroidPlugin({ cwd, version: readRouterVersion() });
+  if (droidInstall.installed) console.log(`  Droid adapter: ${droidInstall.reason}`);
+  else if (droidInstall.attempted) console.log(`  Droid adapter: install attempted but incomplete — ${droidInstall.reason}`);
+  // Verification moments belong to refresh as much as to first install — a
+  // refresh is when upgraded bytes actually land, so a record written only at
+  // first install would report drift against the stale moment forever (the
+  // gap was measured while wiring droid: this path never recorded at all).
+  const byteVerificationsRecorded = recordByteVerifications({ cwd, version: readRouterVersion() });
+  if (byteVerificationsRecorded.length) console.log(`  Byte currency: verification moment recorded for ${byteVerificationsRecorded.join(', ')} — byte currency is now provable from any inspector position.`);
   const routerVersion = readRouterVersion();
   mkdirInstall(tx, join(cwd, '.trust'));
   const versionMarkerWritten = writeVersionMarker(tx, cwd, routerVersion);

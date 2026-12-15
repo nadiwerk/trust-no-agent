@@ -149,6 +149,57 @@ function claudePluginState(root) {
   return { ...byteCurrencyState(canonicalPluginRoot(root), String(entry.installPath)), installPath: String(entry.installPath) };
 }
 
+// ---- Factory droid (v1.1.4 T-B). Enablement evidence measured against the
+// real binary 2026-12-15: installation writes one JSON file per plugin into
+// ~/.factory/plugins/installed_plugins/ shaped
+//   { pluginId: "trust-no-agent@<marketplace>", entry: { scope, installPath, ... } }
+// and the payload lands in the cache tree the installPath names verbatim.
+// The registry FILENAME carries a per-install hash, never stable — detection
+// scans the directory, it never guesses names.
+export function droidInstallEntries() {
+  const dir = join(homedir(), '.factory', 'plugins', 'installed_plugins');
+  let names = [];
+  try { names = readdirSync(dir); } catch { return []; }
+  const entries = [];
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue;
+    let parsed = null;
+    try { parsed = JSON.parse(readFileSync(join(dir, name), 'utf8')); } catch { continue; }
+    if (typeof parsed?.pluginId === 'string' && parsed.pluginId.startsWith('trust-no-agent@')) entries.push(parsed);
+  }
+  return entries;
+}
+
+export function droidInstallPath() {
+  const entries = droidInstallEntries();
+  const entry = entries.find((e) => e?.entry?.installPath) ?? entries[0];
+  return entry?.entry?.installPath ? String(entry.entry.installPath) : null;
+}
+
+function droidPluginState(root) {
+  const located = droidInstallPath();
+  if (!located) {
+    const entries = droidInstallEntries();
+    if (!entries.length) {
+      return { state: 'missing', reason: `no trust-no-agent entry is registered in ${join(homedir(), '.factory', 'plugins', 'installed_plugins')}` };
+    }
+    return { state: 'unverified', reason: 'the droid plugin registration carries no installPath' };
+  }
+  return { ...byteCurrencyState(canonicalPluginRoot(root), located), installPath: located };
+}
+
+// Droid enablement: the probe measured no separate enable/disable registry —
+// installation IS the enablement (user-scope plugins load in every project).
+// The enablement check therefore reads the same registration the payload
+// resolution does, but independently of byte currency: a registered plugin is
+// enabled, its absence is missing. A disable surface, if droid grows one,
+// belongs here the day it is measured — never invented ahead of the binary.
+function droidPluginEnablement() {
+  const entries = droidInstallEntries();
+  if (!entries.length) return { state: 'missing', reason: 'no trust-no-agent registration exists in the droid installed_plugins registry' };
+  return { state: 'enabled' };
+}
+
 function defaultClaudeManagedSettingsFile() {
   if (process.platform === 'darwin') return join('/Library/Application Support', 'ClaudeCode', 'managed-settings.json');
   if (process.platform === 'win32') return join('C:\\Program Files', 'ClaudeCode', 'managed-settings.json');
@@ -247,6 +298,14 @@ export function pluginHarnessLayerState(key, harness, cwd, root) {
     if (enablement.state === 'disabled') return { state: 'declined', reason: enablement.reason };
     if (enablement.state !== 'enabled') return { state: 'missing', reason: enablement.reason };
     return { state: 'active', reason: `${payload.reason}; Claude enabledPlugins registration is present` };
+  }
+  if (harness === 'droid') {
+    const payload = droidPluginState(root);
+    const base = treeLayerState(payload);
+    if (base.state !== 'active') return base;
+    const enablement = droidPluginEnablement();
+    if (enablement.state !== 'enabled') return { state: 'missing', reason: enablement.reason };
+    return { state: 'active', reason: `${payload.reason}; droid installed_plugins registration is present` };
   }
   if (harness === 'codex') {
     const payload = codexPluginState(root);
