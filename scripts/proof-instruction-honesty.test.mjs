@@ -131,9 +131,14 @@ function namedWouldDenyPath(text) {
   if (archived) {
     // HEAD does not yet carry this branch's fix — overlay the working-tree
     // test file so the fixture represents the post-merge fresh clone. The
-    // test's behavior depends only on itself plus readRouterVersion (already
-    // committed), so the one-file overlay is exact, not approximate.
+    // overlay set must cover every file the test's behavior depends on that
+    // HEAD does not yet carry: the test file itself, and since v1.1.4 the
+    // live-host-proof module too — the multi-harness schema-2 witnesses
+    // (M1-M5) exercise the module's write/read paths directly, so a fixture
+    // overlaying only the test would run new witnesses against the pre-fix
+    // module and fail for the wrong reason.
     writeFileSync(join(tmp, 'scripts', 'live-host-proof-runbook.test.mjs'), readFileSync(join(HERE, 'live-host-proof-runbook.test.mjs')));
+    writeFileSync(join(tmp, 'scripts', 'live-host-proof.mjs'), readFileSync(join(HERE, 'live-host-proof.mjs')));
     check('H0b the fresh clone really has no .trust/tna-version', !existsSync(join(tmp, '.trust', 'tna-version')), 'fixture is not fresh — witness vacuous');
     const r = spawnSync(process.execPath, [join(tmp, 'scripts', 'live-host-proof-runbook.test.mjs')], {
       cwd: tmp, encoding: 'utf8', timeout: 240000,

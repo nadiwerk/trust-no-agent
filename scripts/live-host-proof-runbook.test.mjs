@@ -149,5 +149,54 @@ function fixture(prefix) {
     'no precise plugin-manager command in the verdict text');
 }
 
+// ---- M1-M4: multi-harness attestation coexistence (v1.1.4, measured live on
+// the owner machine 2026-12-15). The artifact was keyed per-project but not
+// per-harness: schema-1 writeLiveHostProof overwrites the whole file, so the
+// second attestation ever recorded (claude) silently destroyed the first
+// (droid) — the matrix could never show two harnesses attested at once, and
+// the owner's machine regressed droid to unattested the moment claude was
+// attested. The artifact must carry every harness's attestation at once.
+{
+  const tmp = mkdtempSync(join(tmpdir(), 'tna-lhp-multi-'));
+  const proj = join(tmp, 'proj');
+  mkdirSync(join(proj, '.trust'), { recursive: true });
+  writeFileSync(join(proj, '.trust', 'proof-a.md'), 'proof notes a\n');
+  writeFileSync(join(proj, '.trust', 'proof-b.md'), 'proof notes b\n');
+  const version = '1.1.3';
+  lhp.writeLiveHostProof(proj, { harness: 'droid', evidence: '.trust/proof-a.md', routerVersion: version });
+  lhp.writeLiveHostProof(proj, { harness: 'claude', evidence: '.trust/proof-b.md', routerVersion: version });
+  const first = lhp.readLiveHostProof(proj, { harness: 'droid', expectedVersion: version });
+  check('M1 the first attestation survives the second — droid still operator-attested after claude attests',
+    first.state === 'operator-attested', `state=${first.state} reason=${String(first.reason || '').slice(0, 140)}`);
+  const second = lhp.readLiveHostProof(proj, { harness: 'claude', expectedVersion: version });
+  check('M2 the second attestation reads back — claude operator-attested',
+    second.state === 'operator-attested', `state=${second.state} reason=${String(second.reason || '').slice(0, 140)}`);
+  const absent = lhp.readLiveHostProof(proj, { harness: 'opencode', expectedVersion: version });
+  check('M3 a harness with no attestation still reads unattested honestly',
+    absent.state === 'unattested', `state=${absent.state}`);
+  // M4 backward compatibility: a legacy schema-1 artifact (the shape every
+  // adopter machine carries today) still reads correctly.
+  const tmp2 = mkdtempSync(join(tmpdir(), 'tna-lhp-legacy-'));
+  const proj2 = join(tmp2, 'proj');
+  mkdirSync(join(proj2, '.trust'), { recursive: true });
+  writeFileSync(join(proj2, '.trust', 'proof.md'), 'notes\n');
+  writeFileSync(join(proj2, '.trust', 'live-host-proof.json'), JSON.stringify({
+    schema: 1, type: 'operator-attestation', harness: 'droid', routerVersion: version,
+    attestedAt: new Date().toISOString(), evidence: '.trust/proof.md',
+    statement: 'the operator ran a two-sided deny-then-allow proof in a real harness session',
+  }, null, 2));
+  const legacy = lhp.readLiveHostProof(proj2, { harness: 'droid', expectedVersion: version });
+  check('M4 legacy schema-1 artifacts still read operator-attested (backward compatibility)',
+    legacy.state === 'operator-attested', `state=${legacy.state} reason=${String(legacy.reason || '').slice(0, 140)}`);
+  // M5 migration honesty: a write against a legacy schema-1 artifact preserves
+  // the existing harness — the migration never destroys what already exists.
+  lhp.writeLiveHostProof(proj2, { harness: 'claude', evidence: '.trust/proof.md', routerVersion: version });
+  const migrated = lhp.readLiveHostProof(proj2, { harness: 'droid', expectedVersion: version });
+  check('M5 schema-1→2 migration preserves the pre-existing attestation',
+    migrated.state === 'operator-attested', `state=${migrated.state} reason=${String(migrated.reason || '').slice(0, 140)}`);
+  rmSync(tmp, { recursive: true, force: true });
+  rmSync(tmp2, { recursive: true, force: true });
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
 process.exit(failures === 0 ? 0 : 1);

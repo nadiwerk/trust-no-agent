@@ -48,6 +48,13 @@ function projectRelativeEvidence(cwd, evidence) {
  * Write the operator's attestation. This validates only the shape and the
  * existence of the cited evidence file; it cannot validate that the operator
  * truly ran the session. The artifact therefore says operator-attestation.
+ *
+ * Schema 2 (v1.1.4, measured live 2026-12-15): attestations are keyed PER
+ * HARNESS inside one artifact. Schema 1 overwrote the whole file on every
+ * write, so the second attestation ever recorded silently destroyed the
+ * first — the matrix could never show two harnesses attested at once. The
+ * write migrates a legacy schema-1 artifact in place: the existing single
+ * attestation becomes the first map entry, never destroyed.
  */
 export function writeLiveHostProof(cwd, { harness, evidence, routerVersion = '', now = new Date() } = {}) {
   const cleanHarness = String(harness || '').trim().toLowerCase();
@@ -56,9 +63,7 @@ export function writeLiveHostProof(cwd, { harness, evidence, routerVersion = '',
     throw new Error('a non-empty router version is required — live-host proof cannot be bound to an unknown install version');
   }
   const rel = projectRelativeEvidence(cwd, evidence);
-  const proof = {
-    schema: 1,
-    type: 'operator-attestation',
+  const entry = {
     harness: cleanHarness,
     routerVersion: String(routerVersion || ''),
     attestedAt: now.toISOString(),
@@ -66,9 +71,31 @@ export function writeLiveHostProof(cwd, { harness, evidence, routerVersion = '',
     statement: 'the operator ran a two-sided deny-then-allow proof in a real harness session',
   };
   const path = liveHostProofPath(cwd);
+  const attestations = {};
+  try {
+    const existing = JSON.parse(readFileSync(path, 'utf8'));
+    if (existing?.schema === 2 && existing?.attestations && typeof existing.attestations === 'object') {
+      for (const [key, value] of Object.entries(existing.attestations)) {
+        if (value && typeof value === 'object' && value.harness) attestations[key] = value;
+      }
+    } else if (existing?.schema === 1 && existing?.type === 'operator-attestation' && existing?.harness) {
+      // Legacy migration: the single schema-1 attestation becomes a map entry
+      // verbatim — its attestedAt and evidence are the operator's record, not
+      // ours to rewrite.
+      attestations[existing.harness] = {
+        harness: existing.harness,
+        routerVersion: String(existing.routerVersion || ''),
+        attestedAt: String(existing.attestedAt || ''),
+        evidence: String(existing.evidence || ''),
+        statement: String(existing.statement || entry.statement),
+      };
+    }
+  } catch { /* no prior artifact — the map starts empty */ }
+  attestations[cleanHarness] = entry;
+  const proof = { schema: 2, type: 'operator-attestation', attestations };
   mkdirSync(join(cwd, '.trust'), { recursive: true });
   writeFileSync(path, JSON.stringify(proof, null, 2) + '\n');
-  return proof;
+  return entry;
 }
 
 /** Read and validate the attestation for the harness/version being reported. */
@@ -76,11 +103,20 @@ export function readLiveHostProof(cwd, { harness = '', expectedVersion = '' } = 
   const none = (reason) => ({ state: 'unattested', reason });
   const path = liveHostProofPath(cwd);
   if (!existsSync(path)) return none('no live harness-session proof is recorded');
-  let proof;
-  try { proof = JSON.parse(readFileSync(path, 'utf8')); }
+  let artifact;
+  try { artifact = JSON.parse(readFileSync(path, 'utf8')); }
   catch { return none('the live-host proof artifact is not valid JSON'); }
-  if (proof?.schema !== 1 || proof?.type !== 'operator-attestation') {
-    return none('the live-host proof artifact is not a schema-1 operator attestation');
+  // Schema 2 keys attestations per harness; schema 1 is the legacy single
+  // attestation shape every pre-v1.1.4 machine carries. Both read through the
+  // same per-harness lens — the entry fields are identical in both shapes.
+  let proof = null;
+  if (artifact?.schema === 2 && artifact?.type === 'operator-attestation' && artifact?.attestations && typeof artifact.attestations === 'object') {
+    proof = artifact.attestations[harness] ?? null;
+    if (!proof) return none(`no operator attestation is recorded for harness ${harness}`);
+  } else if (artifact?.schema === 1 && artifact?.type === 'operator-attestation') {
+    proof = artifact;
+  } else {
+    return none('the live-host proof artifact is not a schema-1 or schema-2 operator attestation');
   }
   if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(String(proof?.harness || ''))) {
     return none('the live-host proof artifact carries no valid harness');

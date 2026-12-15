@@ -87,11 +87,14 @@ const isolatedEnv = (dir) => {
   check('RV4b the command writes a machine-readable operator-attestation artifact',
     existsSync(proofPath) && JSON.parse(readFileSync(proofPath, 'utf8')).type === 'operator-attestation',
     existsSync(proofPath) ? readFileSync(proofPath, 'utf8') : 'missing');
+  // Schema-2 shape (v1.1.4): attestations key per harness inside the artifact
+  // after the measured single-harness overwrite defect — the binding intent
+  // is unchanged, the fields live under attestations.<harness>.
   check('RV4c the artifact binds the attestation to the harness and project-relative evidence',
-    existsSync(proofPath) && (() => { const p = JSON.parse(readFileSync(proofPath, 'utf8')); return p.harness === 'pi' && p.evidence === '.trust/live-proof.md'; })(),
+    existsSync(proofPath) && (() => { const p = JSON.parse(readFileSync(proofPath, 'utf8')); const e = p.attestations?.pi; return e?.harness === 'pi' && e?.evidence === '.trust/live-proof.md'; })(),
     existsSync(proofPath) ? readFileSync(proofPath, 'utf8') : 'missing');
   check('RV4d the proof reader labels it operator-attested, never independent verification',
-    typeof readLiveHostProof === 'function' && readLiveHostProof(dir, { harness: 'pi', expectedVersion: JSON.parse(readFileSync(proofPath, 'utf8')).routerVersion }).state === 'operator-attested');
+    typeof readLiveHostProof === 'function' && readLiveHostProof(dir, { harness: 'pi', expectedVersion: JSON.parse(readFileSync(proofPath, 'utf8')).attestations?.pi?.routerVersion }).state === 'operator-attested');
   rmSync(dir, { recursive: true, force: true });
 }
 {
