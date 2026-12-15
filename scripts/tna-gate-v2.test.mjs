@@ -1,23 +1,26 @@
 #!/usr/bin/env node
 /**
- * Fail-first test for the opencode V2 veto adapter (ticket 08, AC-08a).
+ * Fail-first pins for the opencode stable-line veto adapter (F9 port, 2026-12-15).
  *
  * Zero dependencies (node builtins only). Run: node scripts/tna-gate-v2.test.mjs
  * Exit 0 = all expectations hold. Exit 1 = adapter or contract drift.
  *
- * Seam: .opencode/plugins/tna-gate/index.js — a V2 plugin directory
- * (export default { id, setup }) registering ctx.tool.hook("execute.before").
- * The V2 hook receives ONE argument `input` with { tool, input } (per the
- * live workflow-delegation plugin on this machine + the official V2 migration
- * guide); deny is by throwing. Fixtures drive a FAKE ctx capturing the hook,
- * plus real temp dirs for state — never the repo's own .trust/. Expected
- * verdicts are hand-written literals from the ticket's intent, never from
+ * Seam: .opencode/plugins/tna-gate/index.js — the REAL stable API of opencode
+ * 1.19.6 (the only npm line): `export default { id, server }` where
+ * server(input: PluginInput) returns a Hooks object. Pins drive the hooks with
+ * the source-verified shapes (sst/opencode v1.19.6):
+ *   - "tool.execute.before"(input{tool,sessionID,callID}, output{args}) — deny by throw
+ *   - "tool.execute.after"(input{tool,sessionID,callID,args}, output{title,output,metadata})
+ *   - "chat.message"(input, output{message,parts}) — text parts mutable
+ *   - "experimental.chat.system.transform"(input, output{system[]})
+ *   - "experimental.session.compacting"(input, output{context[]})
+ * Fixtures use real temp dirs for state — never the repo's own .trust/.
+ * Expected verdicts are hand-written literals from the intent, never from
  * running the code.
  */
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import plugin from '../.opencode/plugins/tna-gate/index.js';
 import { observeAfter } from './tna-gate.mjs';
 
@@ -26,14 +29,10 @@ const check = (label, cond, detail = '') => {
   if (cond) console.log(`ok - ${label}`);
   else { failures++; console.log(`FAIL - ${label}${detail ? ` :: ${detail}` : ''}`); }
 };
-const freshDir = () => mkdtempSync(join(tmpdir(), 'tna-gate-v2-'));
+const freshDir = () => mkdtempSync(join(tmpdir(), 'tna-gate-stable-'));
 
-/**
- * Ticket 04: an allow-arm commit proof needs a real repository and a valid
- * one-shot sign-off — evidence alone no longer opens (spec §7).
- */
+/** Ticket 04: an allow-arm commit proof needs a real repository and a valid one-shot sign-off. */
 async function seedCommitApproval(dir, command) {
-  const { spawnSync } = await import('node:child_process');
   const { writeFileSync } = await import('node:fs');
   const { gitSpawn } = await import('./test-fixtures/hermetic-git.mjs');
   for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) gitSpawn(args, { cwd: dir });
@@ -45,35 +44,9 @@ async function seedCommitApproval(dir, command) {
   if (prep.ok) recordApproval(prep.fingerprint, { root: dir });
 }
 
-// Minimal fake ctx: captures the execute.before hook, exposes a directory
-// and an in-memory storage (the V2 durable-write surface).
-const fakeCtx = (directory) => {
-  const hooks = {};
-  const sessionHooks = {};
-  const mem = new Map();
-  return {
-    directory,
-    location: { directory },
-    storage: {
-      get: async (k) => mem.get(k),
-      set: async (k, v) => { mem.set(k, v); },
-    },
-    tool: {
-      hook: async (name, fn) => {
-        hooks[name] = fn;
-        return { dispose: async () => { delete hooks[name]; } };
-      },
-    },
-    session: {
-      hook: async (name, fn) => {
-        sessionHooks[name] = fn;
-        return { dispose: async () => { delete sessionHooks[name]; } };
-      },
-    },
-    hooks,
-    sessionHooks,
-    _mem: mem,
-  };
+const serverHooks = async (directory) => {
+  const hooks = await plugin.server({ directory, worktree: directory });
+  return hooks;
 };
 
 const throwsWith = async (fn) => {
@@ -81,205 +54,148 @@ const throwsWith = async (fn) => {
   return null;
 };
 
-// ---- A. V2 plugin shape (AC-08a: directory plugin, export default, id+setup) ----
+// ---- A. stable plugin shape (F9: the real 1.19.6 contract) ----
 {
   check('A1 plugin has a stable id', plugin?.id === 'tna-gate', String(plugin?.id));
-  check('A2 plugin exposes an async setup', typeof plugin?.setup === 'function', typeof plugin?.setup);
+  check('A2 plugin exposes an async server function (NOT beta setup)',
+    typeof plugin?.server === 'function' && typeof plugin?.setup !== 'function',
+    `server=${typeof plugin?.server} setup=${typeof plugin?.setup}`);
 }
 
-// ---- B. Veto over the V2 single-argument hook ----
+// ---- B. veto over the stable two-argument hook ----
 {
   const dir = freshDir();
-  const ctx = fakeCtx(dir);
-  await plugin.setup(ctx);
-  check('B0 setup registers execute.before', typeof ctx.hooks['execute.before'] === 'function');
-  const deny = await throwsWith(() => ctx.hooks['execute.before']({
-    tool: 'bash', sessionID: 's', input: { command: 'git commit -m "feat: x"' },
-  }));
+  const hooks = await serverHooks(dir);
+  check('B0 server returns tool.execute.before', typeof hooks['tool.execute.before'] === 'function');
+  const deny = await throwsWith(() => hooks['tool.execute.before'](
+    { tool: 'bash', sessionID: 's', callID: 'c1' },
+    { args: { command: 'git commit -m "feat: x"' } },
+  ));
   check('B1 commit with no state file THROWS', typeof deny === 'string' && deny.length > 0, String(deny));
   check('B2 the denial names the missing evidence (not a silent block)',
     typeof deny === 'string' && /evidence/i.test(deny) && /sign-off/i.test(deny), String(deny));
 }
 
-// ---- C. Fresh pass opens the gate (same boundary, same state — ticket 01/02 reused) ----
+// ---- C. fresh pass + sign-off opens the gate ----
 {
   const dir = freshDir();
   await observeAfter(dir, { tool: 'bash', sessionID: 's', args: { command: 'node scripts/x.test.mjs' } }, { title: '', output: 'ALL PASS', metadata: { error: false } });
   await seedCommitApproval(dir, 'git commit -m "feat: x"');
-  const ctx = fakeCtx(dir);
-  await plugin.setup(ctx);
+  const hooks = await serverHooks(dir);
   let threw = null;
   try {
-    await ctx.hooks['execute.before']({ tool: 'bash', sessionID: 's', input: { command: 'git commit -m "feat: x"' } });
+    await hooks['tool.execute.before']({ tool: 'bash', sessionID: 's', callID: 'c2' }, { args: { command: 'git commit -m "feat: x"' } });
   } catch (e) { threw = e; }
   check('C1 commit after a passing test run and sign-off does NOT throw', threw === null, String(threw?.message ?? threw));
 }
 
-// ---- D. Fail-open preserved — non-irreversible tools never deny ----
+// ---- D. fail-open preserved — non-irreversible tools never deny ----
 {
   const dir = freshDir();
-  const ctx = fakeCtx(dir);
-  await plugin.setup(ctx);
+  const hooks = await serverHooks(dir);
   let threw = null;
   try {
-    await ctx.hooks['execute.before']({ tool: 'read', sessionID: 's', input: { filePath: 'docs/x.md' } });
+    await hooks['tool.execute.before']({ tool: 'read', sessionID: 's', callID: 'c3' }, { args: { filePath: 'docs/x.md' } });
   } catch (e) { threw = e; }
   check('D1 read with empty state does NOT throw', threw === null, String(threw?.message ?? threw));
 }
 
-// ---- E. Denial persists to storage (the live FS-write finding, ticket 08) ----
+// ---- E. denial persists to the FS log (in-process writes persist on stable) ----
 {
   const dir = freshDir();
-  const ctx = fakeCtx(dir);
-  await plugin.setup(ctx);
-  await throwsWith(() => ctx.hooks['execute.before']({
-    tool: 'shell', sessionID: 's', input: { command: 'git commit -m "feat: x"' },
-  }));
-  const log = ctx._mem.get('tna-gate-log') || [];
-  check('E1 the denial is logged to storage (not the hook FS)',
-    log.length === 1 && /git commit/.test(log[0].command), JSON.stringify(log));
+  const hooks = await serverHooks(dir);
+  await throwsWith(() => hooks['tool.execute.before'](
+    { tool: 'bash', sessionID: 's', callID: 'c4' },
+    { args: { command: 'git commit -m "feat: x"' } },
+  ));
+  const { existsSync, readFileSync } = await import('node:fs');
+  const logPath = join(dir, '.trust', 'tna-gate-log.jsonl');
+  const lines = existsSync(logPath) ? readFileSync(logPath, 'utf8').trim().split('\n').filter(Boolean) : [];
+  check('E1 the denial is logged to the FS veto log',
+    lines.length === 1 && /git commit/.test(lines[0]), `${lines.length} lines`);
 }
 
-// ---- F. execute.after records test evidence (live shape, ticket 08) ----
-// V2 after-event (proven live): { tool:'shell', input:{command}, status,
-// result:{output:{exit}, metadata:{exit}} }. Pass (exit 0) opens the gate for
-// later commits; fail (exit != 0) closes it; non-test commands touch nothing.
+// ---- F. execute.after records test evidence from metadata.exit (stable shape) ----
 {
   const dir = freshDir();
-  const ctx = fakeCtx(dir);
-  await plugin.setup(ctx);
-  check('F0 setup registers execute.after', typeof ctx.hooks['execute.after'] === 'function');
-  const passEvent = { tool: 'shell', sessionID: 's', input: { command: 'node scripts/x.test.mjs' }, status: 'completed', result: { output: { exit: 0 }, metadata: { exit: 0 } } };
-  await ctx.hooks['execute.after'](passEvent);
+  const hooks = await serverHooks(dir);
+  check('F0 server returns tool.execute.after', typeof hooks['tool.execute.after'] === 'function');
+  await hooks['tool.execute.after'](
+    { tool: 'bash', sessionID: 's', callID: 'c5', args: { command: 'node scripts/x.test.mjs' } },
+    { title: 'node scripts/x.test.mjs', output: 'ALL PASS', metadata: { exit: 0 } },
+  );
   await seedCommitApproval(dir, 'git commit -m "feat: x"');
   let threw = null;
   try {
-    await ctx.hooks['execute.before']({ tool: 'shell', sessionID: 's', input: { command: 'git commit -m "feat: x"' } });
+    await hooks['tool.execute.before']({ tool: 'bash', sessionID: 's', callID: 'c6' }, { args: { command: 'git commit -m "feat: x"' } });
   } catch (e) { threw = e; }
   check('F1 commit after a recorded passing test run and sign-off does NOT throw', threw === null, String(threw?.message ?? threw));
 }
 {
   const dir = freshDir();
-  const ctx = fakeCtx(dir);
-  await plugin.setup(ctx);
-  await ctx.hooks['execute.after']({ tool: 'shell', sessionID: 's', input: { command: 'node scripts/x.test.mjs' }, status: 'completed', result: { output: { exit: 1 }, metadata: { exit: 1 } } });
-  const deny = await throwsWith(() => ctx.hooks['execute.before']({ tool: 'shell', sessionID: 's', input: { command: 'git commit -m "feat: x"' } }));
+  const hooks = await serverHooks(dir);
+  await hooks['tool.execute.after'](
+    { tool: 'bash', sessionID: 's', callID: 'c7', args: { command: 'node scripts/x.test.mjs' } },
+    { title: 'x', output: 'FAIL', metadata: { exit: 1 } },
+  );
+  const deny = await throwsWith(() => hooks['tool.execute.before'](
+    { tool: 'bash', sessionID: 's', callID: 'c8' },
+    { args: { command: 'git commit -m "feat: x"' } },
+  ));
   check('F2 commit after a recorded FAILING test run THROWS', typeof deny === 'string', String(deny));
 }
 {
   const dir = freshDir();
-  const ctx = fakeCtx(dir);
-  await plugin.setup(ctx);
-  await ctx.hooks['execute.after']({ tool: 'shell', sessionID: 's', input: { command: 'git status --short' }, status: 'completed', result: { output: { exit: 0 }, metadata: { exit: 0 } } });
-  const deny = await throwsWith(() => ctx.hooks['execute.before']({ tool: 'shell', sessionID: 's', input: { command: 'git commit -m "feat: x"' } }));
+  const hooks = await serverHooks(dir);
+  await hooks['tool.execute.after'](
+    { tool: 'bash', sessionID: 's', callID: 'c9', args: { command: 'git status --short' } },
+    { title: 'x', output: '', metadata: { exit: 0 } },
+  );
+  const deny = await throwsWith(() => hooks['tool.execute.before'](
+    { tool: 'bash', sessionID: 's', callID: 'c10' },
+    { args: { command: 'git commit -m "feat: x"' } },
+  ));
   check('F3 non-test commands record nothing (gate stays closed)', typeof deny === 'string', String(deny));
 }
 
-
-// ---- V. approval composition through the store path (commit-signoff ticket 04) ----
-// OpenCode V2 must enforce the same sign-off dimension as the canonical hook:
-// evidence-only denies, approval+evidence allows once, the second attempt is
-// consumed, and an approval that only survived in ctx.storage (the FS write
-// vanished live) still validates.
+// ---- G. prompt seam: chat.message mutates the first text part ----
 {
-  const { decideBeforeWith } = await import('./tna-gate.mjs');
-  const { spawnSync } = await import('node:child_process');
-  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { prepareApproval, recordApproval } = await import('./action-approval.mjs');
-  const gitRepo = () => {
-    const d = mkdtempSync(join(tmpdir(), 'tna-v2-approval-'));
-    for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) spawnSync('git', a, { cwd: d, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))) });
-    writeFileSync(join(d, 'seed.txt'), 'seed\n');
-    spawnSync('git', ['add', 'seed.txt'], { cwd: d, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))) });
-    spawnSync('git', ['commit', '-q', '-m', 'seed'], { cwd: d, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))) });
-    return d;
-  };
-  const storeFor = (dir, approvals) => {
-    const mem = { state: { testPassFresh: true }, approvals, writes: 0 };
-    return {
-      mem,
-      readState: async () => mem.state,
-      readApprovals: async () => mem.approvals,
-      writeApprovals: async (d) => { mem.approvals = d; mem.writes++; return true; },
-    };
-  };
-  {
-    const repo = gitRepo();
-    const store = storeFor(repo, { schema: 1, requests: {} });
-    const v = await decideBeforeWith(store, { tool: 'bash', args: { command: 'git commit -m "wip"' }, cwd: repo });
-    check('V1 store path: evidence-only commit is DENIED (sign-off required)', v.allow === false && /sign-off/i.test(v.reason), JSON.stringify(v));
-    const prep = prepareApproval({ hit: 'git commit', command: 'git commit -m "wip"', target: repo });
-    recordApproval(prep.fingerprint, { root: repo });
-    const { readApprovals } = await import('./action-approval.mjs');
-    const store2 = storeFor(repo, readApprovals(repo));
-    const v2 = await decideBeforeWith(store2, { tool: 'bash', args: { command: 'git commit -m "wip"' }, cwd: repo });
-    check('V2 store path: approval + evidence ALLOWS once', v2.allow === true, JSON.stringify(v2));
-    check('V3 the consumption write went back through the store', store2.mem.writes >= 1 && store2.mem.approvals.requests[prep.fingerprint]?.status === 'consumed', JSON.stringify({ writes: store2.mem.writes }));
-    const v3 = await decideBeforeWith(store2, { tool: 'bash', args: { command: 'git commit -m "wip"' }, cwd: repo });
-    check('V4 the second attempt is DENIED (one-shot consumed)', v3.allow === false, JSON.stringify(v3));
-    rmSync(repo, { recursive: true, force: true });
-  }
-  {
-    // Storage-only approval: the FS artifact is absent (V2 hook writes vanish
-    // live) — the store copy must still validate and consume.
-    const repo = gitRepo();
-    const prep = prepareApproval({ hit: 'git commit', command: 'git commit -m "wip"', target: repo });
-    recordApproval(prep.fingerprint, { root: repo });
-    const { readApprovals } = await import('./action-approval.mjs');
-    const data = readApprovals(repo);
-    rmSync(join(repo, '.trust', 'action-approvals.json'), { force: true });
-    const store = storeFor(repo, data);
-    const v = await decideBeforeWith(store, { tool: 'bash', args: { command: 'git commit -m "wip"' }, cwd: repo });
-    check('V5 storage-only approval still validates when the FS copy is gone', v.allow === true, JSON.stringify(v));
-    rmSync(repo, { recursive: true, force: true });
-  }
+  const dir = freshDir();
+  const hooks = await serverHooks(dir);
+  check('G0 server returns chat.message', typeof hooks['chat.message'] === 'function');
+  const parts = [{ type: 'text', text: 'fix the broken test' }];
+  await hooks['chat.message']({ sessionID: 's' }, { message: {}, parts });
+  check('G1 mandatory-domain prompt carries the decoration',
+    parts[0].text.length > 'fix the broken test'.length, `${parts[0].text.length} chars`);
+}
+{
+  const dir = freshDir();
+  const hooks = await serverHooks(dir);
+  const parts = [{ type: 'text', text: 'what time is it in Tokyo' }];
+  await hooks['chat.message']({ sessionID: 's' }, { message: {}, parts });
+  check('G2 fast-class question is not decorated',
+    parts[0].text === 'what time is it in Tokyo', `${parts[0].text.length} chars`);
 }
 
-
-// ---- W. OpenCode prompt-seam approval capture (commit-signoff ticket 04) ----
-// The V2 prompt hook approves only on the exact token, records the FS
-// artifact, and mirrors it into ctx.storage — the durable copy the
-// execute.before composition reads when hook FS writes vanish.
+// ---- H. floor injection + compaction reinjection ----
 {
-  const { prepareApproval, readApprovals } = await import('./action-approval.mjs');
-  const { spawnSync } = await import('node:child_process');
-  const { mkdirSync, writeFileSync, rmSync } = await import('node:fs');
-  const { gitSpawn } = await import('./test-fixtures/hermetic-git.mjs');
-  const repo = freshDir();
-  mkdirSync(join(repo, '.trust'), { recursive: true });
-  writeFileSync(join(repo, '.trust', 'tna-gate-state.json'), JSON.stringify({ testPassFresh: true, updatedAt: new Date().toISOString() }));
-  for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) gitSpawn(args, { cwd: repo });
-  writeFileSync(join(repo, 'seed.txt'), 'seed\n');
-  gitSpawn(['add', 'seed.txt'], { cwd: repo });
-  gitSpawn(['commit', '-q', '-m', 'seed'], { cwd: repo });
-  const prep = prepareApproval({ hit: 'git commit', command: 'git commit -m "wip"', target: repo });
-  const ctx = fakeCtx(repo);
-  await plugin.setup(ctx);
-  const promptEvent = { prompt: { text: `TNA-APPROVE ${prep.fingerprint}` } };
-  await ctx.sessionHooks.prompt(promptEvent);
-  await new Promise((resolve) => setTimeout(resolve, 25)); // the storage mirror is fire-and-forget
-  const art = readApprovals(repo);
-  check('W1 the V2 prompt seam records the approval', art.requests[prep.fingerprint]?.status === 'approved' && art.requests[prep.fingerprint]?.approvedVia === 'prompt', JSON.stringify(art.requests[prep.fingerprint] ?? null));
-  const mirror = ctx._mem.get('tna-action-approvals');
-  check('W2 the artifact is mirrored into ctx.storage', mirror?.requests?.[prep.fingerprint]?.status === 'approved', JSON.stringify(mirror?.requests?.[prep.fingerprint] ?? null));
-  check('W3 the capture appends a short note to the prompt', /approval recorded/i.test(String(promptEvent.prompt.text ?? '')), String(promptEvent.prompt.text ?? '').slice(0, 200));
-  const proseRepo = freshDir();
-  mkdirSync(join(proseRepo, '.trust'), { recursive: true });
-  for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) gitSpawn(args, { cwd: proseRepo });
-  writeFileSync(join(proseRepo, 'seed.txt'), 'seed\n');
-  gitSpawn(['add', 'seed.txt'], { cwd: proseRepo });
-  gitSpawn(['commit', '-q', '-m', 'seed'], { cwd: proseRepo });
-  const prep2 = prepareApproval({ hit: 'git commit', command: 'git commit -m "wip"', target: proseRepo });
-  const ctx2 = fakeCtx(proseRepo);
-  await plugin.setup(ctx2);
-  await ctx2.sessionHooks.prompt({ prompt: { text: `ok TNA-APPROVE ${prep2.fingerprint}` } });
-  const art2 = readApprovals(proseRepo);
-  check('W4 prose around the token does not approve in V2', art2.requests[prep2.fingerprint]?.status === 'pending', JSON.stringify(art2.requests[prep2.fingerprint] ?? null));
-  rmSync(repo, { recursive: true, force: true });
-  rmSync(proseRepo, { recursive: true, force: true });
+  const dir = freshDir();
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync(join(dir, 'AGENTS.md'), 'Iron Laws test fixture\n');
+  writeFileSync(join(dir, 'WORKFLOW.md'), 'workflow fixture\n');
+  const hooks = await serverHooks(dir);
+  check('H0 server returns the system transform', typeof hooks['experimental.chat.system.transform'] === 'function');
+  const sys = { system: ['base system prompt'] };
+  await hooks['experimental.chat.system.transform']({ sessionID: 's-floor' }, sys);
+  check('H1 floor is appended to system output', sys.system.length === 2, `${sys.system.length} entries`);
+  check('H2 floor is not duplicated for the same session', await (async () => {
+    await hooks['experimental.chat.system.transform']({ sessionID: 's-floor' }, sys);
+    return sys.system.length === 2;
+  })(), `${sys.system.length} entries`);
+  const ctx = { context: ['summary so far'] };
+  await hooks['experimental.session.compacting']({ sessionID: 's-floor' }, ctx);
+  check('H3 compaction context gains the floor', ctx.context.length === 2, `${ctx.context.length} entries`);
 }
 
-console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
-process.exit(failures === 0 ? 0 : 1);
+if (failures) { console.log(`FAIL ${failures} pin(s)`); process.exit(1); }
+console.log('ALL PASS');

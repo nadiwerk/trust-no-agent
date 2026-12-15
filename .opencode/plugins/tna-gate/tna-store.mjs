@@ -61,24 +61,60 @@ export function makeStore({ fsDir = '', storage = null } = {}) {
   }
 
   async function writeState(state) {
-    if (!storage) return false;
-    try {
-      await storage.set(STATE_KEY, { ...state, updatedAt: new Date().toISOString() });
-      return true;
-    } catch {
-      return false;
+    // Stable-line reality (F9 port, 2026-12-15): plugins run IN-PROCESS with
+    // full node access — FS writes persist (the vanish finding belonged to
+    // the beta build's sandboxed hooks, and ctx.storage does not exist on
+    // the stable line at all). FS is the canonical copy every other harness
+    // and doctor read; storage remains preferred when present (beta-shaped
+    // hosts), FS is the fallback — never silently nowhere.
+    const stamped = { ...state, updatedAt: new Date().toISOString() };
+    if (storage) {
+      try {
+        await storage.set(STATE_KEY, stamped);
+        return true;
+      } catch {
+        /* storage write failed — try the FS copy below */
+      }
     }
+    if (fsDir) {
+      try {
+        const dir = join(String(fsDir), '.trust');
+        mkdirSync(dir, { recursive: true });
+        const final = join(dir, STATE_FILE);
+        const tmp = `${final}.tmp-${process.pid}`;
+        writeFileSync(tmp, JSON.stringify(stamped, null, 2) + '\n');
+        renameSync(tmp, final);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
   }
 
   async function logVeto({ tool = '', command = '', harness = 'opencode-v2' } = {}) {
-    if (!storage) return false;
-    try {
-      const log = (await storage.get(LOG_KEY)) || [];
-      await storage.set(LOG_KEY, [...log, { ts: new Date().toISOString(), harness, tool, command }]);
-      return true;
-    } catch {
-      return false;
+    const entry = { ts: new Date().toISOString(), harness, tool, command };
+    if (storage) {
+      try {
+        const log = (await storage.get(LOG_KEY)) || [];
+        await storage.set(LOG_KEY, [...log, entry]);
+        return true;
+      } catch {
+        /* fall through to the FS mirror */
+      }
     }
+    if (fsDir) {
+      try {
+        const dir = join(String(fsDir), '.trust');
+        mkdirSync(dir, { recursive: true });
+        const final = join(dir, 'tna-gate-log.jsonl');
+        writeFileSync(final, JSON.stringify(entry) + '\n', { flag: 'a' });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
   }
 
   /**

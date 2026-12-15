@@ -209,6 +209,14 @@ for (const rel of walkFiles(join(ROOT, '.opencode', 'plugins', 'tna-gate'))) {
     join(ROOT, '.opencode', 'plugins', 'tna-gate', ...rel.split('/')),
   ]);
 }
+// The discovery shim is a sibling FILE, not a tree member (F9, 2026-12-15):
+// opencode 1.19.6 autodiscovers only direct .js/.ts files one level inside
+// .opencode/plugins/ — without this file in the payload, a copied install
+// carries enforcement logic nothing ever loads.
+PAYLOAD_MAP.push([
+  '.opencode/plugins/tna-gate.js',
+  join(ROOT, '.opencode', 'plugins', 'tna-gate.js'),
+]);
 
 // The payload must be a self-sufficient installer: when onboarding runs from
 // a copied setup-tna directory, ROOT is that payload and `installSkills` looks

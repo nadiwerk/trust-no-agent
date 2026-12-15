@@ -350,7 +350,7 @@ export function tnaRuntimeDir() { return join(homedir(), '.tna'); }
 // would-deny (the only approval prepare/record channel) and doctor plus its
 // transitive closure — pinned by onboarding-layers AC6o, which scans the
 // installed modules' instructions and fails on any unresolvable reference.
-const GATE_RUNTIME = ['gate-hook', 'gate-meter', 'hook-composition', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'ownership-registry', 'byte-verification', 'live-host-proof', 'plugin-readiness', 'codex-readiness', 'opencode-wiring', 'upgrade-migration', 'receipt-enforcement', 'action-gate', 'action-approval', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals', 'would-deny', 'doctor', 'doctor-checks', 'harness-readiness-matrix', 'known-failures', 'corrective-tier', 'ledger-audit'];
+const GATE_RUNTIME = ['gate-hook', 'transcript-evidence', 'gate-meter', 'hook-composition', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'ownership-registry', 'byte-verification', 'live-host-proof', 'plugin-readiness', 'codex-readiness', 'opencode-wiring', 'upgrade-migration', 'receipt-enforcement', 'action-gate', 'action-approval', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals', 'would-deny', 'doctor', 'doctor-checks', 'harness-readiness-matrix', 'known-failures', 'corrective-tier', 'ledger-audit'];
 
 function tnaAdapterPairs(harness) {
   const tna = tnaRuntimeDir();
@@ -832,6 +832,21 @@ function installVetoPlugin({ cwd, refresh, tx, allowCreate }) {
   } else if (plan.action === 'refresh') {
     rmSync(plan.destination, { recursive: true, force: true });
     copyTree(plan.source, plan.destination, tx);
+  }
+  // The discovery shim rides with every copy/refresh (F9, 2026-12-15):
+  // opencode stable autodiscovers only direct .js files one level inside
+  // .opencode/plugins/ — the directory alone is enforcement logic nothing
+  // loads. The shim is installer-owned like the tree: overwrite only when
+  // absent or byte-identical-or-ours; never clobber a foreign edit silently.
+  if (plan.action === 'copy' || plan.action === 'refresh') {
+    const shimSrc = join(ROOT, '.opencode', 'plugins', 'tna-gate.js');
+    const shimDst = join(cwd, '.opencode', 'plugins', 'tna-gate.js');
+    if (existsSync(shimSrc)) {
+      const srcBytes = readFileSync(shimSrc);
+      if (!existsSync(shimDst) || !readFileSync(shimDst).equals(srcBytes)) {
+        writeInstallFile(tx, shimDst, srcBytes);
+      }
+    }
   }
   console.log(terminalSafeText(plan.message));
   const migration = (plan.action === 'copy' || plan.action === 'refresh' || plan.action === 're-register')

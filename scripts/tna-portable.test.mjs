@@ -31,17 +31,8 @@ const throwsWith = async (fn) => {
   try { await fn(); } catch (e) { return String(e?.message ?? e); }
   return null;
 };
-const fakeCtx = (directory) => {
-  const hooks = {};
-  const mem = new Map();
-  return {
-    directory,
-    location: { directory },
-    storage: { get: async (k) => mem.get(k), set: async (k, v) => { mem.set(k, v); } },
-    tool: { hook: async (name, fn) => { hooks[name] = fn; return { dispose: async () => {} }; } },
-    hooks,
-  };
-};
+// Stable-line seam (F9 port, 2026-12-15): the plugin exports { id, server } —
+// server(input) returns the Hooks map directly; no ctx capture needed.
 
 // ---- A. Self-containment — no import escapes the plugin directory ----
 {
@@ -71,11 +62,12 @@ const fakeCtx = (directory) => {
   } catch (e) { loadErr = e; }
   check('B0 relocated copy loads', plugin !== null, String(loadErr?.message ?? loadErr));
   if (plugin) {
-    const ctx = fakeCtx(dest);
-    await plugin.setup(ctx);
-    const deny = await throwsWith(() => ctx.hooks['execute.before']({
-      tool: 'shell', sessionID: 's', input: { command: 'git commit -m "feat: x"' },
-    }));
+    check('B0b relocated copy exposes the stable server shape', typeof plugin.server === 'function', typeof plugin.server);
+    const hooks = await plugin.server({ directory: dest, worktree: dest });
+    const deny = await throwsWith(() => hooks['tool.execute.before'](
+      { tool: 'bash', sessionID: 's', callID: 'c1' },
+      { args: { command: 'git commit -m "feat: x"' } },
+    ));
     check('B1 relocated copy denies a commit without evidence',
       typeof deny === 'string' && /evidence/i.test(deny) && /sign-off/i.test(deny), String(deny));
   }

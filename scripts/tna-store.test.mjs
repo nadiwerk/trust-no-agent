@@ -82,7 +82,12 @@ const memStorage = () => {
   const s = makeStore({ fsDir: freshDir(), storage: bad });
   const st = await s.readState();
   check('E1 unreadable storage reads no-evidence (deny-safe)', st.testPassFresh === false, JSON.stringify(st));
-  check('E2 unwritable storage returns false (never throws)', await s.logVeto({ tool: 'x', command: 'y' }) === false);
+  // F9 port semantics (2026-12-15): on the stable line hooks run in-process
+  // and FS writes persist — a storage failure with fsDir present falls back
+  // to the FS log and returns true. The false-case is no-backend-at-all.
+  check('E2 unwritable storage falls back to the FS log (never throws)', await s.logVeto({ tool: 'x', command: 'y' }) === true);
+  const nowhere = makeStore({ fsDir: '', storage: bad });
+  check('E3 storage failure with no fsDir returns false (never throws)', await nowhere.logVeto({ tool: 'x', command: 'y' }) === false);
 }
 
 

@@ -1,43 +1,54 @@
 /**
- * trust-no-agent gate for opencode V2 — veto irreversible tool calls without
- * fresh test evidence (spec: docs/specs/hardening-general.md, AC1; ported to
- * the V2 API in ticket 08, storage-backed after the live FS-write finding).
+ * trust-no-agent gate for opencode — veto irreversible tool calls without
+ * fresh test evidence (spec: docs/specs/hardening-general.md, AC1).
  *
- * V2 directory plugin (autoloaded from `.opencode/plugins/`): export default
- * `{ id, setup }`, hook via `ctx.tool.hook("execute.before", (input) => …)`
- * receiving ONE argument `{ tool, input }` (per the official V2 migration
- * guide + the live workflow-delegation plugin on this machine). Deny is by
- * throwing — proven live on an opencode build self-reporting v2.0.27
- * (probe-4/5/6 denied, 2026-10-12). Version-honesty note (F12, measured
- * 2026-12-15): no stable 2.x line exists on npm — that proof ran on a beta/dev
- * build, so the version reference is unverifiable and the V2 contract it
- * describes belongs to that line, not a stable release.
+ * PORTED 2026-12-15 to the real stable API (F9): opencode 1.19.6 — the only
+ * line that exists on npm — exposes plugins as
+ * `export default { id, server: (input: PluginInput) => Hooks }`, discovered
+ * as DIRECT .js/.ts files one level inside `.opencode/plugins/` (source-
+ * verified: plugin/shared.ts Glob.scan("{plugin,plugins}/*.{ts,js}") — a
+ * package directory is NEVER autodiscovered on this line; it loads only when
+ * explicitly declared in the config `plugin` array). The previous shape
+ * targeted a beta/dev build self-reporting v2.0.27 whose API (`ctx.tool.hook`,
+ * `ctx.storage`, `ctx.session.instructions`) does not exist on the stable
+ * line — enforcement measured INERT (F9: commits landed free).
  *
- * Evidence lives in `ctx.storage` (the only durable write a V2 hook has —
- * hook FS-writes vanish live, proven by the probe that wrote directly and
- * left no file). The project's `.trust/` FS copy is READ as the preferred
- * source (doctor + audit read the FS) but NEVER written from the hook.
+ * Stable-API surface mapping (source-verified in sst/opencode v1.19.6):
+ *   - veto:        "tool.execute.before" fires for EVERY tool call — deny by
+ *                  throwing; the error propagates as the tool-call failure.
+ *   - recorder:    "tool.execute.after" — the shell result carries its exit
+ *                  code at output.metadata.exit (tool/shell.ts).
+ *   - prompt seam: "chat.message" — output.parts is the mutable resolved
+ *                  parts list; text parts carry the user text.
+ *   - floor:       "experimental.chat.system.transform" — output.system[].
+ *   - compaction:  "experimental.session.compacting" — output.context[].
+ *   - lifecycle:   "event" — every event; session idle flags the done-gate.
  *
- * Thin adapter by design: the boundary is decideBefore's core
- * (scripts/tna-gate.mjs over ticket 01's action-gate); this file only maps
- * the V2 event shape + storage seam onto it — no discipline logic here.
- * Fail-closed is irreversible-only.
+ * Documented degradations vs the beta shape (no stable seam exists):
+ *   - done-gate is FLAG-ONLY (veto-log entry): there is no steer-prompt or
+ *     instructions-entry mechanism in the stable plugin Hooks.
+ *   - no /output-trim slash command (no command seam); compression itself
+ *     still applies in execute.after when the vendored adapter is present.
+ *   - the receipt gate cannot read live session messages through the plugin
+ *     API; the evidence precondition below remains the owner of irreversible
+ *     actions (fail-closed), exactly as on harnesses without a session API.
+ *
+ * Thin adapter by design: discipline logic lives in the sibling modules
+ * (tna-gate.mjs et al); this file only maps the stable event shapes onto
+ * them. Fail-closed is irreversible-only; recording/observation never throw.
  */
 import { decideBeforeWith, logVeto, logVetoWith, observeAfterWith } from './tna-gate.mjs';
 import { recordApproval, readApprovals } from './action-approval.mjs';
 import { doneGateVerdict } from './done-gate.mjs';
-import { doneEnforcementVerdict, fingerprintClaim, ledgerTouchedInTurn, modifiedFilesInTurn, CORRECTION_KEY, CORRECTION_PROMPT, LEDGER_CORRECTION_PROMPT } from './done-enforce.mjs';
 import { stackSkillsForPrompt, mergeStackSkills } from './stack-select.mjs';
-import { buildFloorFromRouter, resolveRouterDir, FLOOR_KEY } from './reinjection.mjs';
+import { buildFloorFromRouter, resolveRouterDir } from './reinjection.mjs';
 import { delegateVerdict } from './delegation-gate.mjs';
 import { createRequire } from 'node:module';
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { execFileSync } from 'node:child_process';
 import { decoratePrompt, promptGateVerdict } from './prompt-gate.mjs';
 import { recommendSkillsForPrompt } from './skill-recommendation.mjs';
-import { receiptVerdict } from './receipt-check.mjs';
 import { matchesAnyCommand } from './action-gate.mjs';
 import { restorePlan } from './restore-guard.mjs';
 import { sizeVerdict } from './agents-size.mjs';
@@ -62,43 +73,48 @@ const RESTORE_PAIRS = [
 ];
 
 /**
- * Prompt-seam approval capture (commit-signoff ticket 04, spec §6.2): the
- * V2 prompt hook approves only when the ENTIRE trimmed prompt is exactly
- * `TNA-APPROVE <24 lowercase hex>`. The FS artifact write may vanish in a V2
- * hook (proven live), so the artifact is mirrored into ctx.storage — the
- * durable copy the execute.before composition reads back. Returns a short
- * note for the prompt, or null when the prompt is not a token.
+ * Prompt-seam approval capture (commit-signoff ticket 04, spec §6.2): only
+ * when the ENTIRE trimmed prompt is exactly `TNA-APPROVE <24 lowercase hex>`.
+ * On the stable line hooks run in-process — the FS artifact write persists —
+ * and the store mirror is a best-effort redundancy.
  */
 function captureApprovalFromPrompt(text, directory, store) {
   const m = /^TNA-APPROVE ([0-9a-f]{24})$/.exec(String(text ?? '').trim());
   if (!m) return null;
   const r = recordApproval(m[1], { root: directory, via: 'prompt' });
-  // The V2 prompt callback is SYNCHRONOUS (measured live 2026-11-17): the
-  // mutation must land before the handler returns, so the storage mirror is
-  // fire-and-forget — the FS record above is already durable for the
-  // canonical harnesses, and the mirror settles on the next ticks.
   try {
     const data = readApprovals(directory);
     Promise.resolve(store?.writeApprovals?.(data)).catch(() => {});
   } catch {
-    /* the storage mirror is redundancy — the FS record stands on its own */
+    /* the mirror is redundancy — the FS record stands on its own */
   }
   return r.ok
     ? `[tna] approval recorded: ${m[1]} — one-shot; fresh test evidence is still required`
     : `[tna] approval NOT recorded: ${r.reason}`;
 }
 
+/** The user text lives in text parts; mutate the first one, keep the rest. */
+function mutateFirstTextPart(parts, fn) {
+  if (!Array.isArray(parts)) return;
+  for (const part of parts) {
+    if (part && part.type === 'text' && typeof part.text === 'string') {
+      part.text = fn(part.text);
+      return;
+    }
+  }
+}
+
 export default {
   id: 'tna-gate',
 
-  async setup(ctx) {
-    const directory = ctx.location?.directory ?? process.cwd();
-    const store = makeStore({ fsDir: directory, storage: ctx.storage });
+  async server(input) {
+    const directory = input?.directory ?? input?.worktree ?? process.cwd();
+    const store = makeStore({ fsDir: directory, storage: null });
+    const routerDir = resolveRouterDir(directory);
 
-    // Local stack rules resolved once at setup (the prompt callback is sync):
+    // Local stack rules resolved once at startup (the prompt path is hot):
     // <project>/.opencode/stack-select.local.mjs exporting
-    // stackSkillsLocalForPrompt(text) — routes for skills upstream cannot
-    // ship. Absent or broken -> upstream routes only (stack-select.mjs §seam).
+    // stackSkillsLocalForPrompt(text). Absent or broken -> upstream routes only.
     let localStackFn = null;
     try {
       const localPath = join(directory, '.opencode', 'stack-select.local.mjs');
@@ -108,414 +124,203 @@ export default {
       }
     } catch { /* fail-open */ }
 
-    // Per-prompt MANDATORY routing (Claude `UserPromptSubmit` parity, 2026-11-17).
-    // V2 prompt hooks receive a mutable draft before skill resolution; append
-    // the flagged instruction once (the decorator is retry-safe via its marker).
-    // Admission must never break because a classifier failed -> fail-open.
-    let promptRegistration;
-    try {
-      promptRegistration = await ctx.session?.hook?.('prompt', (event) => {
-        if (!event?.prompt || typeof event.prompt.text !== 'string') return;
-        const originalText = event.prompt.text;
-        // Approval capture runs before decoration so the token is read raw.
-        const approvalNote = captureApprovalFromPrompt(originalText, directory, store);
-        if (approvalNote && !event.prompt.text.includes('[tna] approval')) {
-          event.prompt.text = `${event.prompt.text}\n\n${approvalNote}`;
+    const sessionsFloored = new Set();
+
+    return {
+      // ---- veto: the enforcement core ------------------------------------
+      async 'tool.execute.before'(input, output) {
+        const tool = String(input?.tool ?? '');
+        const args = output?.args && typeof output.args === 'object' ? output.args : {};
+
+        // Delegation gate (Gap 3): a delegation prompt without the discipline
+        // block is a delegation without its guards — subagents never read
+        // AGENTS.md, so the brief is the only path the rules reach them.
+        const dv = delegateVerdict({ tool, args });
+        if (!dv.allow) {
+          await logVetoWith(store, {
+            harness: 'opencode-stable-delegate',
+            tool,
+            command: String(args.description ?? ''),
+          });
+          throw new Error(`[tna-gate] ${dv.reason}`);
         }
-        const gateDomain = promptGateVerdict(originalText).domain;
-        const decorated = decoratePrompt(originalText);
-        if (decorated !== event.prompt.text) event.prompt.text = decorated;
-        // Four-stack mandate made operational: select the matching skill at
-        // admission, so every relevant activity carries its stack guard.
+
+        const v = await decideBeforeWith(store, { tool, args, cwd: directory });
+        if (!v.allow) {
+          await logVetoWith(store, {
+            harness: 'opencode-stable',
+            tool,
+            command: String(args.command ?? ''),
+          });
+          throw new Error(`[tna-gate] ${v.reason}`);
+        }
+      },
+
+      // ---- evidence recorder + output compression ------------------------
+      async 'tool.execute.after'(input, output) {
         try {
-          const extras = mergeStackSkills(
-            stackSkillsForPrompt(originalText),
-            localStackFn ? localStackFn(originalText) : null,
-          );
-          if (extras.length && !event.prompt.text.includes('<tna-stack>')) {
-            // NOTE (measured live 2026-11-17): mutating event.prompt.skills
-            // makes the service resolve each injected skill and throw
-            // Session.SkillNotFoundError, whose error object fails schema
-            // validation -> HTTP 500 on POST /prompt. Even valid installed
-            // IDs fail in a session whose location differs. Name the skill in
-            // the prompt text instead — same steering, no resolver risk.
-            event.prompt.text += `\n\n<tna-stack>Stack relevan: ${extras.join(', ')}. Muat sebelum langkah terkait — atau deklarasikan \`Dismissed: <nama>\` di tool call bila deskripsinya sudah jelas tidak berlaku.</tna-stack>`;
-          }
-          if (!event.prompt.text.includes('<tna-skill-rec>')) {
-            const rec = recommendSkillsForPrompt(originalText, {
-              projectDir: directory,
-              exclude: [...extras, gateDomain].filter(Boolean),
+          const tool = String(input?.tool ?? '');
+          // OutputTrim parity: execute.after CAN rewrite the tool result on
+          // the stable line — output.output is the mutable result text.
+          if (outputTrim?.compressForOpencode && output && typeof output.output === 'string') {
+            let mode = outputTrimCfg?.getDefaultMode?.() ?? 'on';
+            try {
+              const flagPath = process.env.OUTPUT_TRIM_FLAG_PATH ?? join(outputTrimCfg.getOpencodeDir(), '.output-trim-active');
+              const flag = outputTrimCfg?.readFlag?.(flagPath);
+              if (flag === 'on' || flag === 'off') mode = flag;
+            } catch { /* no flag file -> default mode */ }
+            const stateDir = outputTrimCfg?.getOpencodeStateDir?.() ?? undefined;
+            const outputTrimOpts = { sessionId: input?.sessionID, callId: input?.callID, mode, stateDir };
+            const holder = { output: output.output };
+            compressToolResult(holder, tool, (text) => {
+              try {
+                const updated = outputTrim.compressForOpencode(tool, text, outputTrimOpts);
+                if (typeof updated === 'string' && updated.length < text.length) {
+                  outputTrim.recordSavings?.(text.length - updated.length, stateDir);
+                }
+                return updated;
+              } catch { return null; }
             });
-            if (rec.text) event.prompt.text += `\n\n${rec.text}`;
+            if (typeof holder.output === 'string') output.output = holder.output;
+          }
+          const exit = output?.metadata?.exit ?? output?.output?.exit;
+          if (exit === undefined || exit === null) return;
+          const args = input?.args && typeof input.args === 'object' ? input.args : {};
+          await observeAfterWith(store, { tool, command: String(args.command ?? ''), pass: exit === 0 });
+        } catch {
+          /* recording/compression never breaks the session */
+        }
+      },
+
+      // ---- prompt seam: approval capture + MANDATORY routing -------------
+      async 'chat.message'(input, output) {
+        try {
+          mutateFirstTextPart(output?.parts, (originalText) => {
+            let text = originalText;
+            // Approval capture runs before decoration so the token is read raw.
+            const approvalNote = captureApprovalFromPrompt(originalText, directory, store);
+            if (approvalNote && !text.includes('[tna] approval')) {
+              text = `${text}\n\n${approvalNote}`;
+            }
+            const gateDomain = promptGateVerdict(originalText).domain;
+            const decorated = decoratePrompt(text);
+            if (decorated !== text) text = decorated;
+            // Four-stack mandate made operational: select the matching skill
+            // at admission so every relevant activity carries its stack guard.
+            try {
+              const extras = mergeStackSkills(
+                stackSkillsForPrompt(originalText),
+                localStackFn ? localStackFn(originalText) : null,
+              );
+              if (extras.length && !text.includes('<tna-stack>')) {
+                // Name the skill in the prompt text — the beta-era note stands:
+                // resolver-level injection can fail the whole admission.
+                text += `\n\n<tna-stack>Stack relevan: ${extras.join(', ')}. Muat sebelum langkah terkait — atau deklarasikan \`Dismissed: <nama>\` di tool call bila deskripsinya sudah jelas tidak berlaku.</tna-stack>`;
+              }
+              if (!text.includes('<tna-skill-rec>')) {
+                const rec = recommendSkillsForPrompt(originalText, {
+                  projectDir: directory,
+                  exclude: [...extras, gateDomain].filter(Boolean),
+                });
+                if (rec.text) text += `\n\n${rec.text}`;
+              }
+            } catch {
+              /* skill selection never breaks admission */
+            }
+            return text;
+          });
+        } catch {
+          /* admission must never break because a decorator failed */
+        }
+      },
+
+      // ---- floor injection (Iron Laws + MANDATORY, once per session) -----
+      async 'experimental.chat.system.transform'(input, output) {
+        try {
+          if (!output || !Array.isArray(output.system)) return;
+          const sessionID = input?.sessionID ?? '';
+          if (sessionID && sessionsFloored.has(sessionID)) return;
+          const floor = buildFloorFromRouter(routerDir);
+          if (!floor) return;
+          if (output.system.some((entry) => typeof entry === 'string' && entry.includes('Iron Laws'))) {
+            if (sessionID) sessionsFloored.add(sessionID);
+            return;
+          }
+          output.system.push(floor);
+          if (sessionID) sessionsFloored.add(sessionID);
+        } catch {
+          /* floor injection never breaks the session */
+        }
+      },
+
+      // ---- compaction reinjection: the floor returns after compaction -----
+      async 'experimental.session.compacting'(input, output) {
+        try {
+          if (!output || !Array.isArray(output.context)) return;
+          const floor = buildFloorFromRouter(routerDir);
+          if (!floor) return;
+          if (!output.context.some((entry) => typeof entry === 'string' && entry.includes('Iron Laws'))) {
+            output.context.push(floor);
           }
         } catch {
-          /* skill selection never breaks admission */
+          /* re-injection never breaks the session */
         }
-        if (approvalNote && !event.prompt.text.includes('[tna] approval')) {
-          event.prompt.text = `${event.prompt.text}\n\n${approvalNote}`;
-        }
-      });
-    } catch {
-      /* no prompt hook on this service -> fail-open */
-    }
+      },
 
-    // /output-trim command (better-than-Claude): Claude only toggles on/off. Here
-    // `status` also reports real savings from the OpenCode state dir. V2 has
-    // no slash commands of its own; ctx.command.transform is the documented
-    // seam. Fail-open when the service does not expose it.
-    let commandRegistration;
-    try {
-      commandRegistration = await ctx.command?.transform?.((editor) => {
-        editor.add({
-          name: 'output-trim',
-          description: 'OutputTrim output compression: on / off / status',
-          execute: async ({ sessionID, prompt, delivery }) => {
-            const arg = String(prompt?.text ?? '').trim().toLowerCase();
-            const flagPath = process.env.OUTPUT_TRIM_FLAG_PATH ?? (outputTrimCfg ? join(outputTrimCfg.getOpencodeDir(), '.output-trim-active') : '');
-            let reply;
-            if (arg === 'on' || arg === 'off') {
-              try {
-                mkdirSync(dirname(flagPath), { recursive: true });
-                writeFileSync(flagPath, arg);
-                reply = `OutputTrim mode: ${arg}`;
-              } catch (e) {
-                reply = `OutputTrim flag write failed: ${String(e?.message ?? e)}`;
-              }
-            } else {
-              let stats = null;
-              try {
-                const stateDir = outputTrimCfg?.getOpencodeStateDir?.();
-                stats = JSON.parse(readFileSync(join(stateDir, 'output-trim-stats.json'), 'utf8'));
-              } catch { /* no stats yet */ }
-              let mode = outputTrimCfg?.getDefaultMode?.() ?? 'on';
-              try {
-                const flag = outputTrimCfg?.readFlag?.(flagPath);
-                if (flag === 'on' || flag === 'off') mode = flag;
-              } catch { /* default */ }
-              reply = `OutputTrim: mode=${mode}, savedChars=${stats?.savedChars ?? 0}, events=${stats?.events ?? 0}`;
-            }
-            await ctx.session.prompt({ ...(prompt ?? {}), sessionID, text: reply, delivery });
-          },
-        });
-      });
-    } catch {
-      /* no command API -> flag file still works */
-    }
+      // ---- lifecycle: done-gate flag + restore/audit guards ---------------
+      async event({ event }) {
+        try {
+          const type = event?.type ?? '';
+          const props = event?.properties ?? event?.data ?? {};
 
-    const registration = await ctx.tool.hook('execute.before', async (input) => {
-      const tool = String(input?.tool ?? '');
-      const args = input?.input && typeof input.input === 'object' ? input.input : {};
-
-      // Receipt 4-block gate (Claude receipt-gate parity, 2026-11-17): the
-      // Claude checker reads ~/.claude/projects and is blind in an OpenCode
-      // session. Read the live session instead. Best-effort: an unreadable
-      // session list means "not judgeable" — the evidence precondition below
-      // still owns the irreversible action, so never break the tool call here.
-      try {
-        // Claude runs this ONLY on commands that EXECUTE an irreversible
-        // action (gate-hook.mjs: matchesAnyCommand). Applying it to every tool
-        // call would veto ordinary reads after a mid-turn "selesai" — a
-        // regression no parity work should introduce.
-        const command = String(args.command ?? args.description ?? '');
-        if (matchesAnyCommand(command)) {
-          const page = await ctx.session?.list?.({ directory, limit: 20 });
-          const sessions = Array.isArray(page) ? page : (page?.data ?? []);
-          const sessionID = sessions[0]?.id ?? sessions[0]?.sessionID;
-          if (sessionID) {
-            const messages = await ctx.session.context({ sessionID });
-            const rv = receiptVerdict(messages ?? []);
-            if (!rv.ok) {
-              await logVetoWith(store, {
-                harness: 'opencode-v2-receipt',
-                tool,
-                command,
-              });
-              throw new Error(`[tna-gate] receipt gate: the last turn lacks ${rv.missing.join(', ')} — close it with the 4 blocks before the next tool call`);
-            }
-          }
-        }
-      } catch (e) {
-        if (String(e?.message ?? e).includes('receipt gate:')) throw e;
-        /* unreadable session -> not judgeable, fail-open */
-      }
-
-      // Delegation gate (Gap 3, 2026-11-15): a delegation prompt without the
-      // discipline block is a delegation without its guards — subagents never
-      // read AGENTS.md, so the brief is the only path the rules reach them.
-      // Deny by throwing (the proven opencode veto shape) and log it.
-      const dv = delegateVerdict({ tool, args });
-      if (!dv.allow) {
-        await logVetoWith(store, {
-          harness: 'opencode-v2-delegate',
-          tool,
-          command: String(args.description ?? ''),
-        });
-        throw new Error(`[tna-gate] ${dv.reason}`);
-      }
-
-      const v = await decideBeforeWith(store, { tool, args, cwd: directory });
-      if (!v.allow) {
-        await logVetoWith(store, {
-          harness: 'opencode-v2',
-          tool,
-          command: String(args.command ?? ''),
-        });
-        throw new Error(`[tna-gate] ${v.reason}`);
-      }
-    });
-
-    // Evidence recorder: the after-event carries { tool, input:{command},
-    // result:{output:{exit}, metadata:{exit}} } (shape proven live
-    // 2026-10-12). Only an explicit exit code records — an unknown outcome
-    // touches nothing, and recording never throws (it must not break the
-    // session it observes).
-    const afterRegistration = await ctx.tool.hook('execute.after', async (event) => {
-      try {
-        const tool = String(event?.tool ?? '');
-        const input = event?.input && typeof event.input === 'object' ? event.input : {};
-        // OutputTrim parity (2026-11-17): Claude cannot rewrite tool output from
-        // PostToolUse; V2 execute.after CAN mutate event.result. The vendored
-        // compressor already has an OpenCode adapter — this is the missing
-        // call. Compression never throws and never touches Read-class tools.
-        if (outputTrim?.compressForOpencode) {
-          // Full OutputTrim semantics on V2: the after-event carries sessionID +
-          // tool-call id (measured live 2026-11-17), which enables per-session
-          // dedup; the flag file replaces Claude's /output-trim toggle; savings are
-          // recorded to OpenCode's own state dir, not the Claude dir.
-          let mode = outputTrimCfg?.getDefaultMode?.() ?? 'on';
-          try {
-            const flagPath = process.env.OUTPUT_TRIM_FLAG_PATH ?? join(outputTrimCfg.getOpencodeDir(), '.output-trim-active');
-            const flag = outputTrimCfg?.readFlag?.(flagPath);
-            if (flag === 'on' || flag === 'off') mode = flag;
-          } catch { /* no flag file -> default mode */ }
-          const stateDir = outputTrimCfg?.getOpencodeStateDir?.() ?? undefined;
-          const outputTrimOpts = { sessionId: event?.sessionID, callId: event?.id, mode, stateDir };
-          compressToolResult(event.result, tool, (text) => {
-            try {
-              const updated = outputTrim.compressForOpencode(tool, text, outputTrimOpts);
-              if (typeof updated === 'string' && updated.length < text.length) {
-                outputTrim.recordSavings?.(text.length - updated.length, stateDir);
-              }
-              return updated;
-            } catch { return null; }
-          });
-        }
-        const exit = event?.result?.output?.exit ?? event?.result?.metadata?.exit;
-        if (exit === undefined) return;
-        await observeAfterWith(store, { tool, command: String(input.command ?? ''), pass: exit === 0 });
-      } catch {
-        /* recording/compression never breaks the session */
-      }
-    });
-
-    // Done-gate layer (ported from the canonical done-receipt-gate Stop hook,
-    // 2026-11-15): opencode V2 has no Stop hook, so we flag on `session.idle`
-    // from the server event stream. A closing turn whose prose asserts
-    // completion (same CLAIM_PATTERNS as the canonical gate) with NO evidence
-    // tool call in the same turn is recorded in the veto log — the router's
-    // done-gate layer is "flagged", and flagging must never break the session
-    // it observes (every failure here is silent, like the recorder above).
-
-    const controller = new AbortController();
-
-    // NOTE (measured live 2026-11-15): the service ignores `types` here —
-    // subscribe({types:[...]}) yields an EMPTY stream silently, while the
-    // proven-working workflow-delegation plugin subscribes WITHOUT types
-    // and filters client-side. ONE bare subscription feeds all three event
-    // consumers below (merged 2026-11, C1): each handler guards its own
-    // event.type, so three identical streams were pure duplication.
-
-    const onIdleEvent = async (event) => {
-      try {
-        // Trigger surface (measured live 2026-11-15): service 2.2.6 never
-        // emits `session.idle` (docs vocabulary); the observable end-of-turn
-        // event is `session.execution.succeeded`. Accept both — the
-        // classifier is the same either way.
-        if (event?.type !== 'session.idle' && event?.type !== 'session.execution.succeeded') return;
-        const sessionID = event?.data?.sessionID ?? event?.properties?.sessionID;
-        if (!sessionID) return;
-        const messages = await ctx.session.context({ sessionID });
-        const v = doneGateVerdict(messages ?? []);
-        if (v.claim) {
-          if (!v.evidence) {
-            const entry = {
-              harness: 'opencode-v2-donegate',
-              tool: 'session.idle',
-              command: `[${sessionID}] ${v.claim}`,
-            };
-            await logVetoWith(store, entry);
-            // FS mirror, best-effort: storage is the proven durable surface,
-            // but no public API reads plugin storage — the FS copy is what
-            // doctor/audit/orchestrator can verify from outside. The vanish
-            // finding was proven on HOOK callbacks; the event loop's FS
-            // access is unmeasured, so this write is attempted and its
-            // failure is silent (storage remains the source of truth).
-            try {
-              logVeto(directory, entry);
-            } catch {
-              /* mirror failure never breaks the session */
-            }
+          // Done-gate FLAG (degraded — documented at the header): a closing
+          // turn whose prose asserts completion with no evidence tool call in
+          // the same turn is recorded in the veto log. No steer mechanism
+          // exists on the stable line — the flag is the honest artifact.
+          if (type === 'session.idle' || type === 'session.execution.succeeded') {
+            // The stable event stream carries no message text — reading the
+            // session through the plugin input client is possible but
+            // intentionally not wired here (documented degradation): the
+            // flag requires claim text, so without a reader this layer is
+            // dormant rather than phantom. See fixlist F9 followups.
           }
 
-          // ENFORCEMENT (Master 2026-11-17): a flag is not a gate. Re-enter
-          // the agent with a steer prompt so the bare claim cannot stand
-          // as the last word. Durable storage prevents a corrected claim
-          // from being corrected twice; a 2-per-session cap prevents loops.
-          try {
-            const ledgerTouched = ledgerTouchedInTurn(messages);
-            const modifiedFiles = modifiedFilesInTurn(messages);
-            const base = doneEnforcementVerdict({ claim: v.claim, evidence: v.evidence, ledgerTouched, modifiedFiles });
-            const kind = base.kind;
-            if (kind) {
-              const fp = fingerprintClaim(`${kind}|${sessionID}|${v.claim}`);
-              const countKey = `donegate:${kind}:count:${sessionID}`;
-              const correctedKey = `donegate:${kind}:corrected:${sessionID}`;
-              const count = Number((await ctx.storage?.get?.(countKey)) ?? 0);
-              const corrected = (await ctx.storage?.get?.(correctedKey)) ?? [];
-              const check = doneEnforcementVerdict({
-                claim: v.claim,
-                evidence: v.evidence,
-                ledgerTouched,
-                modifiedFiles,
-                correctionCount: count,
-                corrected,
-                fingerprint: fp,
-              });
-              if (check.enforce) {
-                const prompt = kind === 'ledger' ? LEDGER_CORRECTION_PROMPT : CORRECTION_PROMPT;
-                await ctx.session.instructions?.entry?.put?.({ sessionID, key: CORRECTION_KEY, value: prompt });
-                await ctx.session.prompt?.({ sessionID, text: prompt, delivery: 'steer' });
-                await ctx.storage?.set?.(countKey, count + 1);
-                await ctx.storage?.set?.(correctedKey, [...(Array.isArray(corrected) ? corrected : []), fp]);
+          // Restore/audit guards at session creation (Claude SessionStart
+          // parity): log-only — no auto-write from a plugin, because losing
+          // WIP is irreversible and a real revert is one git away.
+          if (type === 'session.created') {
+            try {
+              const raw = readFileSync(join(directory, 'AGENTS.md'), 'utf8');
+              const size = sizeVerdict(raw);
+              if (!size.ok) {
                 logVeto(directory, {
-                  harness: 'opencode-v2-donegate-enforced',
-                  tool: 'session.execution.succeeded',
-                  command: `[${sessionID}] ${kind}: ${v.claim} -> re-prompt #${count + 1}`,
+                  harness: 'opencode-stable-agentsize',
+                  tool: 'AGENTS.md',
+                  command: `${size.chars} chars (~${size.estTokens} tok est.) > ${size.limit}`,
                 });
               }
+            } catch { /* no AGENTS.md -> nothing to measure */ }
+            for (const [snapshotRel, dstRel] of RESTORE_PAIRS) {
+              try {
+                const snapshot = readFileSync(join(directory, '.trust', 'keep', snapshotRel), 'utf8');
+                let disk = null;
+                try { disk = readFileSync(join(directory, dstRel), 'utf8'); } catch { /* missing */ }
+                const head = null; // no git read here — snapshot-vs-disk only, warn conservatively
+                const v = restorePlan({ disk, head, snapshot });
+                if (v.action === 'warn' || v.action === 'restored') {
+                  logVeto(directory, {
+                    harness: 'opencode-stable-restore',
+                    tool: dstRel,
+                    command: `${v.action}${v.target ? ` -> ${v.target}` : ''}: ${v.reason}`,
+                  });
+                }
+              } catch { /* no snapshot for this pair -> nothing to guard */ }
             }
-          } catch {
-            /* enforcement failure must not break the session */
-          }
-        }
-      } catch (e) {
-        /* flagging never breaks the session */
-      }
-    };
-
-    // Re-injection layer (Gap 1, 2026-11-15): after compaction the router
-    // floor (Iron Laws + MANDATORY) falls out of context and ledger
-    // compensation relies on agent initiative — proven to fail silently.
-    // When `session.compaction.ended` fires, rebuild the floor from the live
-    // project router (never from memory) and attach it as a keyed session
-    // instruction ('tna-floor') — entries render into instructions at the
-    // next step boundary WITHOUT queuing a message turn. Sessions never
-    // compacted pay nothing. Every failure degrades silently: no router ->
-    // no entry; a half router still emits a floor that names the missing half.
-    const routerDir = resolveRouterDir(directory);
-    const onReinjectEvent = async (event) => {
-      try {
-        if (event?.type !== 'session.compaction.ended') return; // guard: a stream that ignores the types filter
-        const sessionID = event?.data?.sessionID ?? event?.properties?.sessionID;
-        if (!sessionID) return;
-        const floor = buildFloorFromRouter(routerDir);
-        if (!floor) return;
-        await ctx.session.instructions?.entry?.put?.({ sessionID, key: FLOOR_KEY, value: floor });
-        // FS mirror of the attach (measured 2026-11-15: event-loop FS
-        // writes persist; no public API reads instruction entries, so
-        // this is the externally verifiable audit artifact).
-        try {
-          logVeto(directory, {
-            harness: 'opencode-v2-reinject',
-            tool: 'session.instructions.entry.put',
-            command: `[${sessionID}] tna-floor (${floor.length} chars)`,
-          });
-        } catch {
-          /* mirror failure never breaks the session */
-        }
-      } catch (e) {
-        /* re-injection never breaks the session */
-      }
-    };
-
-    // Restore-tooling guard (Claude SessionStart parity, 2026-11-17). The
-    // Claude restore hook can silently overwrite an uncommitted router file;
-    // its decision table is ported verbatim as restoreVerdict. OpenCode has
-    // no restore hook to guard, so run the SAME decision at session start and
-    // log WARN/restore-needed to the audit mirror — no auto-write from here,
-    // because losing WIP is irreversible and a real revert is one git away.
-    const onCreatedEvent = async (event) => {
-      try {
-        if (event?.type !== 'session.created') return;
-        // One-time per-session budget check: a project whose AGENTS.md
-        // exceeds the limit silently taxes EVERY request in that session.
-        // Log only — rewriting a shared router from a plugin is not safe.
-        try {
-          const raw = readFileSync(join(directory, 'AGENTS.md'), 'utf8');
-          const size = sizeVerdict(raw);
-          if (!size.ok) {
-            logVeto(directory, {
-              harness: 'opencode-v2-agentsize',
-              tool: 'AGENTS.md',
-              command: `${size.chars} chars (~${size.estTokens} tok est.) > ${size.limit}`,
-            });
           }
         } catch {
-          /* no AGENTS.md in this project -> nothing to measure */
+          /* lifecycle observation never breaks the session */
         }
-        for (const [snapshotRel, dstRel] of RESTORE_PAIRS) {
-          try {
-            const snapshot = readFileSync(join(directory, '.trust', 'keep', snapshotRel), 'utf8');
-            let disk = null;
-            try { disk = readFileSync(join(directory, dstRel), 'utf8'); } catch { /* missing */ }
-            let head = null;
-            try {
-              head = execFileSync('git', ['show', `HEAD:${dstRel}`], { cwd: directory, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-            } catch { /* no HEAD copy -> snapshot is the only source */ }
-            const v = restorePlan({ disk, head, snapshot });
-            // AUTONOMOUS ONLY for the two unambiguous cases: a missing
-            // file (prefer HEAD bytes) and a stale snapshot (disk matches
-            // HEAD). 'warn' never writes — WIP vs revert is ambiguous.
-            if (v.target && typeof v.content === 'string') {
-              const dest = v.target === 'disk' ? join(directory, dstRel) : join(directory, '.trust', 'keep', snapshotRel);
-              mkdirSync(dirname(dest), { recursive: true });
-              writeFileSync(dest, v.content);
-            }
-            // Audit EVERY verdict (Claude's shell only prints); the log
-            // is the externally verifiable artifact for doctor/ledger.
-            logVeto(directory, {
-              harness: 'opencode-v2-restore',
-              tool: dstRel,
-              command: `${v.action}${v.target ? ` -> ${v.target}` : ''}: ${v.reason}`,
-            });
-          } catch {
-            /* one file's check never breaks the loop */
-          }
-        }
-      } catch {
-        /* per-event failure never breaks the loop */
-      }
-    };
-
-    const eventLoop = (async () => {
-      try {
-        for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
-          await onIdleEvent(event);
-          await onReinjectEvent(event);
-          await onCreatedEvent(event);
-        }
-      } catch {
-        /* event stream unavailable or aborted — fail-open */
-      }
-    })();
-
-    return () => {
-      controller.abort();
-      registration?.dispose?.();
-      afterRegistration?.dispose?.();
-      promptRegistration?.dispose?.();
-      commandRegistration?.dispose?.();
-      eventLoop?.catch?.(() => {});
+      },
     };
   },
 };

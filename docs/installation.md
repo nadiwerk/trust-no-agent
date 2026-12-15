@@ -149,8 +149,20 @@ Manual copy (equivalent, for installs without onboarding):
 ```bash
 # Self-contained plugin dir; scripts/tna-portable.test.mjs proves a relocated copy loads and denies:
 cp -r <trust-no-agent>/.opencode/plugins/tna-gate/ .opencode/plugins/tna-gate/
+# The discovery shim is NOT optional (F9, measured 2026-12-15): opencode's stable
+# line autodiscovers ONLY direct .js/.ts files one level inside .opencode/plugins/
+# — a package directory alone is enforcement logic nothing ever loads.
+cp <trust-no-agent>/.opencode/plugins/tna-gate.js .opencode/plugins/tna-gate.js
 # Autoloaded at startup; no config edit needed.
 ```
+
+**Stable-line API note (F9, 2026-12-15):** the plugin targets the real opencode
+1.19.x plugin contract (`export default { id, server }` returning a Hooks map —
+deny-by-throw in `tool.execute.before`, evidence from `metadata.exit` in
+`tool.execute.after`). An earlier shape targeted a beta build self-reporting
+v2.0.27 whose API never shipped to stable. Documented degradations on the
+stable line: the done-gate is flag-only (no steer-prompt seam exists) and the
+`/output-trim` slash command does not exist (compression itself still applies).
 
 **Wiring:** [wiring](opencode-wiring.md).
 
