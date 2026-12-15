@@ -493,10 +493,10 @@ function tnaInstallerAt(prog, words, start) {
  * the shell WOULD write, never what exists.
  */
 const SHARED_ROOT_DIRS = [
-  '.tna', '.agents/skills', '.claude/skills', '.codex/skills', '.omp/agent',
-  '.pi/agent', '.config/opencode/skills', '.dsh/skills', '.gemini/config',
+  '.tna', '.agents/skills', '.claude', '.codex', '.omp/agent',
+  '.pi/agent', '.config/opencode', '.dsh', '.gemini/config', '.config/devin',
 ];
-const SHARED_ROOT_FILES = ['.gemini/settings.json', '.config/devin/config.json'];
+const SHARED_ROOT_FILES = ['.gemini/settings.json'];
 
 function normalizeSlashes(p) {
   return String(p ?? '').replace(/\\/g, '/').replace(/\/+$/, '');

@@ -468,7 +468,7 @@ function targetDirFor(input, cwd) {
  * Overmatches cost one module load and are free; an undermatch is a fail-open
  * hole — gate-hook-fastpath.test.mjs runs the real classifier as the oracle.
  */
-const PRE_GATE_HINT = /commit|push|publish|merge|release|reset|clean|branch|tag|\bpr\b|onboarding\.mjs|progress\.txt|\.tna|\.agents\/skills|\.claude\/skills|\.codex\/skills|\.omp\/agent|\.pi\/agent|opencode\/skills|\.dsh\/skills|\.gemini\/config|\.gemini\/settings\.json|\.config\/devin\/config\.json|\brm\b|\bdel\b|\berase\b|\brd\b|\brmdir\b|\bremove-item\b|\bri\b|\bcp\b|\bmv\b|\bcopy\b|\bmove\b|\brsync\b/i;
+const PRE_GATE_HINT = /commit|push|publish|merge|release|reset|clean|branch|tag|\bpr\b|onboarding\.mjs|progress\.txt|\.tna|\.agents\/skills|\.claude|\.codex|\.omp\/agent|\.pi\/agent|opencode|\.dsh|\.gemini\/config|\.gemini\/settings\.json|\.config\/devin|\brm\b|\bdel\b|\berase\b|\brd\b|\brmdir\b|\bremove-item\b|\bri\b|\bcp\b|\bmv\b|\bcopy\b|\bmove\b|\brsync\b/i;
 
 function toolInputOf(payload) {
   return payload && typeof payload.tool_input === 'object' && payload.tool_input ? payload.tool_input

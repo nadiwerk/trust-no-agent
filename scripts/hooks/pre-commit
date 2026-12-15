@@ -21,6 +21,8 @@ root="$(git rev-parse --show-toplevel)"
 # the plugin mirror (byte-identical drift guard). Both run here because a drift
 # in either ships silently — see each test's header.
 "$root/scripts/gate-hook.test.mjs" 2>/dev/null || node "$root/scripts/gate-hook.test.mjs" || exit 1
+"$root/scripts/gate-hook-fastpath.test.mjs" 2>/dev/null || node "$root/scripts/gate-hook-fastpath.test.mjs" || exit 1
+"$root/scripts/action-taxonomy.test.mjs" 2>/dev/null || node "$root/scripts/action-taxonomy.test.mjs" || exit 1
 "$root/scripts/plugin.test.mjs" 2>/dev/null || node "$root/scripts/plugin.test.mjs" || exit 1
 "$root/scripts/codex-plugin.test.mjs" 2>/dev/null || node "$root/scripts/codex-plugin.test.mjs" || exit 1
 "$root/scripts/changelog-guard.test.mjs" 2>/dev/null || node "$root/scripts/changelog-guard.test.mjs" || exit 1
