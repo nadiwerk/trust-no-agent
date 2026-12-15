@@ -821,6 +821,154 @@ const passedDir = () => {
   rmSync(dir, { recursive: true, force: true });
 }
 
+// ---- L14-L16. Codex tool_response is a STRING carrying stdout only — NO exit
+// marker at all (measured live 2026-12-15 on codex-cli 0.177.4, F2 probe): a
+// green npm test arrives as "\n> test\n…ok 1 pass\n" and a process.exit(3)
+// run arrives EMPTY. But the same payload carries transcript_path +
+// tool_use_id, and the rollout jsonl records function_call_output entries
+// keyed by call_id whose output text embeds "Process exited with code N"
+// (no brackets — unlike droid's). When the string parse stays unknown, the
+// recorder falls back to the rollout entry matching tool_use_id; absent a
+// matching entry the shape stays unknown and records nothing.
+const codexRollout = (dir, callId, code) => {
+  const p = join(dir, 'rollout-fixture.jsonl');
+  writeFileSync(p, JSON.stringify({
+    timestamp: new Date().toISOString(), type: 'response_item',
+    payload: { type: 'function_call_output', call_id: callId, output: `Chunk ID: a9d5cb\nWall time: 0.0045 seconds\nProcess exited with code ${code}\nOriginal token count: 10\nOutput:\n\n> test\nok 1 pass\n` },
+  }) + '\n');
+  return p;
+};
+{
+  const dir = mkdtempSync(join(tmpdir(), 'tna-post-'));
+  const rollout = codexRollout(dir, 'call_test_green', 0);
+  const r = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({
+      hook_event_name: 'PostToolUse',
+      tool_name: 'Bash',
+      tool_input: { command: 'npm test' },
+      tool_response: '\n> test\n> node pass.test.mjs\n\nok 1 pass\n',
+      transcript_path: rollout,
+      tool_use_id: 'call_test_green',
+      cwd: dir,
+    }),
+    encoding: 'utf8',
+  });
+  let state = null;
+  try { state = JSON.parse(readFileSync(join(dir, '.trust', 'tna-gate-state.json'), 'utf8')); } catch { /* reported below */ }
+  check('L14 a codex stdout-only tool_response records GREEN evidence via the transcript fallback', r.status === 0 && state?.testPassFresh === true, `exit=${r.status} state=${JSON.stringify(state)}`);
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  const dir = mkdtempSync(join(tmpdir(), 'tna-post-'));
+  const rollout = codexRollout(dir, 'call_test_red', 3);
+  const r = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({
+      hook_event_name: 'PostToolUse',
+      tool_name: 'Bash',
+      tool_input: { command: 'npm test' },
+      tool_response: '',
+      transcript_path: rollout,
+      tool_use_id: 'call_test_red',
+      cwd: dir,
+    }),
+    encoding: 'utf8',
+  });
+  let state = null;
+  try { state = JSON.parse(readFileSync(join(dir, '.trust', 'tna-gate-state.json'), 'utf8')); } catch { /* reported below */ }
+  check('L15 a codex nonzero exit records RED via the transcript fallback (red runs are evidence too)', r.status === 0 && state?.testPassFresh === false, `exit=${r.status} state=${JSON.stringify(state)}`);
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  const dir = mkdtempSync(join(tmpdir(), 'tna-post-'));
+  const rollout = codexRollout(dir, 'call_other', 0);
+  const r = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({
+      hook_event_name: 'PostToolUse',
+      tool_name: 'Bash',
+      tool_input: { command: 'npm test' },
+      tool_response: '\n> test\nok 1 pass\n',
+      transcript_path: rollout,
+      tool_use_id: 'call_not_in_rollout',
+      cwd: dir,
+    }),
+    encoding: 'utf8',
+  });
+  check('L16 a codex payload whose tool_use_id has no rollout entry records NOTHING (unknown stays unknown)', r.status === 0 && !existsSync(join(dir, '.trust', 'tna-gate-state.json')), `exit=${r.status}`);
+  rmSync(dir, { recursive: true, force: true });
+}
+
+// ---- L17. Codex writes function_call_output to the rollout only AFTER
+// PostToolUse returns (measured live 2026-12-15: fcoPresentAtHookTime=false),
+// so the direct fallback misses in-session. But by the time the NEXT gated
+// action (the commit) reaches PreToolUse, the journal entry exists — the
+// gate reconciles transcript evidence right before reading state: a
+// completed test-run pair (function_call cmd + function_call_output exit
+// code) is recorded through the same observeAfter doctrine. The commit here
+// is still denied (no approval) — the pin asserts the evidence reconciliation
+// happened, not the verdict.
+{
+  const dir = mkdtempSync(join(tmpdir(), 'tna-pre-reconcile-'));
+  mkdirSync(join(dir, '.trust'), { recursive: true });
+  const rollout = join(dir, 'rollout-fixture.jsonl');
+  writeFileSync(rollout, [
+    JSON.stringify({ type: 'response_item', payload: { type: 'function_call', call_id: 'call_t1', name: 'exec_command', arguments: JSON.stringify({ cmd: 'npm test' }) } }),
+    JSON.stringify({ type: 'response_item', payload: { type: 'function_call_output', call_id: 'call_t1', output: 'Chunk ID: x\nProcess exited with code 0\nOutput:\nok 1 pass\n' } }),
+  ].join('\n') + '\n');
+  const r = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({
+      hook_event_name: 'PreToolUse',
+      tool_name: 'Bash',
+      tool_input: { command: 'git commit -m "wip"' },
+      transcript_path: rollout,
+      cwd: dir,
+    }),
+    encoding: 'utf8',
+  });
+  let state = null;
+  try { state = JSON.parse(readFileSync(join(dir, '.trust', 'tna-gate-state.json'), 'utf8')); } catch { /* reported below */ }
+  check('L17 a gated PreToolUse reconciles transcript test-run evidence before reading state', r.status === 0 && state?.testPassFresh === true, `exit=${r.status} state=${JSON.stringify(state)}`);
+  rmSync(dir, { recursive: true, force: true });
+}
+
+// ---- L18-L19. Recorder purity feedback (F20, measured live in the dsh audit
+// 2026-12-15): the agent naturally decorates the run (`node y.test.mjs; echo
+// "test exit: $?"`), the positional-purity doctrine CORRECTLY refuses to
+// record — but nothing tells the session why the gate stayed closed. The door
+// exists but nobody can find it. PostToolUse now answers with an advisory
+// when a command invokes a test runner in a non-final position: the run did
+// not record, and the pure form is named. Non-test commands stay silent —
+// the advisory must never become noise.
+{
+  const dir = mkdtempSync(join(tmpdir(), 'tna-post-'));
+  const r = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({
+      hook_event_name: 'PostToolUse',
+      tool_name: 'Bash',
+      tool_input: { command: 'node y.test.mjs; echo "test exit: $?"' },
+      tool_response: { stdout: 'ok\n', exitCode: 0 },
+      cwd: dir,
+    }),
+    encoding: 'utf8',
+  });
+  check('L18 a decorated test run answers with the purity advisory', r.status === 0 && /pure|purity|unrecorded|not recorded/i.test(r.stdout), `exit=${r.status} out=${r.stdout.slice(0, 160)}`);
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  const dir = mkdtempSync(join(tmpdir(), 'tna-post-'));
+  const r = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({
+      hook_event_name: 'PostToolUse',
+      tool_name: 'Bash',
+      tool_input: { command: 'ls -la' },
+      tool_response: { stdout: 'total 0\n', exitCode: 0 },
+      cwd: dir,
+    }),
+    encoding: 'utf8',
+  });
+  check('L19 a non-test command stays silent (the advisory never becomes noise)', r.status === 0 && r.stdout.trim() === '', `exit=${r.status} out=${r.stdout.slice(0, 160)}`);
+  rmSync(dir, { recursive: true, force: true });
+}
+
 // ---- M. The receipt rule matches EXECUTION position, not the whole string ----
 // (finding #3, live proof 2026-10-22). receiptVerdict matched /git\s+commit/
 // against the whole command string, so a pure ledger append whose heredoc body

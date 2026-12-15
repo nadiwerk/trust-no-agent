@@ -62,7 +62,7 @@
 let readFileSync, existsSync, writeSync;
 let dirname, join;
 let fileURLToPath;
-let buildReinject, decideBefore, logVeto, observeAfter, parseSkillOverlays, composeFloor, parseStamp, vetoVerdict, matchesAnyCommand, gitTargetDir, recordApproval, consumeApproval, wouldDenyCommand;
+let buildReinject, decideBefore, logVeto, observeAfter, recordedTestRun, TEST_RUN, codexTranscriptExit, reconcileTranscriptEvidence, parseSkillOverlays, composeFloor, parseStamp, vetoVerdict, matchesAnyCommand, gitTargetDir, recordApproval, consumeApproval, wouldDenyCommand;
 let LOAD_ERROR = null;
 try {
   ({ readFileSync, existsSync, writeSync } = await import('node:fs'));
@@ -136,7 +136,9 @@ async function loadGate() {
   if (GATE_READY) return;
   GATE_READY = true;
   try {
-    ({ decideBefore, logVeto, observeAfter } = await import('./tna-gate.mjs'));
+    ({ decideBefore, logVeto, observeAfter, recordedTestRun } = await import('./tna-gate.mjs'));
+    ({ TEST_RUN } = await import('./test-runners.mjs'));
+    ({ codexTranscriptExit, reconcileTranscriptEvidence } = await import('./transcript-evidence.mjs'));
     ({ parseStamp } = await import('./onboarding-stamp.mjs'));
     ({ vetoVerdict } = await import('./receipt-enforcement.mjs'));
     ({ matchesAnyCommand, gitTargetDir } = await import('./action-gate.mjs'));
@@ -613,6 +615,11 @@ async function main() {  // Opt-in reporting path: the harness never passes --se
         let verdict = null;
         let rv = null;
         if (!consent || consent.components.evidenceGate !== false) {
+          // Codex reconciliation (F2): the rollout journal entry for a test
+          // run exists by the time the NEXT gated action arrives — record it
+          // before the verdict reads evidence state. No-op on every other
+          // harness (no transcript_path in the payload).
+          try { reconcileTranscriptEvidence(typeof payload.cwd === 'string' ? payload.cwd : process.cwd(), payload.transcript_path, observeAfter); } catch { /* never blocks the verdict */ }
           try {
             verdict = buildPreToolVerdict(payload);
           } catch {
@@ -697,10 +704,23 @@ async function main() {  // Opt-in reporting path: the harness never passes --se
           // and observeAfter records nothing — F8 doctrine unchanged.
           const droidString = typeof payload.tool_response === 'string' ? payload.tool_response : null;
           const droidExit = droidString !== null ? /\[Process exited with code (\d+)\]/.exec(droidString) : null;
+          // Codex carries stdout in the string tool_response with NO exit
+          // signal at all (measured live 2026-12-15, codex-cli 0.177.4 — a
+          // green run is bare output, a nonzero run can be empty). The same
+          // payload names transcript_path + tool_use_id, and the rollout
+          // records function_call_output entries keyed by call_id whose
+          // output embeds "Process exited with code N" (no brackets). The
+          // fallback reads exactly that entry — an absent entry keeps the
+          // shape unknown and records nothing, F8 doctrine unchanged.
+          let codexExit = null;
+          if (droidString !== null && !droidExit && typeof payload.transcript_path === 'string' && typeof payload.tool_use_id === 'string') {
+            try { codexExit = codexTranscriptExit(payload.transcript_path, payload.tool_use_id); } catch { /* an unreadable transcript is not evidence */ }
+          }
           const droidNormalized = droidString !== null
             ? {
                 stdout: droidString.replace(/\[Process exited with code \d+\]/, '').trim(),
                 ...(droidExit ? { exitCode: Number(droidExit[1]) } : {}),
+                ...(codexExit !== null ? { exitCode: codexExit } : {}),
               }
             : null;
           const resp =
@@ -729,6 +749,25 @@ async function main() {  // Opt-in reporting path: the harness never passes --se
             output.metadata.completionSuccess = true;
           }
           observeAfter(cwd, { tool: toolName, args: { command: input.command } }, output);
+          // Purity feedback (F20, measured live in the dsh audit 2026-12-15):
+          // agents naturally decorate the run (`node y.test.mjs; echo $?`) and
+          // the positional doctrine correctly refuses to record — but nothing
+          // told the session WHY the gate stayed closed. When a command invokes
+          // a runner anywhere yet fails the positional rule, answer with the
+          // pure form. Non-test commands stay silent — the advisory never becomes noise.
+          try {
+            const cmdText = String(input.command ?? '');
+            const segments = cmdText.split(/;|&&|\|\||\|/).map((s) => s.trim()).filter(Boolean);
+            const invokesRunner = typeof TEST_RUN?.test === 'function' && segments.some((seg) => TEST_RUN.test(seg));
+            if (invokesRunner && typeof recordedTestRun === 'function' && !recordedTestRun(cmdText)) {
+              emit('PostToolUse', [
+                '[trust-no-agent] this test run was NOT recorded as evidence: the shell reports the LAST',
+                "command's exit status, and a trailing decoration (`; echo …`, `&& …`) makes it unattributable.",
+                'Run the test PURE — the runner invocation as the final segment, nothing after it — and the',
+                'recorder will pick it up (e.g. `npm test` alone, or `cd <dir> && npm test`).',
+              ].join('\n'));
+            }
+          } catch { /* advisory never breaks recording */ }
         }
       } catch {
         /* recording never breaks the session — fail-open */
@@ -745,6 +784,7 @@ async function main() {  // Opt-in reporting path: the harness never passes --se
 function readConsent(cwd) {
   try { return parseStamp(readFileSync(join(cwd, '.trust', 'onboarding.json'), 'utf8')); } catch { return null; }
 }
+
 
 /**
  * The receipt veto for a commit (receipt-enforcement ticket 05): the newest
