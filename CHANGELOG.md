@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-12-16
+
+Security-readiness release closing the 30-finding cross-harness enforcement audit
+(2026-12-15/16). Every finding was measured before it was fixed — several fixes
+were live-verified inside real agent sessions, and the enforcement system caught
+its own author's mistakes twice during the program (a fastpath hole in a blocked
+commit, three extraction casualties in the lane split). The security invariants
+are unchanged: exact-command one-shot short-TTL approvals, fail-open hook
+resilience, evidence-before-irreversible-action.
+
+### Added
+
+- **Opening-time receipt obligation (F1/F24).** Operational units — install, config, audit sessions — are shell-only, so write-detection never engaged and the done-gate saw nothing to evaluate. The MANDATORY-domain classification at prompt admission now stamps the unit opening into done-gate state; the session cannot close receipt-free because it "never wrote anything".
+- **Enforcement-liveness beacon (F26).** The droid first-session ledger-overwrite anomaly never reproduced (4/4 controlled attempts denied, including post-reinstall cold starts) — the suspected failure mode is cold-start hooks not firing, which by construction leaves no evidence of itself. SessionStart now writes a best-effort beacon and doctor surfaces presence/staleness, converting a silent failure class into an observable one.
+- **Input-injection action family (F30b).** omp eval cells expose typed namespaces whose actuation crosses into the host with zero shell text: `computer.{click,control,takeover,run}` and `browser.{click,dblclick,fill,press,eval,selectSelector}` synthesize `<ns> <verb>` candidates that inherit the full evidence + sign-off machinery — a click inside an authenticated session is irreversible-by-environment. Observation verbs and the read-mostly `dsm` surface stay open by doctrine. The family is parity-pinned across canonical/pi/omp/dsh; adapter pattern comparison now honors the documented case-insensitive semantics (a camelCase pattern previously never matched — measured).
+- **omp eval commit-namespace inspector (F16).** The commit pipeline omp's own system prompt teaches (`commit.draft()` → `d.commit(...)`) bypassed the veto completely — a real commit landed with no shell text anywhere. Namespace commits now synthesize subject-carrying candidates: a gate, not a wall — evidence plus sign-off opens them.
+- **Codex hook-trust writer (F6).** Codex skipped plugin hooks until interactive TUI approval, so headless operators and fresh installs silently ran with zero enforcement — measured: no floor, no veto, no recorder without `--dangerously-bypass-hook-trust`. The installer now persists `trusted_hash`/`trusted_content_hash` entries itself (byte-exact against codex's own canonicalization test vector), disclosed in installer output and docs, operator overrides preserved, revocation documented.
+- **Purity feedback in denial messages (F20), doctor loadability grading (F10), skill-copy skew detector (F11), harness audit runbook (F27/F28).**
+
+### Fixed
+
+- **Codex evidence recorder (F2).** Codex's `tool_response` carries stdout without exit markers — but the rollout transcript records `Process exited with code N` keyed by call_id. The recorder now reconciles transcript evidence at the moment evidence is needed, verified end-to-end in a live session: evidence written by the session's own flow, unsigned commit still vetoed.
+- **Shared-root write coverage widened (F21).** Only `.dsh/skills` was covered while `profiles`/`plugins` state escaped; coverage widened to whole harness-private trees, the fastpath pre-filter hole closed (a live bypass caught by the oracle suite, not by luck), and adapter parity enforced.
+- **opencode enforcement on the real stable API (F9).** Ported off the beta-only surface: veto blocks unsigned commits in live 1.19.x sessions, done-gate flags through `messages.transform` — 9/9 adapter suites green.
+- **Codex installer convergence (F4), omp done-gate verification (F18), runtime requirement documentation (F14/F19), invocation semantics rulings (F5/F15), credential storage honesty (F12).**
+
+### Changed
+
+- **gate-hook lane split (F29).** The hook entrypoint accumulated orthogonal concerns and hit the file-budget ratchet every slice. It now composes lanes: `gate-floor`/`gate-prompt` (admission), `gate-fastpath` (dependency-free pre-filter), `gate-veto` (verdicts) — 887 to 426 lines, ~11.4k to ~6.2k tokens, baseline re-pinned downward so the ratchet locks the gain. Residual documented debt: `doctor.mjs`/`doctor-checks.mjs` budgets, a separate pass.
+
+### Upgrade notes — v1.1.3 → v1.1.4
+
+Re-run the installer (`node plugin/scripts/onboarding.mjs`) to converge payloads and — on codex — write hook trust; enforcement then runs without any bypass flag. No consent or ledger migration; approvals remain exact-command one-shot short-TTL.
+
+
 ## [1.1.3] - 2026-12-14
 
 Upstream-hardening patch release closing the v1.1.3 adopter report — two P0
@@ -2280,7 +2315,8 @@ is pinned by a test that was observed failing before the fix.
   git hooks, CI, and full docs (design, philosophy, installation,
   compatibility, rule-inheritance, per-skill pages).
 
-[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.3...HEAD
+[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.4...HEAD
+[1.1.4]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.0...v1.1.1

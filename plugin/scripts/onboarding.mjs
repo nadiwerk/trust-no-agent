@@ -1346,18 +1346,6 @@ function runCodexCli(args, { timeoutMs = 30000 } = {}) {
   return { code: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 }
 
-function codexMarketplaceNames() {
-  // config.toml is the registry of both marketplaces and plugin enablement.
-  // The parse is line-oriented by design — a full TOML parse for two keys is
-  // unjustified weight here, and a malformed line degrades to absence.
-  const file = join(homedir(), '.codex', 'config.toml');
-  let text = '';
-  try { text = readFileSync(file, 'utf8'); } catch { return { marketplaces: [], plugins: [] }; }
-  const marketplaces = [...text.matchAll(/^\[marketplaces\.([^\]]+)\]/gm)].map((m) => m[1]);
-  const plugins = [...text.matchAll(/^\[plugins\."([^"@]+@[^"]+)"\]/gm)].map((m) => m[1]);
-  return { marketplaces, plugins };
-}
-
 function codexPresenceConfigured(cwd) {
   if (existsSync(join(cwd, '.codex'))) return true;
   const home = homedir();
