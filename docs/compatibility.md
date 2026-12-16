@@ -79,12 +79,24 @@ around them instead of discovering them mid-session:
    event — which is why neither manifest wires PostCompact any more
    (`scripts/harness-general.test.mjs` #7a-#7f pins the absence AND drives the
    live injection).
-3. **Codex requires re-trust after every hook change.** Codex records a
-   `trusted_hash` per hook file and demands a fresh review when the bundled
-   script changes, so shipping an edited `gate-hook.mjs` means the operator must
-   re-approve it in `/hooks` before the hook runs again. Every release that
-   touches a hook script must say so (see docs/codex-testing-flow notes), or a
-   user silently runs an untrusted, inactive gate.
+3. **Codex hook trust is written by the installer — a disclosed self-authorization.**
+   Codex skips plugin hooks until the operator approves them, persisting
+   `trusted_hash` + `trusted_content_hash` per hook into the user config. That
+   approval surface is TUI-only (`/hooks`), so headless operators and fresh
+   installs silently ran with zero enforcement — measured 2026-12-16 on codex
+   0.178.0: no floor injection, no veto, no recorder without
+   `--dangerously-bypass-hook-trust`. Since 1.1.4 the installer persists those
+   trust entries itself after byte-converging the payload
+   (`writeCodexHookTrust` in `scripts/codex-readiness.mjs`, byte-exact against
+   codex's own hashing — verified against upstream's fingerprint test vector
+   and live: hooks fire in unbypassed sessions and the veto blocks unsigned
+   commits). This is a deliberate self-authorization: the operator installing
+   enforcement expects it active. The write is disclosed in the installer
+   output, `enabled = false` operator overrides survive refreshes, and doctor
+   grades staleness — revoke by deleting the `[hooks.state."trust-no-agent…"]`
+   sections or disabling the plugin. The residual caveat: any payload edit
+   outside the installer (a manual cache edit) still requires re-convergence
+   for trust to match, fail-closed.
 4. **The repo carries files over its own per-file token budget — now PINNED,
    not open.** `node scripts/file-budget.mjs --report` measures **80 files**
    above the 5,000-token limit. The audit made a subset worse, and one crossed

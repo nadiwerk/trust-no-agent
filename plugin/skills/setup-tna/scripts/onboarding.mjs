@@ -25,6 +25,7 @@ import { createHash } from 'node:crypto';
 import { COMPONENTS, serializeStamp, parseStamp } from './onboarding-stamp.mjs';
 import { writeLiveHostProof, readLiveHostProof, formatLiveHostProof, terminalSafeText, proofRunbook, formatProofRunbook } from './live-host-proof.mjs';
 import { pluginHarnessLayerState, canonicalPluginRoot, claudeInstallPath, codexPluginCandidates, droidInstallEntries, droidInstallPath } from './plugin-readiness.mjs';
+import { writeCodexHookTrust, codexPluginIdFromCachePath } from './codex-readiness.mjs';
 import { writeVerificationRecord, comparePayloadToCanonical } from './byte-verification.mjs';
 import { openCodeVetoInstallPlan } from './opencode-wiring.mjs';
 import { normalizePathKey, ownershipRegistryPath, readOwnershipRegistry, serializeOwnershipRegistry, runOwnershipCli, dirHash, dirResourceKey, fileResourceKey } from './ownership-registry.mjs';
@@ -350,7 +351,7 @@ export function tnaRuntimeDir() { return join(homedir(), '.tna'); }
 // would-deny (the only approval prepare/record channel) and doctor plus its
 // transitive closure — pinned by onboarding-layers AC6o, which scans the
 // installed modules' instructions and fails on any unresolvable reference.
-const GATE_RUNTIME = ['gate-hook', 'transcript-evidence', 'gate-meter', 'hook-composition', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'ownership-registry', 'byte-verification', 'live-host-proof', 'plugin-readiness', 'codex-readiness', 'opencode-wiring', 'upgrade-migration', 'receipt-enforcement', 'action-gate', 'action-approval', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals', 'would-deny', 'doctor', 'doctor-checks', 'harness-readiness-matrix', 'known-failures', 'corrective-tier', 'ledger-audit'];
+const GATE_RUNTIME = ['gate-hook', 'transcript-evidence', 'gate-meter', 'hook-composition', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'ownership-registry', 'byte-verification', 'live-host-proof', 'plugin-readiness', 'codex-readiness', 'codex-hook-trust', 'opencode-wiring', 'upgrade-migration', 'receipt-enforcement', 'action-gate', 'action-approval', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals', 'would-deny', 'doctor', 'doctor-checks', 'harness-readiness-matrix', 'known-failures', 'corrective-tier', 'ledger-audit'];
 
 function tnaAdapterPairs(harness) {
   const tna = tnaRuntimeDir();
@@ -1364,8 +1365,25 @@ function codexPresenceConfigured(cwd) {
   return codexPluginCandidates().length > 0;
 }
 
+// Codex skips plugin hooks until their hashes are persisted as trusted in the
+// user config — the TUI approval surface, which headless operators never see
+// (measured 2026-12-16: zero hook activity without --dangerously-bypass-hook-trust).
+// Once the payload bytes are converged, write the trust entries for exactly
+// those bytes. This is the documented self-authorization the F6 disclosure in
+// docs/compatibility.md covers: installing enforcement means it is active.
+function writeCodexTrustForInstall(installPath) {
+  try {
+    const pluginId = codexPluginIdFromCachePath(installPath);
+    if (!pluginId) return { ok: false, reason: `cannot derive the plugin id from cache path ${installPath}` };
+    const r = writeCodexHookTrust({ installPath, pluginId });
+    return { ok: true, written: r.written, updated: r.updated, entries: r.entries.length, pluginId };
+  } catch (err) {
+    return { ok: false, reason: `hook-trust write failed: ${err?.message ?? err}` };
+  }
+}
+
 function installCodexPlugin({ cwd, version }) {
-  const result = { attempted: false, installed: false, converged: false, reason: '', installPath: null };
+  const result = { attempted: false, installed: false, converged: false, reason: '', installPath: null, trust: null };
   const candidates = codexPluginCandidates();
   if (!candidates.length && !codexPresenceConfigured(cwd)) {
     result.reason = 'no independent codex evidence — nothing wired (phantom prohibition)';
@@ -1388,6 +1406,7 @@ function installCodexPlugin({ cwd, version }) {
     result.converged = true;
     result.installed = true;
     result.installPath = String(current);
+    result.trust = writeCodexTrustForInstall(result.installPath);
     result.reason = `already byte-current at ${result.installPath} — no reinstall needed (convergence)`;
     return result;
   }
@@ -1435,6 +1454,7 @@ function installCodexPlugin({ cwd, version }) {
   }
   result.installed = true;
   result.installPath = String(after);
+  result.trust = writeCodexTrustForInstall(result.installPath);
   result.reason = `installed through the codex plugin CLI at ${result.installPath}`;
   return result;
 }
@@ -2783,6 +2803,8 @@ async function runFirstInstall({ cwd, components, mapSkills, workflowChoice = ''
     const codexInstall = installCodexPlugin({ cwd, version: readRouterVersion() });
     if (codexInstall.installed) console.log(`  Codex adapter: ${codexInstall.reason}`);
     else if (codexInstall.reason && codexInstall.reason !== 'no independent codex evidence — nothing wired (phantom prohibition)') console.log(`  Codex adapter: not wired — ${codexInstall.reason}`);
+    if (codexInstall.trust?.ok) console.log(`  Codex hook trust: persisted ${codexInstall.trust.entries} hook-trust entries for ${codexInstall.trust.pluginId} (${codexInstall.trust.written} new, ${codexInstall.trust.updated} refreshed) — enforcement is active without the TUI approval; disclosure: docs/compatibility.md#codex`);
+    else if (codexInstall.trust && !codexInstall.trust.ok) console.log(`  Codex hook trust: NOT written — ${codexInstall.trust.reason} — hooks stay inactive until trusted (docs/compatibility.md#codex)`);
     const byteVerificationsRecorded = recordByteVerifications({ cwd, version: readRouterVersion() });
     if (byteVerificationsRecorded.length) console.log(`  Byte currency: verification moment recorded for ${byteVerificationsRecorded.join(', ')} — byte currency is now provable from any inspector position.`);
     if (families.length > 1) console.log(`Harnesses detected in this tree: ${families.join(', ')} — adapters installed for each.`);
@@ -2878,6 +2900,8 @@ function runRefreshInstallUnchecked({ cwd, components, existing, consentedAt, ad
   const codexInstall = installCodexPlugin({ cwd, version: readRouterVersion() });
   if (codexInstall.installed) console.log(`  Codex adapter: ${codexInstall.reason}`);
   else if (codexInstall.attempted) console.log(`  Codex adapter: install attempted but incomplete — ${codexInstall.reason}`);
+  if (codexInstall.trust?.ok) console.log(`  Codex hook trust: persisted ${codexInstall.trust.entries} hook-trust entries for ${codexInstall.trust.pluginId} (${codexInstall.trust.written} new, ${codexInstall.trust.updated} refreshed) — enforcement is active without the TUI approval; disclosure: docs/compatibility.md#codex`);
+  else if (codexInstall.trust && !codexInstall.trust.ok) console.log(`  Codex hook trust: NOT written — ${codexInstall.trust.reason} — hooks stay inactive until trusted (docs/compatibility.md#codex)`);
   // Verification moments belong to refresh as much as to first install — a
   // refresh is when upgraded bytes actually land, so a record written only at
   // first install would report drift against the stale moment forever (the

@@ -525,8 +525,10 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     // 2026-12-15 (F9 payload closure): +1 for transcript-evidence — gate-hook
     // dynamically imports it, so a runtime missing it silently degrades the
     // recorder path (measured live before the GATE_RUNTIME fix).
+    // 2026-12-16 (F6): +1 for codex-hook-trust — the trust writer ships in the
+    // runtime so installer convergence can persist codex hook trust.
     check('T02a runtime evidence makes every required missing runtime file visible',
-      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 41,
+      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 42,
       `count=${runtime?.adapters?.filter((a) => a.state === 'missing').length} ` + JSON.stringify(runtime ?? null).slice(0, 300));
     check('T02b missing runtime rows carry their exact destination paths',
       Boolean(runtime) && runtime.adapters.some((a) => a.state === 'missing' && a.path === missingGateHook)

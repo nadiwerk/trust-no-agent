@@ -25,6 +25,7 @@ root="$(git rev-parse --show-toplevel)"
 "$root/scripts/action-taxonomy.test.mjs" 2>/dev/null || node "$root/scripts/action-taxonomy.test.mjs" || exit 1
 "$root/scripts/plugin.test.mjs" 2>/dev/null || node "$root/scripts/plugin.test.mjs" || exit 1
 "$root/scripts/codex-plugin.test.mjs" 2>/dev/null || node "$root/scripts/codex-plugin.test.mjs" || exit 1
+"$root/scripts/codex-hook-trust.test.mjs" 2>/dev/null || node "$root/scripts/codex-hook-trust.test.mjs" || exit 1
 "$root/scripts/changelog-guard.test.mjs" 2>/dev/null || node "$root/scripts/changelog-guard.test.mjs" || exit 1
 # The workflow guard: a duplicated `run:` key in ci.yml is invalid YAML, and
 # GitHub then never BUILDS the job (every run fails at 0s with "workflow file

@@ -20,6 +20,9 @@ const { codexCommandHookHash } = await import('./codex-readiness.mjs');
 const { inspectLayerReadiness } = await import('./onboarding.mjs');
 
 let failures = 0;
+// Read-side probe that does not depend on the onboarding stamp — installer-run
+// tests use rowsFor; pre-installer doctrine probes use this.
+const preRowsFor = (fx, harness) => withHome(fx.home, () => inspectLayerReadiness({ cwd: fx.dir, harness }));
 const check = (label, cond, detail = '') => {
   if (cond) console.log(`ok - ${label}`);
   else { failures++; console.log(`FAIL - ${label}${detail ? ` :: ${detail}` : ''}`); }
@@ -40,13 +43,24 @@ const check = (label, cond, detail = '') => {
 {
   const staleHashes = Object.fromEntries(Object.entries(CODEX_VALID_TRUSTED_HASHES).map(([key]) => [key, 'sha256:0000000000000000000000000000000000000000000000000000000000000000']));
   const fx = baseFixture('tna-rv11-codex-stale-trust-', (dir, home) => installCodexFixture(home, { trustedHashes: staleHashes }));
+  // Read-side doctrine first: before any installer run, a stale trusted_hash
+  // must grade as not-active — the doctor path never converges anything.
+  const preRows = preRowsFor(fx, 'codex');
+  const preFloor = preRows.find((r) => r.key === 'floor');
+  check('RV11d a trusted_hash that does not match the current normalized hook definition is not active',
+    preFloor?.state !== 'active' && /hash|modified|stale|current/i.test(preFloor?.reason || ''),
+    JSON.stringify(preFloor));
   const install = runOnboarding(fx);
   check('RV11c fixture install for stale Codex trust exits 0', install.status === 0, `${install.stdout ?? ''}${install.stderr ?? ''}`.slice(-300));
+  // Installer doctrine since F6 (2026-12-16): convergence persists correct hook
+  // trust for the byte-current payload — stale entries are healed, disclosed in
+  // the installer output; the operator disable path is enabled=false, which the
+  // writer preserves.
   const rows = rowsFor(fx, 'codex');
   const floor = rows.find((r) => r.key === 'floor');
-  check('RV11d a trusted_hash that does not match the current normalized hook definition is not active',
-    floor?.state !== 'active' && /hash|modified|stale|current/i.test(floor?.reason || ''),
-    JSON.stringify(floor));
+  check('RV11e onboarding convergence heals stale hook trust for the byte-current payload',
+    floor?.state === 'active' && /hook trust/i.test(`${install.stdout ?? ''}${install.stderr ?? ''}`),
+    JSON.stringify({ floor, out: `${install.stdout ?? ''}${install.stderr ?? ''}`.slice(-200) }));
   rmSync(fx.dir, { recursive: true, force: true });
 }
 
@@ -104,13 +118,20 @@ const check = (label, cond, detail = '') => {
     'pre_tool_use:0:0': 'sha256:0000000000000000000000000000000000000000000000000000000000000000',
   };
   const fx = baseFixture('tna-rv14-codex-per-handler-', (dir, home) => installCodexFixture(home, { trustedHashes: mixedHashes }));
+  // Read-side doctrine first: trust grading is per handler before any installer
+  // run — one valid key must not launder a stale sibling.
+  const preRows = preRowsFor(fx, 'codex');
+  const preStates = Object.fromEntries(preRows.map((r) => [r.key, r.state]));
+  const preVeto = preRows.find((r) => r.key === 'veto');
+  check('RV14b a valid SessionStart trust does not launder a stale PreToolUse trust',
+    preStates.floor === 'active' && preStates.veto !== 'active' && /stale|current normalized/i.test(preVeto?.reason || ''),
+    JSON.stringify(preRows));
   const install = runOnboarding(fx);
   check('RV14a fixture install for mixed Codex trust exits 0', install.status === 0, `${install.stdout ?? ''}${install.stderr ?? ''}`.slice(-300));
   const rows = rowsFor(fx, 'codex');
   const states = Object.fromEntries(rows.map((r) => [r.key, r.state]));
-  const veto = rows.find((r) => r.key === 'veto');
-  check('RV14b a valid SessionStart trust does not launder a stale PreToolUse trust',
-    states.floor === 'active' && states.veto !== 'active' && /stale|current normalized/i.test(veto?.reason || ''),
+  check('RV14c onboarding convergence heals the stale handler trust alongside the valid one',
+    states.floor === 'active' && states.veto === 'active',
     JSON.stringify(rows));
   rmSync(fx.dir, { recursive: true, force: true });
 }

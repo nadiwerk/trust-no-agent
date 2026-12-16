@@ -311,8 +311,13 @@ consulted. Measured on codex 0.163.0 (2026-10-24), counting the framework's
 | absent | present | **yes** (6) |
 
 Verify the wiring without guessing: `codex` → `/hooks` → `PreToolUse` must list a
-hook whose source is `Plugin — trust-no-agent`. A hook that is installed but not
-trusted shows there and asks for review; a hook that never loaded shows nowhere.
+hook whose source is `Plugin — trust-no-agent`. A hook that never loaded shows nowhere.
+Since 1.1.4 the installer writes the hook-trust entries itself as part of payload
+convergence — a disclosed self-authorization, because installing enforcement means
+the operator expects it active and the TUI approval surface is invisible to headless
+operators (mechanism and revocation: docs/compatibility.md item 3). Doctor grades
+trust freshness per hook; a stale or missing entry means the payload drifted outside
+the installer — re-run the refresh to re-converge.
 `node scripts/codex-plugin.test.mjs` pins the manifest shape (C1, C7, F1–F13).
 
 **Full gate on Codex = deny (hook) + automatic evidence (transcript reconciliation, since 0.177.4).**

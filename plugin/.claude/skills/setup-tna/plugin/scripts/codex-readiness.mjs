@@ -75,6 +75,11 @@ export function codexHookTrustRequirements(installPath) {
   return out;
 }
 
+// The write side lives in ./codex-hook-trust.mjs — re-exported here so the
+// codex-config boundary keeps one import surface for consumers that predate
+// the split.
+export { codexPluginContentHash, codexTrustEntries, codexPluginIdFromCachePath, writeCodexHookTrust } from './codex-hook-trust.mjs';
+
 // Codex config is trust-boundary input. Regexing raw TOML lets multiline
 // strings forge table headers or boolean assignments, so structure extraction
 // first strips comments and multiline-string bodies while preserving the

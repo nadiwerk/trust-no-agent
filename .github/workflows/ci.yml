@@ -251,6 +251,8 @@ jobs:
         run: node scripts/plugin.test.mjs
       - name: Codex plugin payload guard
         run: node scripts/codex-plugin.test.mjs
+      - name: Codex hook-trust writer pins (F6)
+        run: node scripts/codex-hook-trust.test.mjs
       - name: Marketplace + Copilot payload
         run: node scripts/marketplace-copilot.test.mjs
       - name: File token budget guard
