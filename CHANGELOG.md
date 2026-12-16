@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.5] - 2026-12-16
+
+Four-harness parity and hygiene release: the post-1.1.4 batch closes the
+functional gaps found in the Devin, Droid, and OpenCode adapters, hardens the
+unattended approval path, and discharges the paydown debt named in v1.1.4.
+Security invariants are unchanged.
+
+### Added
+
+- **Devin hook wiring and composition detection (01).** `hook-composition.mjs` now scans the Devin CLI `plugins_cache` manifests, so the canonical-overlay double-fire (user config plus cached plugin hooks, measured live as a duplicated discipline floor and duplicated skill recommendation) is reported with exact repair paths instead of a false PASS. `veto-hooks/devin` resolves `orchestrator-brief` and `roast-first` from the TNA plugin payload (TNA first, project second) and no longer skips them silently in adopter projects; `roast-first` gains cwd injection. `planDevinConfig` wires the delegation brief, roast-first, and post-compaction reinjection behind consent keys.
+- **OpenCode resume brief (03).** Session start now injects a ledger RESUME BRIEF (last entry title, Next/Open, standing goals) alongside the discipline floor, implemented zero-dependency in `reinjection.mjs`.
+- **Droid delegation gate (02).** `droid.hooks.json` gains the orchestrator-brief gate, matching the canonical hook set.
+
+### Fixed
+
+- **Droid done-gate fail-open (02).** `normalizeTranscript` now accepts Droid's JSONL shape (`type:'message'` plus `message.role`); it previously failed open on every Droid transcript. `tool_result` and empty user carriers no longer reset the evidence turn boundary, and `EVIDENCE_TOOLS` gains `execute` for Droid shell calls.
+- **Unattended self-approval hole (05).** `record-approval` now requires operator separation: an interactive TTY, the explicit `TNA_OPERATOR_APPROVAL=1` override, or a valid `.trust/automation.json` unattended scope. The measured hole is closed — an unattended agent could read its own denial, prepare and record an approval for itself in the same shell, and land the commit. Denial text no longer teaches the self-record path.
+- **Stale skill-count prose.** Copilot, Claude, and GitHub marketplace manifests now say 10 discipline skills instead of fourteen; the generic staleness pin covers all three files.
+- **`sync-payloads` two-pass ordering.** Mirrors are repaired before payload roots are copied, with a bounded convergence loop. One `--write` pass now yields byte-exact convergence instead of leaving `.opencode` mirrors one generation stale; mirror repairs also create missing target directories.
+- **Stale plugin caches surfaced (04).** Doctor detects coexisting stale trust-no-agent versions in the Devin `plugins_cache` and names the exact directories, without deleting them.
+
+### Changed
+
+- **Whale paydown.** The three files still pinned over the file-budget ceiling are now thin entrypoints plus lanes, following the gate-hook precedent: `orchestrator-brief.mjs` 6,538 to ~1,358 tokens, `action-gate.mjs` 12,292 to ~2,396, `doctor.mjs` 12,193 to ~1,312. Behavioral identity was diffed against the monoliths on CLI probes and host-state fixtures; the lane files are wired through the payload map and gate runtime.
+- **Payload closure.** `orchestrator-brief` joins the distributed payload map, closing a payload-closure gap that only appeared after distribution.
+
+### Upgrade notes — v1.1.4 → v1.1.5
+
+Re-run the installer (`node plugin/scripts/onboarding.mjs --refresh`) to converge payloads and lane files on every harness. Stale versioned plugin caches are safe to remove after the refreshed version reports healthy; doctor names them but never deletes them. No consent or ledger migration; approvals remain exact-command one-shot short-TTL.
+
 ## [1.1.4] - 2026-12-16
 
 Security-readiness release closing the 30-finding cross-harness enforcement audit
@@ -2315,7 +2345,8 @@ is pinned by a test that was observed failing before the fix.
   git hooks, CI, and full docs (design, philosophy, installation,
   compatibility, rule-inheritance, per-skill pages).
 
-[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.4...HEAD
+[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.5...HEAD
+[1.1.5]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.1...v1.1.2
