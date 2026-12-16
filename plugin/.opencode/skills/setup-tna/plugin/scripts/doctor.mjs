@@ -38,7 +38,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { checkStarve, checkStale, DEFAULT_GRACE_DAYS } from './corrective-tier.mjs';
 import { scanHookComposition, defaultCompositionInputs, formatCompositionFinding } from './hook-composition.mjs';
-import { hookVerdict, repositoryHookCoverageVerdict, pickLedgerPath, blindSpotWarning, gateVerdict, manifestVerdict, overlayVerdict, grandfatherVerdict, payloadDriftVerdict, installedPluginVerdict, shimHookVerdict, collectPayloadPairs, extractHookTargets, hookTargetVerdict, floorVerdict, resolveFloor, ROUTER_CANDIDATES, resolveHooksDir } from './doctor-checks.mjs';
+import { hookVerdict, repositoryHookCoverageVerdict, pickLedgerPath, blindSpotWarning, gateVerdict, manifestVerdict, overlayVerdict, grandfatherVerdict, payloadDriftVerdict, installedPluginVerdict, shimHookVerdict, collectPayloadPairs, extractHookTargets, hookTargetVerdict, floorVerdict, resolveFloor, ROUTER_CANDIDATES, resolveHooksDir, enforcementBeaconVerdict } from './doctor-checks.mjs';
 import { loadPins, matchPin, pinExpired } from './known-failures.mjs';
 import { parseStamp } from './onboarding.mjs';
 // The hook module is imported LAZILY (see the G hook-load section below): a
@@ -479,6 +479,21 @@ if (!existsSync(trust)) {
     try { execFileSync('git', ['rev-parse', '--git-dir'], { cwd, encoding: 'utf8' }); fail('.trust/ exists but is NOT gitignored — add .trust/ to .gitignore (private ledger)'); }
     catch { warn('not inside a git repo — cannot verify .trust/ is gitignored'); }
   }
+}
+
+// ---- C4b. enforcement-liveness beacon (F26 detector) ----
+// gate-hook writes .trust/tna-enforcement-alive.json at every SessionStart
+// since 1.1.4. A project whose ledger exists with no beacon either ran before
+// the detector or ran with enforcement silently inert — the non-reproducing
+// droid cold-start anomaly given a recurrence surface. WARN only: the beacon
+// is observability, never installation proof.
+{
+  const beaconPath = join(trust, 'tna-enforcement-alive.json');
+  let beaconTs = null;
+  try { beaconTs = JSON.parse(readFileSync(beaconPath, 'utf8'))?.ts ?? null; } catch { beaconTs = null; }
+  const verdict = enforcementBeaconVerdict({ beaconExists: existsSync(beaconPath), beaconTs, ledgerExists: Boolean(ledgerPath) });
+  if (verdict?.level === 'warn') warn(verdict.message);
+  else if (verdict?.level === 'pass') pass(verdict.message);
 }
 
 // ---- C5. corrective tier enforced (grace, then hard) ----

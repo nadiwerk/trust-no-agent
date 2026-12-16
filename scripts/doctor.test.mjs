@@ -1092,5 +1092,18 @@ exec node scripts/tna-ci.mjs`;
 }
 
 
+// ---- Enforcement-liveness beacon verdict (F26 detector surfacing) ----
+{
+  const { enforcementBeaconVerdict } = await import('./doctor-checks.mjs');
+  check('EB1 no beacon and no ledger is silent', enforcementBeaconVerdict({ beaconExists: false, ledgerExists: false }) === null);
+  const missing = enforcementBeaconVerdict({ beaconExists: false, ledgerExists: true });
+  check('EB2 ledger without any beacon warns — the F26 window', missing?.level === 'warn' && /beacon/i.test(missing?.message ?? ''), JSON.stringify(missing));
+  check('EB3 the warning carries the honest ambiguity (pre-beacon era possible)', /1\.1\.4|predate|before/i.test(missing?.message ?? ''), missing?.message);
+  const fresh = enforcementBeaconVerdict({ beaconExists: true, beaconTs: new Date().toISOString(), ledgerExists: true });
+  check('EB4 a present beacon passes with its age', fresh?.level === 'pass' && /beacon/i.test(fresh?.message ?? ''), JSON.stringify(fresh));
+  const ancient = enforcementBeaconVerdict({ beaconExists: true, beaconTs: '2020-01-01T00:00:00Z', ledgerExists: true });
+  check('EB5 a stale beacon still passes but names the age', ancient?.level === 'pass' && /2020|ago|last/i.test(ancient?.message ?? ''), JSON.stringify(ancient));
+}
+
 if (failures) { console.error(`nFAIL: ${failures} expectation(s) broken.`); process.exit(1); }
 console.log('\nOK: doctor checks behave as specified (C5/C5b + K/M + O/P/Q + C13 + C14 + C15 + T02 + T05).');

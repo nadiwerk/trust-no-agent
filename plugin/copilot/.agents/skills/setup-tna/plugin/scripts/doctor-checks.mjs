@@ -143,6 +143,28 @@ export function hookVerdict({ mode, hooksPath, hasPre, hasMsg, preRunnable = has
  *
  * @returns {{path: string|null, shadowed: string|null}}
  */
+/**
+ * Enforcement-liveness beacon surfacing (F26 detector, 2026-12-16). The beacon
+ * (.trust/tna-enforcement-alive.json) is written by gate-hook on SessionStart —
+ * a project whose ledger shows activity but carries no beacon either ran all
+ * its sessions before the beacon existed (1.1.4) or ran them with enforcement
+ * silently inert, which is the un reproducible droid cold-start anomaly made
+ * visible. The verdict cannot distinguish the two — the message says both.
+ * Direction care: ledger activity AFTER a beacon is the healthy order (beacon
+ * at session start, ledger at close), so only total absence is a signal.
+ */
+export function enforcementBeaconVerdict({ beaconExists = false, beaconTs = null, ledgerExists = false } = {}) {
+  if (!beaconExists && !ledgerExists) return null;
+  if (!beaconExists) {
+    return {
+      level: 'warn',
+      message: 'no enforcement-liveness beacon in .trust — sessions here either predate 1.1.4 (the beacon did not exist) or ran with enforcement silently inert, the F26 cold-start window; a fresh session on the current install writes one at SessionStart — its continued absence is the anomaly made visible',
+    };
+  }
+  const age = beaconTs ? `last signal ${beaconTs}` : 'timestamp unreadable';
+  return { level: 'pass', message: `enforcement-liveness beacon present (${age})` };
+}
+
 export function pickLedgerPath({ hasTrustLedger, hasRootLedger }) {
   if (hasTrustLedger && hasRootLedger) return { path: '.trust/progress.txt', shadowed: 'progress.txt' };
   if (hasTrustLedger) return { path: '.trust/progress.txt', shadowed: null };

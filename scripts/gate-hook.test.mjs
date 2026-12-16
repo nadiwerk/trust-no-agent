@@ -172,6 +172,49 @@ const run = (stdin, env) => {
     r.status === 0, 'exit=' + r.status + ' ' + out.slice(0, 200));
 }
 
+// ---- ENF. SessionStart writes the enforcement-liveness beacon (F26) ----
+// The droid first-session bypass anomaly (2026-12-15) was never reproducible —
+// the suspected failure mode is cold-start hooks not firing at all, which by
+// construction leaves no evidence of itself. The beacon is the recurrence
+// detector: every SessionStart refreshes .trust/tna-enforcement-alive.json, so
+// post-hoc audit can correlate project activity against enforcement presence.
+// Harness-agnostic, never blocks, never breaks the floor emission.
+{
+  const dir = mkdtempSync(join(tmpdir(), 'tna-enf-beacon-'));
+  const cleanEnv = { ...process.env };
+  delete cleanEnv.DEVIN_PROJECT_DIR;
+  const { code, stdout } = run(JSON.stringify({ hook_event_name: 'SessionStart', cwd: dir }), cleanEnv);
+  const beaconPath = join(dir, '.trust', 'tna-enforcement-alive.json');
+  check('ENF1 SessionStart writes the enforcement-alive beacon', existsSync(beaconPath));
+  let beacon = null;
+  try { beacon = JSON.parse(readFileSync(beaconPath, 'utf8')); } catch { /* reported below */ }
+  check('ENF2 beacon carries ts and event', typeof beacon?.ts === 'string' && beacon?.event === 'SessionStart', JSON.stringify(beacon));
+  check('ENF3 beacon ts parses as a recent timestamp', Number.isFinite(Date.parse(beacon?.ts ?? '')) && Math.abs(Date.now() - Date.parse(beacon?.ts ?? 0)) < 60000);
+  check('ENF4 the floor emission is undisturbed by the beacon write', code === 0 && /hookSpecificOutput/.test(stdout), `exit=${code}`);
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  // A colliding .trust FILE makes the beacon write fail — the hook must still
+  // exit 0 and emit the floor. Fail-open beats observability.
+  const dir = mkdtempSync(join(tmpdir(), 'tna-enf-beacon-blocked-'));
+  writeFileSync(join(dir, '.trust'), 'not a directory');
+  const cleanEnv2 = { ...process.env };
+  delete cleanEnv2.DEVIN_PROJECT_DIR;
+  const { code, stdout } = run(JSON.stringify({ hook_event_name: 'SessionStart', cwd: dir }), cleanEnv2);
+  check('ENF5 unwritable beacon path never breaks SessionStart', code === 0 && /hookSpecificOutput/.test(stdout), `exit=${code}`);
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  // PreToolUse/PostToolUse do not write the beacon — it is a session-start
+  // signal, not per-tool noise.
+  const dir = mkdtempSync(join(tmpdir(), 'tna-enf-beacon-scope-'));
+  const cleanEnv3 = { ...process.env };
+  delete cleanEnv3.DEVIN_PROJECT_DIR;
+  run(JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt: 'ganti nama variabel', cwd: dir }), cleanEnv3);
+  check('ENF6 non-SessionStart events do not write the beacon', !existsSync(join(dir, '.trust', 'tna-enforcement-alive.json')));
+  rmSync(dir, { recursive: true, force: true });
+}
+
 console.log(failures ? `\nFAIL: ${failures} expectation(s) broken.` : '\nAll gate-hook expectations hold.');
 
 // ---- H. PreToolUse veto (hardening-general 04/AC2-AC3) ----

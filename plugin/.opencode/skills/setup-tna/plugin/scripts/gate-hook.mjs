@@ -351,6 +351,29 @@ let formatRecommendations = null;
  * regardless of which harness the session rides. Never throws: admission is
  * never broken by the obligation layer.
  */
+/**
+ * Enforcement-liveness beacon (F26, 2026-12-16). The droid first-session
+ * ledger-overwrite anomaly was never reproducible — the suspected failure mode
+ * is cold-start hooks not firing at all, which by construction leaves no
+ * evidence of itself. This beacon is the recurrence detector: SessionStart
+ * refreshes it, so post-hoc audit can correlate project activity against
+ * enforcement presence. Harness-agnostic, fire-and-forget: the write must
+ * never break the floor, the session, or the hook — fail-open beats
+ * observability, always.
+ */
+function writeEnforcementBeacon(cwd, event, payload) {
+  try {
+    const project = process.env.DEVIN_PROJECT_DIR || cwd || process.cwd();
+    const dir = join(project, '.trust');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'tna-enforcement-alive.json'), JSON.stringify({
+      ts: new Date().toISOString(),
+      event,
+      source: typeof payload?.source === 'string' ? payload.source : undefined,
+    }) + '\n');
+  } catch { /* observability never outranks the session */ }
+}
+
 function stampDoneObligation(cwd, domains) {
   try {
     const project = process.env.DEVIN_PROJECT_DIR || cwd || process.cwd();
@@ -637,6 +660,7 @@ async function main() {  // Opt-in reporting path: the harness never passes --se
       // common output fields only. The old `|| event === 'PostCompact'` branch
       // emitted JSON that both harnesses dropped — a hook that ran and did
       // nothing, which reads exactly like a hook that worked.
+      writeEnforcementBeacon(cwdFor(payload), event, payload);
       if (!consent || consent.components.floor !== false) emit(event, buildSessionStartContext());
     } else if (event === 'PreToolUse') {
       // Fast path: mayGatePreTool is a strict superset of the gated-action
