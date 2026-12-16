@@ -102,6 +102,7 @@ const PAYLOAD_MAP = [
   // installed veto that never fires (2026-11-24 audit). scripts/reinject.mjs
   // is devin's floor target.
   ['plugin/scripts/gate-hook.mjs', join(ROOT, 'scripts', 'gate-hook.mjs')],
+  ['plugin/scripts/orchestrator-brief.mjs', join(ROOT, 'scripts', 'orchestrator-brief.mjs')],
   // The F29 lane split: the entrypoint's extraction products travel with it —
   // a lane missing from the payload is the same failure as a missing verdict
   // module (the closure hole class measured 2026-12-04).

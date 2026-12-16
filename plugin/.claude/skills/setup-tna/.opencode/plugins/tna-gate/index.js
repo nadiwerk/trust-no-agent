@@ -43,10 +43,11 @@ import { decideBeforeWith, logVeto, logVetoWith, observeAfterWith } from './tna-
 import { recordApproval, readApprovals } from './action-approval.mjs';
 import { doneGateVerdict } from './done-gate.mjs';
 import { stackSkillsForPrompt, mergeStackSkills } from './stack-select.mjs';
-import { buildFloorFromRouter, resolveRouterDir } from './reinjection.mjs';
+import { buildFloorFromRouter, buildResumeBriefFromDir, resolveRouterDir } from './reinjection.mjs';
 import { delegateVerdict } from './delegation-gate.mjs';
 import { createRequire } from 'node:module';
-import { readFileSync, existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decoratePrompt, promptGateVerdict } from './prompt-gate.mjs';
@@ -56,6 +57,7 @@ import { restorePlan } from './restore-guard.mjs';
 import { sizeVerdict } from './agents-size.mjs';
 import { compressToolResult } from './output-trim-hook.mjs';
 import { makeStore } from './tna-store.mjs';
+import { roastFirstVerdict, gitEnvWithoutHookState } from './roast-first.mjs';
 
 const require_ = createRequire(import.meta.url);
 let outputTrim = null;
@@ -65,6 +67,53 @@ try {
   outputTrimCfg = require_('./output-trim/output-trim-config.js'); // flag/mode/state-dir semantics
 } catch {
   outputTrim = null; // compressor absent -> no compression, never break the pipeline
+}
+
+const SHELL_TOOLS = new Set(['bash', 'shell', 'exec', 'powershell']);
+const GIT_COMMIT_RE = /\bgit\s+(?:-[a-zA-Z]\S*\s+)*commit\b/;
+const ROAST_FIRST_STATE_MAX = 64;
+
+function readJsonFile(path, fallback) {
+  try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return fallback; }
+}
+
+/**
+ * Evaluate roast-first for one shell command. Returns null for every inert or
+ * fail-open case; a non-null return means the first attempt at this staged
+ * fileset must be denied. State is persisted before the caller throws so the
+ * identical retry reaches the ordinary evidence gate.
+ */
+function roastFirstCheck(directory, command) {
+  try {
+    if (!GIT_COMMIT_RE.test(command)) return null;
+    const config = readJsonFile(join(directory, '.trust', 'roast-first.json'), null);
+    const churnSources = Array.isArray(config?.churnSources) ? config.churnSources : [];
+    if (!churnSources.length) return null;
+
+    const staged = spawnSync('git', ['-C', directory, 'diff', '--cached', '--name-only'], {
+      encoding: 'utf8', env: gitEnvWithoutHookState(),
+    });
+    if (staged.status !== 0) return null;
+    const stagedFiles = String(staged.stdout ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
+    if (!stagedFiles.length) return null;
+
+    const statePath = join(directory, '.trust', 'roast-first-state.json');
+    const state = readJsonFile(statePath, { fingerprints: [] });
+    const seenFingerprints = Array.isArray(state.fingerprints) ? state.fingerprints : [];
+    const verdict = roastFirstVerdict({ stagedFiles, churnSources, seenFingerprints });
+    if (!verdict.block) return null;
+
+    try {
+      state.fingerprints = [verdict.fingerprint, ...seenFingerprints].slice(0, ROAST_FIRST_STATE_MAX);
+      mkdirSync(join(directory, '.trust'), { recursive: true });
+      writeFileSync(statePath, JSON.stringify(state, null, 2));
+    } catch {
+      return null; // fail-open: unpersisted state would make the retry wedge
+    }
+    return verdict;
+  } catch {
+    return null;
+  }
 }
 
 const RESTORE_PAIRS = [
@@ -151,6 +200,22 @@ export default {
             command: String(args.description ?? ''),
           });
           throw new Error(`[tna-gate] ${dv.reason}`);
+        }
+
+        // Roast-first runs before the evidence veto: a measured churn-source
+        // commit must stop for review even when evidence/sign-off are also
+        // missing. Everything in the check is fail-open; only a returned
+        // first-attempt verdict blocks, and its fingerprint is already
+        // persisted so the identical retry passes this layer.
+        const rf = SHELL_TOOLS.has(tool) ? roastFirstCheck(directory, String(args.command ?? '')) : null;
+        if (rf) {
+          await logVetoWith(store, {
+            harness: 'opencode-stable-roast-first',
+            tool,
+            command: String(args.command ?? ''),
+          });
+          const matched = rf.matched.slice(0, 3).join(', ') + (rf.matched.length > 3 ? ` +${rf.matched.length - 3} more` : '');
+          throw new Error(`[tna-gate] roast-first: this commit touches measured churn sources (${matched}) — run roast-my-code BEFORE committing, not after. An identical retry is allowed; whether you reviewed is your accountability.`);
         }
 
         const v = await decideBeforeWith(store, { tool, args, cwd: directory });
@@ -280,6 +345,14 @@ export default {
             return;
           }
           output.system.push(floor);
+          try {
+            const brief = buildResumeBriefFromDir(directory);
+            if (brief && !output.system.some((entry) => typeof entry === 'string' && entry.includes('RESUME BRIEF'))) {
+              output.system.push(brief);
+            }
+          } catch {
+            /* resume-brief injection is additive context, never a session failure */
+          }
           if (sessionID) sessionsFloored.add(sessionID);
         } catch {
           /* floor injection never breaks the session */

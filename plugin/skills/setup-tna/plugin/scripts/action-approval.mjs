@@ -405,7 +405,7 @@ export function validateIn(data, { hit, command, target, now = new Date() }) {
   const entry = data?.requests?.[fingerprint];
   if (!entry) return { valid: false, fingerprint, reason: 'no approval matches this exact action and state — run --prepare-approval again' };
   if (entry.status === 'consumed') return { valid: false, fingerprint, reason: 'approval already consumed (one-shot) — re-prepare for a new attempt' };
-  if (entry.status !== 'approved') return { valid: false, fingerprint, reason: `approval is ${entry.status}, not approved — reply exactly TNA-APPROVE ${fingerprint} or run --record-approval` };
+  if (entry.status !== 'approved') return { valid: false, fingerprint, reason: `approval is ${entry.status}, not approved — reply exactly TNA-APPROVE ${fingerprint}` };
   const temporal = temporalValidity(entry, now);
   if (!temporal.ok) return { valid: false, fingerprint, reason: temporal.reason };
   return { valid: true, fingerprint };

@@ -68,6 +68,8 @@ export function transformPayload(target, payload) {
       prompt: typeof input.task === 'string' ? input.task : '',
       description: typeof input.title === 'string' ? input.title : '',
     };
+  } else if (target === 'roast-first') {
+    if (typeof p.cwd !== 'string' || !p.cwd) p.cwd = PROJECT;
   } else if (target === 'gate-hook') {
     // Devin's live payloads carry no cwd (measured 2026-11-24: live denials
     // left no gate-log entries and a commit into an evidence-less target
@@ -142,7 +144,10 @@ export const TARGETS = Object.freeze({
   'done-gate': { argv: [process.execPath, join(TNA, 'plugin', 'scripts', 'done-gate-devin.mjs')], stdin: 'payload' },
   'reinject': { argv: [process.execPath, join(TNA, 'scripts', 'reinject.mjs')], stdin: 'none', wrapContext: true, routerArgs: true },
   'orchestrator-brief': {
-    argv: [process.execPath, join(PROJECT, 'scripts', 'orchestrator-brief.mjs'), '--pretool'], stdin: 'payload',
+    argv: [process.execPath, firstExisting([join(TNA, 'plugin', 'scripts', 'orchestrator-brief.mjs'), join(PROJECT, 'scripts', 'orchestrator-brief.mjs')]), '--pretool'], stdin: 'payload',
+  },
+  'roast-first': {
+    argv: [process.execPath, firstExisting([join(TNA, 'plugin', 'scripts', 'roast-first.mjs'), join(PROJECT, 'scripts', 'roast-first.mjs')])], stdin: 'payload',
   },
   'sentinel': { argv: [process.execPath, join(PROJECT, 'scripts', 'sentinel-guard.mjs'), '--hook'], stdin: 'none' },
   'impeccable': {

@@ -37,7 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { checkStarve, checkStale, DEFAULT_GRACE_DAYS } from './corrective-tier.mjs';
-import { scanHookComposition, defaultCompositionInputs, formatCompositionFinding } from './hook-composition.mjs';
+import { scanHookComposition, scanStaleDevinPluginCaches, defaultCompositionInputs, formatCompositionFinding } from './hook-composition.mjs';
 import { hookVerdict, repositoryHookCoverageVerdict, pickLedgerPath, blindSpotWarning, gateVerdict, manifestVerdict, overlayVerdict, grandfatherVerdict, payloadDriftVerdict, installedPluginVerdict, shimHookVerdict, collectPayloadPairs, extractHookTargets, hookTargetVerdict, floorVerdict, resolveFloor, ROUTER_CANDIDATES, resolveHooksDir, enforcementBeaconVerdict } from './doctor-checks.mjs';
 import { loadPins, matchPin, pinExpired } from './known-failures.mjs';
 import { parseStamp } from './onboarding.mjs';
@@ -299,6 +299,10 @@ try {
   for (const f of intentional) pass(formatCompositionFinding(f));
   if (findings.length === 0) pass('hook composition: single approval-consuming owner per event');
   else if (consuming.length === 0) pass(`hook composition: no approval-consuming overlap (${intentional.length} intentional composition(s))`);
+
+  for (const stale of scanStaleDevinPluginCaches()) {
+    warn(`devin plugins_cache: stale trust-no-agent versions coexist under ${stale.pluginDir} (newest ${stale.newest.version}). Repair: ${stale.repair}`);
+  }
 }
 
 // ---- C8. mandatory-gate: the mechanical boundary of MANDATORY routing ----

@@ -62,3 +62,71 @@ export function resolveRouterDir(sessionDirectory) {
   if (typeof env === 'string' && env.trim() !== '') return env;
   return typeof sessionDirectory === 'string' ? sessionDirectory : '';
 }
+
+/**
+ * Compact session-start resume brief for the stable-line system transform.
+ * Zero external dependencies by design: the opencode plugin must stay a
+ * self-contained tree, so this intentionally does not import doctor-checks.
+ *
+ * Ledger resolution: prefer `.trust/progress.txt`, then root `progress.txt`;
+ * the first existing non-empty file wins. Newest means the last `## ` heading.
+ * `Open`/`Next` are recognized in the ledger's bold-block shape and as inline
+ * `Open:`/`Next:` lines. `.trust/goals.md` contributes its first five
+ * non-empty lines when present. Every absence degrades to '' or omission.
+ */
+export function buildResumeBriefFromDir(projectDir) {
+  if (typeof projectDir !== 'string' || projectDir.trim() === '') return '';
+  try {
+    const read = (path) => { try { return readFileSync(path, 'utf8'); } catch { return ''; } };
+    const ledgerText = [join(projectDir, '.trust', 'progress.txt'), join(projectDir, 'progress.txt')]
+      .map(read)
+      .find((text) => text.trim()) ?? '';
+    if (!ledgerText) return '';
+
+    const lines = ledgerText.split('\n');
+    let headIndex = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (/^##\s+/.test(lines[i])) headIndex = i;
+    }
+    if (headIndex < 0) return '';
+    const title = lines[headIndex].trim();
+    const body = lines.slice(headIndex + 1);
+
+    const section = (name) => {
+      const inlinePrefix = `${name}:`;
+      for (let i = 0; i < body.length; i++) {
+        const trimmed = body[i].trim();
+        if (trimmed.startsWith(inlinePrefix)) return trimmed.slice(inlinePrefix.length).trim();
+        if (trimmed !== `**${name}**`) continue;
+        const collected = [];
+        for (let j = i + 1; j < body.length; j++) {
+          const line = body[j].trim();
+          if (line.startsWith('**') || line.startsWith('##')) break;
+          if (!line && collected.length) break;
+          if (line) collected.push(line);
+        }
+        return collected.join('\n');
+      }
+      return '';
+    };
+
+    const parts = [
+      'RESUME BRIEF (session-start — forward pointers):',
+      `Last entry: ${title}`,
+    ];
+    const next = section('Next');
+    const open = section('Open');
+    if (next) parts.push(`Next: ${next}`);
+    if (open) parts.push(`Open: ${open}`);
+
+    const goals = read(join(projectDir, '.trust', 'goals.md'))
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .slice(0, 5);
+    if (goals.length) parts.push(`Standing goals:\n${goals.join('\n')}`);
+    return parts.join('\n');
+  } catch {
+    return '';
+  }
+}

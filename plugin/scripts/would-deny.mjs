@@ -118,9 +118,34 @@ export function prepareApprovalCli(command, { cwd = process.cwd() } = {}) {
   };
 }
 
+/**
+ * Operator-separated approval channel check. The artifact is agent-writable,
+ * so the manual record path is meaningful only when the operator has a
+ * channel the agent cannot mint inside the same unattended shell.
+ */
+export function hasOperatorApprovalChannel({ root, isTTY = false, env = process.env } = {}) {
+  if (isTTY === true) return true;
+  if (env?.TNA_OPERATOR_APPROVAL === '1') return true;
+  try {
+    const automation = JSON.parse(readFileSync(join(root, '.trust', 'automation.json'), 'utf8'));
+    return Boolean(
+      automation && typeof automation === 'object'
+      && automation.version === 1
+      && Array.isArray(automation.runs)
+      && automation.runs.length > 0,
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Manual approval channel: validate and mark approved inside the cwd-resolved artifact. */
-export function recordApprovalCli(fingerprint, { cwd = process.cwd() } = {}) {
-  return recordApproval(fingerprint, { root: resolve(cwd) });
+export function recordApprovalCli(fingerprint, { cwd = process.cwd(), isTTY = Boolean(process.stdin.isTTY), env = process.env } = {}) {
+  const root = resolve(cwd);
+  if (!hasOperatorApprovalChannel({ root, isTTY, env })) {
+    return { ok: false, reason: 'operator separation required: --record-approval is refused in a non-interactive shell — agents may not self-approve; ask the operator to reply TNA-APPROVE <fingerprint> in chat or run --record-approval from an interactive terminal' };
+  }
+  return recordApproval(fingerprint, { root });
 }
 
 // ---- CLI ----

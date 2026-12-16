@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // done-gate-claude.test.mjs — xwf-06 seam tests for the Claude Stop adapter.
 import { normalizeTranscript, stopVerdict } from './done-gate-claude.mjs';
+import { doneGateVerdict } from './done-gate.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -96,6 +97,73 @@ const noise = JSON.stringify({ type: 'cost-state', foo: 1 });
 {
   const r = spawnSync(process.execPath, ['scripts/done-gate-claude.mjs'], { input: 'not json at all', encoding: 'utf8' });
   check('C8 malformed payload fails open', r.status === 0 && !(r.stdout || '').trim(), `status=${r.status}`);
+}
+
+
+// ---- D-series: Droid session JSONL parity (ticket 02, measured Factory shape) ----
+const droidUser = (content) => JSON.stringify({ type: 'message', message: { role: 'user', content } });
+const droidAsst = (content) => JSON.stringify({ type: 'message', message: { role: 'assistant', content } });
+const droidHeader = JSON.stringify({ type: 'session_start', id: 'droid-session' });
+const droidText = (text) => [{ type: 'text', text }];
+
+// D1: a Droid completion claim with no Execute call in the turn blocks.
+{
+  const msgs = normalizeTranscript([
+    droidHeader,
+    droidUser(droidText('fix the parser')),
+    droidAsst(droidText('Done! All fixed.')),
+  ].join('\n'));
+  const v = stopVerdict(msgs);
+  check('D1 droid completion claim without a tool call blocks',
+    v.allow === false && /verification/i.test(v.reason), JSON.stringify({ v, msgs }).slice(0, 300));
+}
+
+// D2: Execute evidence survives tool_result and empty user carriers — those
+// carrier entries are not fresh human turns and must not reset the boundary.
+{
+  const msgs = normalizeTranscript([
+    droidHeader,
+    droidUser(droidText('fix the parser')),
+    droidAsst([{ type: 'tool_use', name: 'Execute' }]),
+    droidUser([{ type: 'tool_result', content: '3 passed' }]),
+    droidUser([]),
+    droidAsst(droidText('Done! All fixed.')),
+  ].join('\n'));
+  const v = stopVerdict(msgs);
+  check('D2a droid normalization preserves Execute as a tool and skips tool-result user carriers',
+    msgs.some((m) => m.type === 'assistant' && m.content?.some((b) => b.type === 'tool' && b.name === 'execute'))
+      && msgs.filter((m) => m.type === 'user').length === 1,
+    JSON.stringify(msgs));
+  check('D2b droid completion claim backed by Execute this turn allows',
+    v.allow === true, JSON.stringify(v));
+}
+
+// D3: a real text user prompt is a new turn, so earlier Execute evidence no
+// longer covers a later completion claim.
+{
+  const msgs = normalizeTranscript([
+    droidHeader,
+    droidUser(droidText('run the tests')),
+    droidAsst([{ type: 'tool_use', name: 'Execute' }]),
+    droidAsst(droidText('tests are green')),
+    droidUser(droidText('now fix the failure')),
+    droidAsst(droidText('Done! All fixed.')),
+  ].join('\n'));
+  const v = stopVerdict(msgs);
+  check('D3 droid Execute evidence from an earlier human turn does not satisfy the next turn',
+    v.allow === false, JSON.stringify({ v, msgs }).slice(0, 300));
+}
+
+// D4: the canonical done-gate table recognizes Droid's Execute tool as
+// evidence when a consumer uses doneGateVerdict directly.
+{
+  const v = doneGateVerdict([
+    { type: 'user', text: 'fix it' },
+    { type: 'assistant', content: [{ type: 'tool', name: 'execute' }] },
+    { type: 'assistant', content: [{ type: 'text', text: 'done' }] },
+  ]);
+  check('D4 canonical doneGateVerdict treats execute as evidence',
+    v.claim !== null && v.evidence === true, JSON.stringify(v));
 }
 
 console.log(fail ? `${fail} FAILURE(S)` : 'ALL PASS');

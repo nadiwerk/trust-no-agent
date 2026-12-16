@@ -455,5 +455,42 @@ const skills = canonicalSkills();
   check('K4 doctor FALLBACK_SKILLS includes setup-tna', fbNames.includes('setup-tna'), fbNames.join(', '));
 }
 
+
+// ---- M. Droid delegation-gate parity (ticket 02) ----
+// Droid consumes the flat event-map manifest. If the orchestrator brief gate
+// is missing here, delegations on Droid bypass the mechanical discipline-block
+// check that Claude and Codex already enforce.
+{
+  const doc = JSON.parse(readFileSync(join(PLUGIN, 'hooks', 'droid.hooks.json'), 'utf8'));
+  const pre = Array.isArray(doc.PreToolUse) ? doc.PreToolUse : [];
+  const hit = pre.find((g) => g?.matcher === 'Agent|Task|TaskCreate|Subagent');
+  const commands = (hit?.hooks ?? []).map((h) => String(h?.command ?? ''));
+  check('M1 droid.hooks.json wires orchestrator-brief --pretool for delegation tools',
+    commands.some((c) => c.includes('orchestrator-brief.mjs') && c.includes('--pretool') && c.includes('${CLAUDE_PLUGIN_ROOT}')),
+    JSON.stringify({ hit, commands }).slice(0, 300));
+}
+
+
+// ---- N. Manifest count hygiene across every shipped manifest (ticket 04) ----
+// The K pins cover the primary plugin manifests, but marketplace/copilot prose
+// ships through separate manifests. A stale count there is user-visible copy,
+// not harmless metadata.
+{
+  const staleCount = /\b(fourteen|14)\s+discipline\s+skills\b/i;
+  const manifestFiles = [
+    join(PLUGIN, 'plugin.json'),
+    join(PLUGIN, '.claude-plugin', 'plugin.json'),
+    join(PLUGIN, '.codex-plugin', 'plugin.json'),
+    join(PLUGIN, 'copilot', 'plugin.json'),
+    join(ROOT, '.claude-plugin', 'marketplace.json'),
+    join(ROOT, '.github', 'plugin', 'marketplace.json'),
+  ];
+  for (const f of manifestFiles) {
+    const rel = relative(ROOT, f).split('\\').join('/');
+    const text = readFileSync(f, 'utf8');
+    check(`N1 ${rel} carries no stale fourteen-count prose`, !staleCount.test(text), 'stale fourteen/14 discipline-skills count present');
+  }
+}
+
 console.log(failures ? `\nFAIL: ${failures} expectation(s) broken.` : '\nAll plugin-mirror expectations hold.');
 process.exit(failures ? 1 : 0);

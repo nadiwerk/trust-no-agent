@@ -393,6 +393,78 @@ if (mod) {
   rmSync(repo, { recursive: true, force: true });
 }
 
+// ---- O. operator separation for the manual record-approval channel (ticket 05) ----
+// The artifact itself is agent-writable, so --record-approval is meaningful
+// only when it arrives through an operator-separated channel: an interactive
+// terminal, an explicit operator shell, or a pre-authorized unattended scope.
+{
+  const wd = await import(pathToFileURL(join(ROOT, 'scripts', 'would-deny.mjs')).href);
+  const pending = (repo) => {
+    writeFileSync(join(repo, 'f.txt'), `two ${repo}\n`);
+    git(repo, ['add', 'f.txt']);
+    return mod.prepareApproval({ hit: 'git commit', command: 'git commit -m "wip"', target: repo });
+  };
+  const statusOf = (repo, fingerprint) => {
+    try { return JSON.parse(readFileSync(join(repo, '.trust', 'action-approvals.json'), 'utf8'))?.requests?.[fingerprint]?.status ?? ''; } catch { return ''; }
+  };
+
+  {
+    const repo = gitRepo();
+    const prep = pending(repo);
+    const r = wd.recordApprovalCli?.(prep.fingerprint, { cwd: repo, isTTY: false, env: {} });
+    check('O1 non-TTY recordApprovalCli refuses without an operator channel',
+      r?.ok === false && /operator separation required/.test(r?.reason ?? ''), JSON.stringify(r));
+    check('O2 refused non-TTY record leaves the approval pending',
+      statusOf(repo, prep.fingerprint) === 'pending', statusOf(repo, prep.fingerprint));
+    rmSync(repo, { recursive: true, force: true });
+  }
+
+  {
+    const repo = gitRepo();
+    const prep = pending(repo);
+    const env = { ...process.env };
+    delete env.TNA_OPERATOR_APPROVAL;
+    const r = spawnSync(process.execPath, [join(ROOT, 'scripts', 'would-deny.mjs'), '--record-approval', prep.fingerprint], {
+      cwd: repo, env, encoding: 'utf8',
+    });
+    check('O3 piped CLI record-approval exits 1 with operator-separation refusal',
+      r.status === 1 && /refused: operator separation required/.test(r.stderr ?? ''), JSON.stringify({ status: r.status, stdout: r.stdout, stderr: r.stderr }).slice(0, 500));
+    check('O4 piped CLI refusal leaves the approval pending',
+      statusOf(repo, prep.fingerprint) === 'pending', statusOf(repo, prep.fingerprint));
+    rmSync(repo, { recursive: true, force: true });
+  }
+
+  {
+    const repo = gitRepo();
+    mkdirSync(join(repo, '.trust'), { recursive: true });
+    writeFileSync(join(repo, '.trust', 'automation.json'), JSON.stringify({ version: 1, runs: [{ id: 'nightly' }] }));
+    const prep = pending(repo);
+    const r = wd.recordApprovalCli?.(prep.fingerprint, { cwd: repo, isTTY: false, env: {} });
+    check('O5 pre-authorized unattended scope permits non-TTY recordApprovalCli', r?.ok === true, JSON.stringify(r));
+    rmSync(repo, { recursive: true, force: true });
+  }
+
+  {
+    const repo = gitRepo();
+    const prep = pending(repo);
+    const r = wd.recordApprovalCli?.(prep.fingerprint, { cwd: repo, isTTY: true, env: {} });
+    check('O6 interactive TTY recordApprovalCli succeeds', r?.ok === true, JSON.stringify(r));
+    rmSync(repo, { recursive: true, force: true });
+  }
+
+  {
+    const { decideBefore } = await import(pathToFileURL(join(ROOT, 'scripts', 'tna-gate.mjs')).href);
+    const repo = gitRepo();
+    mkdirSync(join(repo, '.trust'), { recursive: true });
+    writeFileSync(join(repo, '.trust', 'tna-gate-state.json'), JSON.stringify({ testPassFresh: true, updatedAt: new Date().toISOString() }));
+    const prep = pending(repo);
+    const v = decideBefore({ dir: repo, tool: 'bash', args: { command: 'git commit -m "wip"' } });
+    check('O7 pending-approval denial teaches TNA-APPROVE, not agent self-record',
+      !v.reason?.includes('--record-approval') && v.reason?.includes(`TNA-APPROVE ${prep.fingerprint}`), v.reason);
+    rmSync(repo, { recursive: true, force: true });
+  }
+}
+
 // ---- N. incident regression: inherited GIT_* must never redirect a fixture ----
 // 2026-12-12: a fixture running under this repo's pre-commit hook inherited
 // GIT_DIR/GIT_INDEX_FILE, wrote the fixture identity into the real config,

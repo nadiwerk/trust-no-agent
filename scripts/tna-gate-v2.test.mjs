@@ -177,6 +177,91 @@ const throwsWith = async (fn) => {
     parts[0].text === 'what time is it in Tokyo', `${parts[0].text.length} chars`);
 }
 
+// ---- R. roast-first churn-source gate before the evidence veto ----
+{
+  const dir = freshDir();
+  const { mkdirSync, writeFileSync, existsSync, readFileSync } = await import('node:fs');
+  const { gitSpawn } = await import('./test-fixtures/hermetic-git.mjs');
+  for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) gitSpawn(args, { cwd: dir });
+  mkdirSync(join(dir, 'src'), { recursive: true });
+  writeFileSync(join(dir, 'src', 'churny.js'), 'export const x = 1;\n');
+  gitSpawn(['add', 'src/churny.js'], { cwd: dir });
+  mkdirSync(join(dir, '.trust'), { recursive: true });
+  writeFileSync(join(dir, '.trust', 'roast-first.json'), JSON.stringify({ churnSources: ['src/**'] }));
+
+  const hooks = await serverHooks(dir);
+  const first = await throwsWith(() => hooks['tool.execute.before'](
+    { tool: 'bash', sessionID: 's-roast', callID: 'r1' },
+    { args: { command: 'git commit -m "feat: churn"' } },
+  ));
+  check('R1 first commit touching a churn source throws roast-first',
+    typeof first === 'string' && first.includes('[tna-gate] roast-first:'), String(first));
+
+  const logPath = join(dir, '.trust', 'tna-gate-log.jsonl');
+  const entries = existsSync(logPath)
+    ? readFileSync(logPath, 'utf8').trim().split('\n').filter(Boolean).map((line) => { try { return JSON.parse(line); } catch { return {}; } })
+    : [];
+  check('R2 roast-first denial is logged with its own harness name',
+    entries.some((entry) => entry.harness === 'opencode-stable-roast-first'), JSON.stringify(entries).slice(0, 300));
+
+  const retry = await throwsWith(() => hooks['tool.execute.before'](
+    { tool: 'bash', sessionID: 's-roast', callID: 'r2' },
+    { args: { command: 'git commit -m "feat: churn"' } },
+  ));
+  check('R3 identical retry passes roast-first and reaches the evidence gate',
+    typeof retry === 'string' && !retry.includes('roast-first') && /evidence|sign-off/i.test(retry), String(retry));
+}
+
+// ---- I. session-start resume brief injection ----
+{
+  const dir = freshDir();
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  mkdirSync(join(dir, '.trust'), { recursive: true });
+  writeFileSync(join(dir, 'AGENTS.md'), 'Iron Laws test fixture\n');
+  writeFileSync(join(dir, 'WORKFLOW.md'), 'workflow fixture\n');
+  writeFileSync(join(dir, '.trust', 'progress.txt'), [
+    '## 2026-12-15 — older entry',
+    '',
+    '**Next**',
+    'old next step',
+    '',
+    '## 2026-12-16 — opencode parity ticket',
+    '',
+    '#### Receipt',
+    '',
+    '**Open**',
+    'docs contract still unchecked',
+    '',
+    '**Next**',
+    'wire roast-first and the resume brief',
+    '',
+  ].join('\n'));
+  const hooks = await serverHooks(dir);
+  const sys = { system: ['base system prompt'] };
+  await hooks['experimental.chat.system.transform']({ sessionID: 's-resume' }, sys);
+  const brief = sys.system.find((entry) => typeof entry === 'string' && entry.includes('RESUME BRIEF')) ?? '';
+  check('I1 session start injects a resume brief when the ledger exists', brief.length > 0, JSON.stringify(sys.system).slice(0, 300));
+  check('I2 resume brief carries the newest ledger title',
+    brief.includes('## 2026-12-16 — opencode parity ticket'), brief.slice(0, 240));
+  check('I3 resume brief carries the newest Next pointer',
+    /Next:/.test(brief) && brief.includes('wire roast-first and the resume brief'), brief.slice(0, 320));
+}
+{
+  const dir = freshDir();
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync(join(dir, 'AGENTS.md'), 'Iron Laws test fixture\n');
+  writeFileSync(join(dir, 'WORKFLOW.md'), 'workflow fixture\n');
+  const hooks = await serverHooks(dir);
+  const sys = { system: ['base system prompt'] };
+  let threw = null;
+  try {
+    await hooks['experimental.chat.system.transform']({ sessionID: 's-no-ledger' }, sys);
+  } catch (e) { threw = e; }
+  check('I4 missing ledger does not break system transform', threw === null, String(threw?.message ?? threw));
+  check('I5 missing ledger adds no resume brief',
+    !sys.system.some((entry) => typeof entry === 'string' && entry.includes('RESUME BRIEF')), JSON.stringify(sys.system).slice(0, 300));
+}
+
 // ---- H. floor injection + compaction reinjection ----
 {
   const dir = freshDir();

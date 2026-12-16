@@ -16,6 +16,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { prepareApproval, recordApproval } from './action-approval.mjs';
+import { buildBrief } from './orchestrator-brief.mjs';
 import { gitSpawn } from './test-fixtures/hermetic-git.mjs';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -176,8 +177,30 @@ const run = (target, payload, { cwd, env = {} }) => spawnSync(process.execPath, 
 
 check('gate-hook resolves inside this repo', TARGETS['gate-hook'].argv[1] === join(ROOT, 'plugin', 'scripts', 'gate-hook.mjs'));
 check('reinject resolves inside this repo', TARGETS.reinject.argv[1] === join(ROOT, 'scripts', 'reinject.mjs'));
-for (const name of ['orchestrator-brief', 'gate-hook', 'sentinel', 'impeccable', 'task-state', 'restore', 'jev-guard', 'reinject']) {
+check('orchestrator-brief resolves the TNA plugin script before project scripts',
+  TARGETS['orchestrator-brief']?.argv?.[1] === join(ROOT, 'plugin', 'scripts', 'orchestrator-brief.mjs'),
+  `argv=${JSON.stringify(TARGETS['orchestrator-brief']?.argv)}`);
+check('orchestrator-brief keeps the pretool mode argument', TARGETS['orchestrator-brief']?.argv?.includes('--pretool'));
+check('roast-first resolves the TNA plugin script before project scripts',
+  TARGETS['roast-first']?.argv?.[1] === join(ROOT, 'plugin', 'scripts', 'roast-first.mjs'),
+  `argv=${JSON.stringify(TARGETS['roast-first']?.argv)}`);
+for (const name of ['orchestrator-brief', 'roast-first', 'gate-hook', 'sentinel', 'impeccable', 'task-state', 'restore', 'jev-guard', 'reinject']) {
   check(`target registered: ${name}`, Boolean(TARGETS[name]));
+}
+
+
+{
+  // roast-first grades the project, but Devin's live payload carries no cwd.
+  // The adapter owns the same project-dir injection as gate-hook or the hook
+  // silently grades wherever the harness happened to spawn it.
+  const p = transformPayload('roast-first', {
+    hook_event_name: 'PreToolUse', tool_name: 'exec', tool_input: { command: 'git commit -m x' },
+  }).payload;
+  check('roast-first payload gains cwd when Devin sends none', typeof p.cwd === 'string' && p.cwd.length > 0);
+  const kept = transformPayload('roast-first', {
+    hook_event_name: 'PreToolUse', tool_name: 'exec', tool_input: { command: 'git commit -m x' }, cwd: '/real/session/dir',
+  }).payload;
+  check('roast-first never overwrites an explicit payload.cwd', kept.cwd === '/real/session/dir');
 }
 
 // --- end-to-end against a fake project ------------------------------------
@@ -185,16 +208,8 @@ for (const name of ['orchestrator-brief', 'gate-hook', 'sentinel', 'impeccable',
 const project = mkdtempSync(join(tmpdir(), 'devin-hook-project-'));
 const other = mkdtempSync(join(tmpdir(), 'devin-hook-cwd-'));
 try {
-  mkdirSync(join(project, 'scripts'), { recursive: true });
-  writeFileSync(join(project, 'scripts', 'orchestrator-brief.mjs'), `
-let s = ''; process.stdin.on('data', (d) => (s += d)).on('end', () => {
-  const p = JSON.parse(s);
-  if (p.tool_name === 'Agent' && !p.tool_input.prompt.includes('Repo rules:')) {
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse',
-      permissionDecision: 'deny', permissionDecisionReason: 'brief missing discipline block' } }));
-  }
-});
-`);
+  // No project scripts/ dir at all: the chained gates must run from TNA's
+  // plugin payload, never require adopters to vendor copies.
   const brief = { hook_event_name: 'PreToolUse', tool_name: 'run_subagent', tool_input: { task: 'just do it', title: 'x' } };
 
   const viaEnv = run('orchestrator-brief', brief, { cwd: other, env: { DEVIN_PROJECT_DIR: project } });
@@ -204,8 +219,9 @@ let s = ''; process.stdin.on('data', (d) => (s += d)).on('end', () => {
   const viaCwd = run('orchestrator-brief', brief, { cwd: project });
   check('e2e: project falls back to cwd', viaCwd.stdout.includes('"decision":"block"'), `out=${viaCwd.stdout.slice(0, 160)}`);
 
-  const ok = run('orchestrator-brief', { ...brief, tool_input: { task: 'Repo rules: ...', title: 'x' } }, { cwd: project });
-  check('e2e: compliant brief is allowed', ok.status === 0 && !ok.stdout.includes('block'));
+  const good = buildBrief({ scope: ['scripts/'], task: 'write the failing test', outcome: 'the behavior is locked by a regression test', verify: 'node scripts/orchestrator-brief.test.mjs', timebox: 10 });
+  const ok = run('orchestrator-brief', { ...brief, tool_input: { task: good.prompt, title: 'disciplined delegation' } }, { cwd: project });
+  check('e2e: compliant brief is allowed', ok.status === 0 && !ok.stdout.includes('block'), `status=${ok.status} out=${ok.stdout.slice(0, 240)} err=${ok.stderr.slice(0, 160)}`);
 
   // Interpreters exit 2 on a missing script and Devin reads exit 2 as a veto,
   // so an absent project target must be skipped, never spawned.
@@ -315,6 +331,29 @@ let s = ''; process.stdin.on('data', (d) => (s += d)).on('end', () => {
       `status=${allowed2.status} out=${allowed2.stdout.slice(0, 200)}`);
   } finally {
     rmSync(proj2, { recursive: true, force: true });
+  }
+
+
+  // roast-first integration: the plugin script emits the Claude deny shape;
+  // the adapter must translate it into Devin's top-level block contract.
+  const projRoast = mkdtempSync(join(tmpdir(), 'devin-hook-roast-'));
+  try {
+    mkdirSync(join(projRoast, '.trust'), { recursive: true });
+    mkdirSync(join(projRoast, 'src', 'sync'), { recursive: true });
+    writeFileSync(join(projRoast, '.trust', 'roast-first.json'), JSON.stringify({ churnSources: ['src/sync/**'] }));
+    for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) {
+      gitSpawn(args, { cwd: projRoast });
+    }
+    writeFileSync(join(projRoast, 'src', 'sync', 'churn.ts'), 'export const x = 1;\n');
+    gitSpawn(['add', 'src/sync/churn.ts'], { cwd: projRoast });
+    const roast = run('roast-first', {
+      hook_event_name: 'PreToolUse', tool_name: 'exec', tool_input: { command: 'git commit -m x' },
+    }, { cwd: projRoast });
+    check('e2e: roast-first deny output becomes Devin decision block',
+      roast.status === 0 && roast.stdout.includes('"decision":"block"') && /roast-first/.test(roast.stdout),
+      `status=${roast.status} out=${roast.stdout.slice(0, 240)} err=${roast.stderr.slice(0, 160)}`);
+  } finally {
+    rmSync(projRoast, { recursive: true, force: true });
   }
 
   const re = run('reinject', { hook_event_name: 'SessionStart' }, { cwd: project });

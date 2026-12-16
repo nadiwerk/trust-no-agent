@@ -2283,5 +2283,56 @@ const put = (root, name, text) => {
   check('U6 opencode keeps its 2026-12-07 user dir', has('opencode', join(home, '.config', 'opencode', 'skills')), JSON.stringify(skillsDirsFor('opencode', cwd)));
 }
 
+
+// ---- T01. devin chained gates + compaction floor wiring (ticket 01) ----
+{
+  const hookPath = 'C:/u/.tna/veto-hooks/devin/hook.mjs';
+  const all = { floor: true, hooks: true, evidenceGate: true };
+  const plan1 = planDevinConfig({}, hookPath, all);
+  const ids = ['PreToolUse:orchestrator-brief', 'PreToolUse:roast-first', 'PostCompaction:reinject'];
+  check('T01a fresh consenting plan wires orchestrator-brief, roast-first, and PostCompaction reinject',
+    ids.every((id) => plan1.added.includes(id)), `added=${JSON.stringify(plan1.added)}`);
+  const preGroups = plan1.merged.hooks.PreToolUse ?? [];
+  const orchestrator = preGroups.find((g) => g?.matcher === 'run_subagent');
+  const roast = preGroups.find((g) => g?.matcher === 'exec');
+  const postCompaction = plan1.merged.hooks.PostCompaction ?? [];
+  check('T01b orchestrator-brief is scoped to run_subagent with its own target command',
+    /hook\.mjs"?\s+orchestrator-brief\b/.test(String(orchestrator?.hooks?.[0]?.command ?? '')), JSON.stringify(orchestrator ?? null));
+  check('T01c roast-first is scoped to exec with its own target command',
+    /hook\.mjs"?\s+roast-first\b/.test(String(roast?.hooks?.[0]?.command ?? '')), JSON.stringify(roast ?? null));
+  check('T01d PostCompaction reinject carries the compaction floor command',
+    postCompaction.some((g) => Array.isArray(g?.hooks) && g.hooks.some((h) => /hook\.mjs"?\s+reinject\b/.test(String(h?.command ?? '')))),
+    JSON.stringify(postCompaction));
+
+  const plan2 = planDevinConfig(plan1.merged, hookPath, all);
+  check('T01e replanning the three entries is idempotent',
+    ids.every((id) => plan2.already.includes(id))
+    && ids.every((id) => !plan2.added.includes(id))
+    && JSON.stringify(plan2.merged.hooks) === JSON.stringify(plan1.merged.hooks),
+    `added=${JSON.stringify(plan2.added)} already=${JSON.stringify(plan2.already)}`);
+
+  const noEvidence = planDevinConfig(plan1.merged, hookPath, { floor: true, hooks: true, evidenceGate: false });
+  check('T01f declined evidenceGate strips only the roast-first entry among the three',
+    noEvidence.declined.includes('PreToolUse:roast-first')
+    && !JSON.stringify(noEvidence.merged.hooks.PreToolUse ?? []).includes('roast-first')
+    && JSON.stringify(noEvidence.merged.hooks.PreToolUse ?? []).includes('orchestrator-brief')
+    && JSON.stringify(noEvidence.merged.hooks.PostCompaction ?? []).includes('reinject'),
+    `declined=${JSON.stringify(noEvidence.declined)} pre=${JSON.stringify(noEvidence.merged.hooks.PreToolUse ?? [])}`);
+
+  const noFloor = planDevinConfig(plan1.merged, hookPath, { floor: false, hooks: true, evidenceGate: true });
+  check('T01g declined floor strips the PostCompaction reinject entry',
+    noFloor.declined.includes('PostCompaction:reinject')
+    && !JSON.stringify(noFloor.merged.hooks.PostCompaction ?? []).includes('reinject')
+    && JSON.stringify(noFloor.merged.hooks.PreToolUse ?? []).includes('orchestrator-brief')
+    && JSON.stringify(noFloor.merged.hooks.PreToolUse ?? []).includes('roast-first'),
+    `declined=${JSON.stringify(noFloor.declined)} post=${JSON.stringify(noFloor.merged.hooks.PostCompaction ?? [])}`);
+
+  const noHooks = planDevinConfig(plan1.merged, hookPath, { floor: true, hooks: false, evidenceGate: true });
+  check('T01h declined hooks strips orchestrator-brief with the hook layer',
+    noHooks.declined.includes('PreToolUse:orchestrator-brief')
+    && !JSON.stringify(noHooks.merged.hooks.PreToolUse ?? []).includes('orchestrator-brief'),
+    `declined=${JSON.stringify(noHooks.declined)}`);
+}
+
 console.log(failures === 0 ? '\nAll onboarding seam expectations hold.' : `\nFAIL: ${failures} expectation(s) broken.`);
 process.exit(failures === 0 ? 0 : 1);

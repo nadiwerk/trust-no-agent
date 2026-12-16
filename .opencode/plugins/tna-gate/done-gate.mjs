@@ -38,7 +38,7 @@ export const CLAIM_PATTERNS = [
  * opencode names its shell tool `shell` (measured live); read/write/edit
  * carry the same meaning.
  */
-export const EVIDENCE_TOOLS = new Set(['shell', 'bash', 'eval', 'read', 'write', 'edit', 'update']);
+export const EVIDENCE_TOOLS = new Set(['shell', 'bash', 'eval', 'read', 'write', 'edit', 'update', 'execute']);
 
 export function findClaim(text) {
   for (const re of CLAIM_PATTERNS) {

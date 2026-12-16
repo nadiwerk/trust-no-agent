@@ -312,5 +312,103 @@ function projectHooksFile(entries) {
   rmSync(dir, { recursive: true, force: true });
 }
 
+
+// ---- PC-series: devin plugin-cache composition (ticket 01) ----
+// Devin loads plugin hook manifests from the versioned plugins_cache in
+// addition to ~/.config/devin/config.json. The measured overlap is canonical
+// user wiring plus the plugin's own gate-hook registration; both consume the
+// same one-shot approval unless the scan composes both files.
+{
+  const dir = mkdtempSync(join(tmpdir(), 'tna-t01-pcache-'));
+  const home = join(dir, 'home');
+  const cfgFile = join(home, '.config', 'devin', 'config.json');
+  const pluginFile = join(home, '.local', 'share', 'devin', 'cli', 'plugins_cache', 'cache', 'tna', 'abc', 'hooks', 'hooks.json');
+  mkdirSync(dirname(cfgFile), { recursive: true });
+  mkdirSync(dirname(pluginFile), { recursive: true });
+  const canonical = `node "${join(home, '.tna', 'veto-hooks', 'devin', 'hook.mjs')}" gate-hook`;
+  const pluginGate = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/gate-hook.mjs"';
+  writeFileSync(cfgFile, JSON.stringify({
+    version: 1,
+    hooks: {
+      PreToolUse: [group([canonical])],
+      UserPromptSubmit: [group([canonical])],
+    },
+  }));
+  writeFileSync(pluginFile, JSON.stringify({
+    hooks: {
+      PreToolUse: [group([pluginGate])],
+      UserPromptSubmit: [group([pluginGate])],
+    },
+  }));
+
+  const inputs = scan?.defaultCompositionInputs?.({ home });
+  check('PC1 default composition inputs include the versioned plugins_cache hooks manifest',
+    Boolean(inputs?.configPaths?.includes(pluginFile)), JSON.stringify(inputs?.configPaths));
+  const findings = scan && inputs ? scan.scanHookComposition(inputs) : [];
+  for (const event of ['PreToolUse', 'UserPromptSubmit']) {
+    const hit = findings.find((f) => f.event === event && f.classification === 'canonical-overlay');
+    check(`PC2 ${event} plugin-cache + config composition is canonical-overlay`, Boolean(hit), JSON.stringify(findings));
+    check(`PC3 ${event} finding names both exact files`, Boolean(hit) && JSON.stringify(hit).includes(cfgFile) && JSON.stringify(hit).includes(pluginFile), JSON.stringify(hit));
+  }
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  // Control: config-only wiring is one owner, even though the plugin cache
+  // location is scanned when present.
+  const dir = mkdtempSync(join(tmpdir(), 'tna-t01-pclean-'));
+  const home = join(dir, 'home');
+  const cfgFile = join(home, '.config', 'devin', 'config.json');
+  mkdirSync(dirname(cfgFile), { recursive: true });
+  const canonical = `node "${join(home, '.tna', 'veto-hooks', 'devin', 'hook.mjs')}" gate-hook`;
+  writeFileSync(cfgFile, JSON.stringify({
+    version: 1,
+    hooks: { PreToolUse: [group([canonical])], UserPromptSubmit: [group([canonical])] },
+  }));
+  const inputs = scan?.defaultCompositionInputs?.({ home });
+  const findings = scan && inputs ? scan.scanHookComposition(inputs) : [];
+  check('PC4 config-only wiring produces zero composition findings (control)', findings.length === 0, JSON.stringify(findings));
+  rmSync(dir, { recursive: true, force: true });
+}
+
+
+// ---- SC-series: stale Devin plugin-cache versions (ticket 04) ----
+// Devin's plugins_cache is versioned. Upgrades can leave older trust-no-agent
+// trees beside the newest one; doctor must name the stale directories for the
+// operator, never auto-delete shared CLI state.
+{
+  const dir = mkdtempSync(join(tmpdir(), 'tna-t04-stalecache-'));
+  const home = join(dir, 'home');
+  const pluginDir = join(home, '.local', 'share', 'devin', 'cli', 'plugins_cache', 'cache', 'trust-no-agent');
+  for (const version of ['1.1.1', '1.1.3', '1.1.4']) {
+    mkdirSync(join(pluginDir, version), { recursive: true });
+    writeFileSync(join(pluginDir, version, 'plugin.json'), JSON.stringify({ version }));
+  }
+  const findings = scan?.scanStaleDevinPluginCaches?.(home) ?? [];
+  check('SC1 three cached trust-no-agent versions produce one stale-cache finding',
+    findings.length === 1, JSON.stringify(findings));
+  const hit = findings[0];
+  check('SC2 newest is the highest semver cached version',
+    hit?.newest?.version === '1.1.4', JSON.stringify(hit?.newest));
+  const staleDirs = (hit?.stale ?? []).map((entry) => entry.dir);
+  check('SC3 stale names the 1.1.1 and 1.1.3 directories',
+    staleDirs.includes(join(pluginDir, '1.1.1')) && staleDirs.includes(join(pluginDir, '1.1.3')) && staleDirs.length === 2,
+    JSON.stringify(hit?.stale));
+  check('SC4 repair guidance names exact stale directories without deleting them',
+    typeof hit?.repair === 'string' && hit.repair.includes(join(pluginDir, '1.1.1')) && hit.repair.includes(join(pluginDir, '1.1.3')) && !/deleted/i.test(hit.repair),
+    String(hit?.repair));
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  const dir = mkdtempSync(join(tmpdir(), 'tna-t04-onecache-'));
+  const home = join(dir, 'home');
+  const versionDir = join(home, '.local', 'share', 'devin', 'cli', 'plugins_cache', 'cache', 'trust-no-agent', '1.1.4');
+  mkdirSync(versionDir, { recursive: true });
+  writeFileSync(join(versionDir, 'plugin.json'), JSON.stringify({ version: '1.1.4' }));
+  const findings = scan?.scanStaleDevinPluginCaches?.(home) ?? [];
+  check('SC5 one cached trust-no-agent version produces zero findings (control)',
+    findings.length === 0, JSON.stringify(findings));
+  rmSync(dir, { recursive: true, force: true });
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
 process.exit(failures === 0 ? 0 : 1);

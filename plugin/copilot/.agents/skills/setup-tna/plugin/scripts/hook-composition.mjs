@@ -23,7 +23,7 @@
  *
  * Zero dependencies beyond node builtins. Imported by doctor.mjs.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -101,14 +101,17 @@ function classifyEntries(entries) {
         const removableCommands = exact ? [distinct[0]] : overlays;
         const removableFiles = [...new Set(consumerEntries.filter((e) => removableCommands.includes(duplicateKey(e.command))).map((e) => e.file))];
         const fileText = removableFiles.length === 1 ? removableFiles[0] : removableFiles.join(' and ');
+        const canonicalFiles = [...new Set(consumerEntries.filter((e) => canonical.includes(duplicateKey(e.command))).map((e) => e.file))];
+        const canonicalFileText = !exact && canonicalFiles.length ? ` (canonical entry: ${canonicalFiles.join(' and ')})` : '';
         findings.push({
           harness: 'devin',
           event,
           classification: exact ? 'exact-duplicate' : 'canonical-overlay',
           consuming: true,
           consumers: exact ? [distinct[0], distinct[0]] : distinct,
+          files: [...new Set(consumerEntries.map((e) => e.file))],
           owner: canonical[0] ?? distinct[0],
-          repair: `keep exactly one gate-hook owner for ${event} — open ${fileText} and remove the ${exact ? 'duplicated' : 'compatibility'} registration (${exact ? distinct[0] : overlays.join(' or ')}); the canonical hook is ${canonical[0] ?? 'the .tna/veto-hooks entry'}. Editing is yours: onboarding never rewrites or disables user wiring.`,
+          repair: `keep exactly one gate-hook owner for ${event} — open ${fileText} and remove the ${exact ? 'duplicated' : 'compatibility'} registration (${exact ? distinct[0] : overlays.join(' or ')}); the canonical hook is ${canonical[0] ?? 'the .tna/veto-hooks entry'}${canonicalFileText}. Editing is yours: onboarding never rewrites or disables user wiring.`,
         });
       }
     } else if (COMPOSABLE_EVENTS.has(event)) {
@@ -204,11 +207,100 @@ export function scanHookComposition({ configPath = null, configPaths = null, cwd
  * project-level hook files a project can carry. Kept here so doctor and
  * onboarding share one definition of 'where composition can live'.
  */
+/**
+ * Devin plugin hook manifests in the versioned plugins cache. Layout measured
+ * from the CLI install tree: cache/<plugin-dir>/<version-dir>/hooks/hooks.json.
+ * Every unreadable or missing level is an empty scan input — composition
+ * detection is fail-open and never blocks doctor on a partial CLI install.
+ */
+export function devinPluginCacheHookPaths(home = homedir()) {
+  const root = join(home, '.local', 'share', 'devin', 'cli', 'plugins_cache', 'cache');
+  let plugins;
+  try { plugins = readdirSync(root, { withFileTypes: true }); } catch { return []; }
+  const out = [];
+  for (const plugin of plugins) {
+    if (!plugin.isDirectory()) continue;
+    const pluginDir = join(root, plugin.name);
+    let versions;
+    try { versions = readdirSync(pluginDir, { withFileTypes: true }); } catch { continue; }
+    for (const version of versions) {
+      if (!version.isDirectory()) continue;
+      const hooksFile = join(pluginDir, version.name, 'hooks', 'hooks.json');
+      if (existsSync(hooksFile)) out.push(hooksFile);
+    }
+  }
+  return out;
+}
+
+/**
+ * Detect coexisting stale trust-no-agent versions in Devin's versioned plugin
+ * cache. Detection only — the repair text names exact directories for the
+ * operator; this scanner never deletes shared CLI state.
+ */
+function devinCacheVersion(dir) {
+  for (const rel of ['plugin.json', join('.claude-plugin', 'plugin.json')]) {
+    try {
+      const parsed = JSON.parse(readFileSync(join(dir, rel), 'utf8'));
+      if (typeof parsed?.version === 'string' && parsed.version.trim()) return parsed.version.trim();
+    } catch {
+      /* try the next manifest shape, then unknown */
+    }
+  }
+  return 'unknown';
+}
+
+function semverKey(version) {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(version ?? ''));
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+function compareSemverDesc(a, b) {
+  const ak = semverKey(a.version);
+  const bk = semverKey(b.version);
+  if (!ak && !bk) return 0;
+  if (!ak) return 1;
+  if (!bk) return -1;
+  for (let i = 0; i < 3; i++) {
+    if (ak[i] !== bk[i]) return bk[i] - ak[i];
+  }
+  return 0;
+}
+
+export function scanStaleDevinPluginCaches(home = homedir()) {
+  const root = join(home, '.local', 'share', 'devin', 'cli', 'plugins_cache', 'cache');
+  let plugins;
+  try { plugins = readdirSync(root, { withFileTypes: true }); } catch { return []; }
+  const findings = [];
+  for (const plugin of plugins) {
+    if (!plugin.isDirectory() || !plugin.name.toLowerCase().includes('trust-no-agent')) continue;
+    const pluginDir = join(root, plugin.name);
+    let versionDirs;
+    try { versionDirs = readdirSync(pluginDir, { withFileTypes: true }); } catch { continue; }
+    const versions = versionDirs
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => {
+        const dir = join(pluginDir, entry.name);
+        return { dir, version: devinCacheVersion(dir) };
+      });
+    if (versions.length <= 1) continue;
+    versions.sort(compareSemverDesc);
+    const [newest, ...stale] = versions;
+    findings.push({
+      pluginDir,
+      newest,
+      stale,
+      repair: `remove these stale trust-no-agent plugin-cache directories after confirming the newest cache works: ${stale.map((entry) => entry.dir).join(', ')} — keep ${newest.dir}. Cleanup is manual; doctor never deletes Devin plugins_cache entries.`,
+    });
+  }
+  return findings;
+}
+
 export function defaultCompositionInputs({ cwd, home = homedir() } = {}) {
   const candidates = [
     join(home, '.config', 'devin', 'config.json'),
     join(home, '.devin', 'config.json'),
     ...(process.env.APPDATA ? [join(process.env.APPDATA, 'devin', 'config.json')] : []),
+    ...devinPluginCacheHookPaths(home),
     ...(cwd ? [join(cwd, '.devin', 'hooks.json'), join(cwd, '.devin', 'hooks.v1.json')] : []),
   ];
   return { configPaths: candidates.filter((p) => existsSync(p)), cwd, home };

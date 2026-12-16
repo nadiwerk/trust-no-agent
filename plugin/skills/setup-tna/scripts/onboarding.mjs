@@ -351,7 +351,7 @@ export function tnaRuntimeDir() { return join(homedir(), '.tna'); }
 // would-deny (the only approval prepare/record channel) and doctor plus its
 // transitive closure — pinned by onboarding-layers AC6o, which scans the
 // installed modules' instructions and fails on any unresolvable reference.
-const GATE_RUNTIME = ['gate-hook', 'gate-floor', 'gate-prompt', 'gate-fastpath', 'gate-veto', 'transcript-evidence', 'gate-meter', 'hook-composition', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'ownership-registry', 'byte-verification', 'live-host-proof', 'plugin-readiness', 'codex-readiness', 'codex-hook-trust', 'opencode-wiring', 'upgrade-migration', 'receipt-enforcement', 'action-gate', 'action-approval', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals', 'would-deny', 'doctor', 'doctor-checks', 'harness-readiness-matrix', 'known-failures', 'corrective-tier', 'ledger-audit'];
+const GATE_RUNTIME = ['gate-hook', 'gate-floor', 'gate-prompt', 'gate-fastpath', 'gate-veto', 'transcript-evidence', 'gate-meter', 'hook-composition', 'done-gate-devin', 'reinject', 'overlay-registry', 'floor-composer', 'tna-gate', 'test-runners', 'onboarding', 'onboarding-stamp', 'ownership-registry', 'byte-verification', 'live-host-proof', 'plugin-readiness', 'codex-readiness', 'codex-hook-trust', 'opencode-wiring', 'upgrade-migration', 'receipt-enforcement', 'action-gate', 'action-approval', 'mandatory-gate', 'skill-registry', 'skill-matcher', 'skill-recommendation', 'orchestrator-brief', 'roast-first', 'record-receipt', 'record-test-evidence', 'automation-auth', 'automation-lint', 'autonomy-ladder', 'goals', 'would-deny', 'doctor', 'doctor-checks', 'harness-readiness-matrix', 'known-failures', 'corrective-tier', 'ledger-audit'];
 
 function tnaAdapterPairs(harness) {
   const tna = tnaRuntimeDir();
@@ -405,6 +405,9 @@ export function planDevinConfig(cfg, hookPath, components = null) {
     ['UserPromptSubmit', 'gate-hook', { hooks: [{ type: 'command', command: `${cmd} gate-hook`, timeout: 15, statusMessage: 'trust-no-agent: flagging MANDATORY domains' }] }, null],
     ['PreToolUse', 'gate-hook', { matcher: '', hooks: [{ type: 'command', command: `${cmd} gate-hook`, timeout: 15, statusMessage: 'trust-no-agent: vetoing irreversible calls without sign-off + fresh evidence' }] }, 'evidenceGate'],
     ['PostToolUse', 'gate-hook', { matcher: '', hooks: [{ type: 'command', command: `${cmd} gate-hook`, timeout: 15, statusMessage: 'trust-no-agent: recording action evidence' }] }, 'evidenceGate'],
+    ['PreToolUse', 'orchestrator-brief', { matcher: 'run_subagent', hooks: [{ type: 'command', command: `${cmd} orchestrator-brief`, timeout: 10, statusMessage: 'trust-no-agent: checking delegation brief' }] }, 'hooks'],
+    ['PreToolUse', 'roast-first', { matcher: 'exec', hooks: [{ type: 'command', command: `${cmd} roast-first`, timeout: 10, statusMessage: 'trust-no-agent: checking churn-source review before commit' }] }, 'evidenceGate'],
+    ['PostCompaction', 'reinject', { hooks: [{ type: 'command', command: `${cmd} reinject`, timeout: 15, statusMessage: 'trust-no-agent: re-injecting discipline floor after compaction' }] }, 'floor'],
     // The done-gate is a state machine across events (devin Stop carries no
     // transcript): SessionStart resets the watch, PostToolUse observes writes
     // and verify runs, Stop evaluates and may block the unverified close.

@@ -4,9 +4,10 @@
  *
  * Claude Code fires Stop with {session_id, transcript_path, stop_hook_active}
  * on stdin (measured live 2026-12-04 on claude 2.1.334 in print mode). The
- * transcript is JSONL: mixed entry types, user/assistant entries carry
- * message.content — a string for users, block arrays for assistants
- * ({type:'text'} / {type:'tool_use', name}).
+ * transcript is JSONL: mixed entry types. Claude entries carry user/assistant
+ * directly in `type`; Droid entries carry `type:'message'` with the role in
+ * `message.role`. User content is a string or text/tool-result block array;
+ * assistant blocks are {type:'text'} / {type:'tool_use', name}.
  *
  * The classification is the canonical done-gate logic (CLAIM_PATTERNS,
  * evidence-tools-this-turn) reused verbatim from scripts/done-gate.mjs —
@@ -39,10 +40,24 @@ export function normalizeTranscript(text) {
     if (!line.trim()) continue;
     let entry;
     try { entry = JSON.parse(line); } catch { continue; }
-    if (entry?.type !== 'user' && entry?.type !== 'assistant') continue;
+    const claudeType = entry?.type === 'user' || entry?.type === 'assistant' ? entry.type : null;
+    const droidRole = entry?.type === 'message' && (entry.message?.role === 'user' || entry.message?.role === 'assistant') ? entry.message.role : null;
+    const type = claudeType ?? droidRole;
+    if (!type) continue;
     const content = entry.message?.content;
-    if (entry.type === 'user') {
-      out.push({ type: 'user', text: typeof content === 'string' ? content : '' });
+    if (type === 'user') {
+      if (typeof content === 'string') {
+        out.push({ type: 'user', text: content });
+      } else if (Array.isArray(content)) {
+        const text = content
+          .filter((b) => b?.type === 'text' && typeof b.text === 'string')
+          .map((b) => b.text)
+          .join('\n');
+        // Droid carries tool results and completion noise as role:user entries
+        // with [] or tool_result blocks. Those are transport carriers, not a
+        // new human turn — only real text blocks reset the evidence boundary.
+        if (text.trim()) out.push({ type: 'user', text });
+      }
       continue;
     }
     // assistant: map tool_use blocks onto the canonical 'tool' shape
