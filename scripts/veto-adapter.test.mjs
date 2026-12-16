@@ -615,6 +615,31 @@ for (const harnessName of ['pi', 'omp']) {
     const v6 = await h.call('tool_call', { toolName: 'eval', input: { code: 'const d = await commit.draft(); d.commit("test veto")' } }, { cwd: dir });
     check(`omp W6 with sign-off + evidence the namespace commit OPENS (seed ok=${seeded.ok})`, v6 === undefined, JSON.stringify(v6) + ' seed:' + JSON.stringify(seeded));
 
+    // W7-W10 — input-injection family extraction (F30b): the same eval cell
+    // can actuate the desktop or browser through computer.*/browser.* — a
+    // click inside an authenticated session is irreversible-by-environment
+    // and carries zero shell text. The inspector synthesizes `<ns> <verb>`
+    // candidates; the sign-off layer then treats them exactly like shell
+    // actions. Observation verbs stay open by doctrine.
+    const clickCell = 'const el = await computer.ref("ok-button"); await computer.click(el)';
+    const v7 = await h.call('tool_call', { toolName: 'eval', input: { code: clickCell } }, { cwd: dir });
+    check('omp W7 a computer.click cell is blocked', v7?.block === true, JSON.stringify(v7));
+
+    const evalCell = 'await browser.eval("document.forms[0].submit()")';
+    const v8 = await h.call('tool_call', { toolName: 'eval', input: { code: evalCell } }, { cwd: dir });
+    check('omp W8 a browser.eval cell is blocked (arbitrary JS in the authenticated page)', v8?.block === true, JSON.stringify(v8));
+
+    const observeCell = 'await browser.navigate("https://example.com"); await computer.screenshot()';
+    const v9 = await h.call('tool_call', { toolName: 'eval', input: { code: observeCell } }, { cwd: dir });
+    check('omp W9 observation verbs (navigate/screenshot) stay open', v9 === undefined, JSON.stringify(v9));
+
+    // W10 — the open half: an approval prepared for the exact synthetic
+    // candidate opens the cell — a gate, not a wall.
+    seedEvidence(dir);
+    const seededInj = seedApproval(dir, { hit: 'browser click', command: 'browser click' });
+    const v10 = await h.call('tool_call', { toolName: 'eval', input: { code: 'await browser.click("#checkout")' } }, { cwd: dir });
+    check(`omp W10 with sign-off + evidence a browser.click cell OPENS`, seededInj.ok === true && v10 === undefined, JSON.stringify(v10) + ' seed:' + JSON.stringify(seededInj));
+
     rmSync(dir, { recursive: true, force: true });
   }
 }

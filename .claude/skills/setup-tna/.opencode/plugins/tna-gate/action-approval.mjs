@@ -181,6 +181,18 @@ export function computeStateHash(hit, { command = '', target = '' } = {}) {
     return { hash: sha256(parts.join('\n')) };
   }
 
+  // Input-injection family (F30b): no repository state is relevant to
+  // actuating the desktop or a browser page — what binds is the exact
+  // synthetic candidate (carrying the actuation target when the cell
+  // writes it as a literal) scoped to home+cwd, the same shape as the
+  // shared-root write binding.
+  if (h.startsWith('computer ') || h.startsWith('browser ')) {
+    parts.push(`command:${hashCommand(command)}`);
+    parts.push(`home:${homedir()}`);
+    parts.push(`cwd:${dir}`);
+    return { hash: sha256(parts.join('\n')) };
+  }
+
   if (h === 'shared-root write' || h === 'rm -rf' || h === 'recursive delete') {
     // Writes/deletes whose state is the destination itself: bind the resolved
     // destination spellings. Content pre-hashing is meaningless for a delete

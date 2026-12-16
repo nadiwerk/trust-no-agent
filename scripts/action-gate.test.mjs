@@ -156,6 +156,12 @@ const check = (label, cond, detail = '') => {
     'git merge feature/x', 'git reset --hard', 'git clean -fd', 'git branch -d x',
     'git tag -d v1', 'gh pr create --fill', 'gh release delete v1',
     'npm unpublish pkg', 'pnpm unpublish pkg', 'yarn unpublish pkg',
+    // Input-injection family (F30b): synthetic candidates synthesized by the
+    // omp eval-namespace inspector — never real shell commands, but the F1
+    // scan keys on this list, so each literal appears once.
+    'computer click', 'computer control', 'computer takeover', 'computer run',
+    'browser click', 'browser dblclick', 'browser fill', 'browser press',
+    'browser eval', 'browser selectSelector',
   ].join(' ');
   const untested = [];
   for (const p of IRREVERSIBLE_PATTERNS) {

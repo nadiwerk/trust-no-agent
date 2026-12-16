@@ -75,6 +75,22 @@ const IRREVERSIBLE_PATTERNS = [
   "npm unpublish",
   "pnpm unpublish",
   "yarn unpublish",
+  // Input-injection family (F30b, 2026-12-16): synthetic candidates — no real
+  // shell command carries these strings. The omp eval-namespace inspector
+  // synthesizes them when a cell actuates the desktop or browser through the
+  // typed namespaces; actuation inside another application (a click in an
+  // authenticated session) is irreversible-by-environment. Observation verbs
+  // (screenshot/navigate/hover/scroll) stay open — same doctrine as git status.
+  "computer click",
+  "computer control",
+  "computer takeover",
+  "computer run",
+  "browser click",
+  "browser dblclick",
+  "browser fill",
+  "browser press",
+  "browser eval",
+  "browser selectSelector",
 ];
 
 /** Shell-execution tool names across harnesses (case-insensitive). */
@@ -449,6 +465,19 @@ function commandsInCode(code) {
 function namespaceActionsIn(code) {
   const text = String(code ?? '');
   const out = [];
+  // Input-injection family (F30b): the typed namespaces actuate the desktop
+  // and the browser — a click inside an authenticated session is
+  // irreversible-by-environment and carries no shell text at all. Each
+  // actuation verb synthesizes its `<ns> <verb>` candidate; observation verbs
+  // (screenshot, navigate, hover, scroll, ...) synthesize nothing.
+  for (const m of text.matchAll(/\bcomputer\s*\.\s*(click|control|takeover|run)\s*\(/g)) {
+    const candidate = `computer ${m[1]}`;
+    if (!out.includes(candidate)) out.push(candidate);
+  }
+  for (const m of text.matchAll(/\bbrowser\s*\.\s*(click|dblclick|fill|press|eval|selectSelector)\s*\(/g)) {
+    const candidate = `browser ${m[1]}`;
+    if (!out.includes(candidate)) out.push(candidate);
+  }
   const bridged = /__omp_prelude__\s*\(\s*["'`]commit["'`]/.test(text);
   const methodCall = /\.\s*commit\s*\(\s*[^\s)]/.test(text);
   const bareCorroborated = /\.\s*commit\s*\(\s*\)/.test(text) && /\bdraft\b/.test(text);
@@ -968,7 +997,11 @@ export function classifyCommand(command, depth = 0, cwd = '') {
       : words.slice(i);
     const joined = head.join(" ").toLowerCase();
     for (const pattern of IRREVERSIBLE_PATTERNS) {
-      if (!(joined === pattern || joined.startsWith(`${pattern} `))) continue;
+      // Patterns compare case-insensitively (documented classifier semantics):
+      // `joined` is already lowercased, so the pattern must be too — a camelCase
+      // entry like `browser selectSelector` otherwise never matches (F30b measured).
+      const pat = pattern.toLowerCase();
+      if (!(joined === pat || joined.startsWith(`${pat} `))) continue;
       // A help request or a dry run PRINTS the action; it does not perform it.
       if (isReadOnlyInvocation(head.slice(pattern.split(" ").length), pattern)) continue;
       return { irreversible: true, pattern };
@@ -1196,7 +1229,19 @@ function computeStateHash(hit, { command = '', target = '' } = {}) {
     return { hash: sha256(parts.join('\n')) };
   }
 
-  if (h === 'shared-root write' || h === 'rm -rf' || h === 'recursive delete') {
+  // Input-injection family (F30b): no repository state is relevant to
+  // actuating the desktop or a browser page — what binds is the exact
+  // synthetic candidate (carrying the actuation target when the cell
+  // writes it as a literal) scoped to home+cwd, the same shape as the
+  // shared-root write binding.
+  if (h.startsWith("computer ") || h.startsWith("browser ")) {
+    parts.push(`command:${hashCommand(command)}`);
+    parts.push(`home:${homedir()}`);
+    parts.push(`cwd:${dir}`);
+    return { hash: sha256(parts.join('\n')) };
+  }
+
+  if (h === "shared-root write" || h === "rm -rf" || h === "recursive delete") {
     parts.push(`command:${hashCommand(command)}`);
     parts.push(`home:${homedir()}`);
     parts.push(`cwd:${dir}`);

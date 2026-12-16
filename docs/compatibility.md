@@ -97,7 +97,26 @@ around them instead of discovering them mid-session:
    sections or disabling the plugin. The residual caveat: any payload edit
    outside the installer (a manual cache edit) still requires re-convergence
    for trust to match, fail-closed.
-4. **The repo carries files over its own per-file token budget — now PINNED,
+4. **Eval-cell input injection is a gated action family (F30b, 2026-12-16).**
+   omp eval cells expose typed namespaces — `computer.*` (desktop actuation)
+   and `browser.*` (web automation) — whose calls cross into the host with no
+   shell text anywhere. A click inside an authenticated session is
+   irreversible-by-environment, so the taxonomy treats actuation verbs as
+   irreversible actions: `computer.{click,control,takeover,run}` and
+   `browser.{click,dblclick,fill,press,eval,selectSelector}` synthesize
+   `<ns> <verb>` candidates that flow through the same evidence + sign-off
+   machinery as `git commit` (`browser.eval` is the highest-severity surface —
+   arbitrary JS inside the authenticated page). Observation verbs
+   (screenshot/navigate/hover/scroll/move) and the read-mostly `dsm` surface
+   stay open by the same doctrine that keeps `git status` open. Residual
+   limits, stated honestly: a call whose target is a variable rather than a
+   literal synthesizes the bare family candidate, so its approval covers that
+   verb family in the same home+cwd scope for the approval TTL; and the `dsm`
+   surface's `Database` constructor semantics are not fully censused — unknown
+   surfaces fail open by doctrine and are flagged for re-measurement if omp
+   ships write verbs there. pi exposes no such namespaces (census 2026-12-15),
+   so the entries are inert-but-consistent on pi/dsh/canonical shell text.
+5. **The repo carries files over its own per-file token budget — now PINNED,
    not open.** `node scripts/file-budget.mjs --report` measures **80 files**
    above the 5,000-token limit. The audit made a subset worse, and one crossed
    the line during the audit itself:

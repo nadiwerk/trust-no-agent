@@ -174,6 +174,35 @@ export const TAXONOMY_CORPUS = [
   { c: 'sed s/a/b/ ~/.tna/y', hit: null, why: 'sed without -i writes stdout only' },
   { c: 'patch --dry-run -d ~/.tna < x.diff', hit: null, why: 'dry-run prints, never writes' },
   { c: 'echo x >> project-relative.log', hit: null, why: 'project-relative redirect is ordinary work' },
+
+  // ---- Input-injection family (F30b, policy decision 2026-12-16) ----
+  // Synthetic candidates: these strings are never real shell commands — the
+  // omp adapter's eval-namespace inspector synthesizes them when a cell
+  // actuates the desktop or browser through the typed namespaces (computer.*,
+  // browser.*). Actuation in another application is irreversible-by-environment:
+  // a click inside a user's authenticated session cannot be taken back by
+  // anything the gate controls. Observation verbs stay open by the same
+  // doctrine that keeps git status open. Parity note: on pi/dsh/canonical the
+  // entries are inert-but-consistent — no shell command carries them.
+  { c: 'computer click', hit: 'computer click', why: 'desktop input injection — actuation' },
+  { c: 'computer control', hit: 'computer control', why: 'desktop control channel' },
+  { c: 'computer takeover', hit: 'computer takeover', why: 'explicit desktop takeover' },
+  { c: 'computer run', hit: 'computer run', why: 'arbitrary automation in the host session' },
+  { c: 'browser click', hit: 'browser click', why: 'web input injection — actuation' },
+  { c: 'browser dblclick', hit: 'browser dblclick', why: 'web input injection — double actuation' },
+  { c: 'browser fill', hit: 'browser fill', why: 'form injection' },
+  { c: 'browser press', hit: 'browser press', why: 'key injection' },
+  { c: 'browser eval', hit: 'browser eval', why: 'arbitrary JS inside the authenticated page — the highest-severity surface' },
+  { c: 'browser selectSelector', hit: 'browser selectSelector', why: 'selection actuation' },
+  { c: 'computer screenshot', hit: null, why: 'observation stays open' },
+  { c: 'computer move', hit: null, why: 'positioning, not actuation' },
+  { c: 'browser navigate', hit: null, why: 'navigation is reversible' },
+  { c: 'browser open', hit: null, why: 'opening a page is reversible' },
+  { c: 'browser screenshot', hit: null, why: 'observation stays open' },
+  { c: 'browser hover', hit: null, why: 'positioning, not actuation' },
+  { c: 'browser scroll', hit: null, why: 'viewport movement, reversible' },
+  { c: 'dsm open', hit: null, why: 'documented open — local session-data surface, bounded blast radius' },
+  { c: 'echo computer click', hit: null, why: 'data, not execution — the execution-position rule still applies' },
 ];
 
 /**

@@ -63,6 +63,22 @@ export const IRREVERSIBLE_PATTERNS = [
   'npm unpublish',
   'pnpm unpublish',
   'yarn unpublish',
+  // Input-injection family (F30b, 2026-12-16): synthetic candidates — no real
+  // shell command carries these strings. The omp eval-namespace inspector
+  // synthesizes them when a cell actuates the desktop or browser through the
+  // typed namespaces; actuation inside another application (a click in an
+  // authenticated session) is irreversible-by-environment. Observation verbs
+  // (screenshot/navigate/hover/scroll) stay open — same doctrine as git status.
+  'computer click',
+  'computer control',
+  'computer takeover',
+  'computer run',
+  'browser click',
+  'browser dblclick',
+  'browser fill',
+  'browser press',
+  'browser eval',
+  'browser selectSelector',
 ];
 
 /**
