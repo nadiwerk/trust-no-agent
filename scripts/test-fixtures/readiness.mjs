@@ -41,8 +41,16 @@ export function runOnboarding(fx, { env = {} } = {}) {
 }
 
 export function withHome(home, fn) {
-  const old = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, APPDATA: process.env.APPDATA };
+  const old = {
+    HOME: process.env.HOME,
+    USERPROFILE: process.env.USERPROFILE,
+    APPDATA: process.env.APPDATA,
+    XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+  };
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.APPDATA = home;
+  // GitHub's ubuntu runner sets XDG_CONFIG_HOME; without pinning it, global
+  // OpenCode fixtures written under $HOME/.config are silently ignored.
+  process.env.XDG_CONFIG_HOME = join(home, '.config');
   try { return fn(); } finally {
     for (const [k, v] of Object.entries(old)) {
       if (v === undefined) delete process.env[k]; else process.env[k] = v;

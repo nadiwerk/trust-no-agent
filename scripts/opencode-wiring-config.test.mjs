@@ -65,9 +65,17 @@ function explicitCopyFixture(prefix, configName, configText) {
   const globalConfig = join(fx.home, '.config', 'opencode');
   mkdirSync(globalConfig, { recursive: true });
   writeFileSync(join(globalConfig, 'opencode.json'), JSON.stringify({ plugins: ['trust-no-agent'] }, null, 2) + '\n');
-  const floor = rowsFor(fx).find((row) => row.key === 'floor');
-  check('OW9 project auto-discovery plus global explicit registration is duplicate wiring',
-    floor?.state === 'duplicate', JSON.stringify(floor));
+  // Simulate a polluted host (GitHub's ubuntu runner sets XDG_CONFIG_HOME):
+  // the fixture's $HOME/.config registration must win over the ambient root.
+  const oldXdg = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = join(fx.dir, 'host-xdg');
+  try {
+    const floor = rowsFor(fx).find((row) => row.key === 'floor');
+    check('OW9 project auto-discovery plus global explicit registration is duplicate wiring',
+      floor?.state === 'duplicate', JSON.stringify(floor));
+  } finally {
+    if (oldXdg === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = oldXdg;
+  }
   rmSync(fx.dir, { recursive: true, force: true });
 }
 
@@ -132,15 +140,17 @@ function explicitCopyFixture(prefix, configName, configText) {
   const xdg = join(fx.dir, 'xdg');
   mkdirSync(join(xdg, 'opencode'), { recursive: true });
   writeFileSync(join(xdg, 'opencode', 'opencode.json'), JSON.stringify({ plugins: ['trust-no-agent'] }, null, 2) + '\n');
-  const oldXdg = process.env.XDG_CONFIG_HOME;
-  process.env.XDG_CONFIG_HOME = xdg;
-  try {
-    const floor = rowsFor(fx).find((row) => row.key === 'floor');
-    check('OW15 XDG global explicit registration duplicates project auto-discovery',
-      floor?.state === 'duplicate', JSON.stringify(floor));
-  } finally {
-    if (oldXdg === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = oldXdg;
-  }
+  const floor = withHome(fx.home, () => {
+    const oldXdg = process.env.XDG_CONFIG_HOME;
+    process.env.XDG_CONFIG_HOME = xdg;
+    try {
+      return inspectLayerReadiness({ cwd: fx.dir, harness: 'opencode' }).find((row) => row.key === 'floor');
+    } finally {
+      if (oldXdg === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = oldXdg;
+    }
+  });
+  check('OW15 XDG global explicit registration duplicates project auto-discovery',
+    floor?.state === 'duplicate', JSON.stringify(floor));
   rmSync(fx.dir, { recursive: true, force: true });
 }
 
