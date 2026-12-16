@@ -72,6 +72,9 @@ test('C3 a pin matching nothing is reported stale (mirrors filebudget H3)', () =
 });
 
 test('D1 doctor.mjs consumes the quarantine — wiring exists', () => {
-  const src = readFileSync(new URL('./doctor.mjs', import.meta.url), 'utf8');
+  // Structural lane split: quarantine rendering moved into doctor-report.mjs;
+  // the assertion follows the implementation lane rather than demanding that
+  // the thin entrypoint keep rendering code inline.
+  const src = readFileSync(new URL('./doctor-report.mjs', import.meta.url), 'utf8');
   assert.match(src, /matchPin|quarantineSummary/);
 });

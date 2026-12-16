@@ -440,6 +440,9 @@ const skills = canonicalSkills();
     join(PLUGIN, '.claude-plugin', 'plugin.json'),
     join(PLUGIN, 'plugin.json'),
     join(PLUGIN, '.codex-plugin', 'plugin.json'),
+    join(PLUGIN, 'copilot', 'plugin.json'),
+    join(ROOT, '.claude-plugin', 'marketplace.json'),
+    join(ROOT, '.github', 'plugin', 'marketplace.json'),
     join(ROOT, 'docs', 'installation.md'),
   ];
   for (const f of payloadFiles) {

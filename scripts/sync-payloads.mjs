@@ -80,6 +80,35 @@ const PAYLOAD_MAP = [
   ['scripts/autonomy-ladder.mjs', join(ROOT, 'scripts', 'autonomy-ladder.mjs')],
   ['scripts/automation-lint.mjs', join(ROOT, 'scripts', 'automation-lint.mjs')],
   ['scripts/orchestrator-brief.mjs', join(ROOT, 'scripts', 'orchestrator-brief.mjs')],
+  // The orchestrator-brief lane split (whale paydown, the F29 pattern): the
+  // entrypoint's extraction products travel with it at BOTH surfaces — the
+  // nested installer surface here and plugin/scripts below — because the
+  // byte-identical entrypoint copy imports them by sibling name. A lane
+  // missing from either surface is the closure-hole class measured
+  // 2026-12-04 all over again.
+  ['scripts/orchestrator-brief-core.mjs', join(ROOT, 'scripts', 'orchestrator-brief-core.mjs')],
+  ['scripts/orchestrator-brief-plan.mjs', join(ROOT, 'scripts', 'orchestrator-brief-plan.mjs')],
+  ['scripts/orchestrator-brief-verdict.mjs', join(ROOT, 'scripts', 'orchestrator-brief-verdict.mjs')],
+  // The action-gate lane split ships its extraction products at the nested
+  // installer surface too — the same distribution-closure convention as
+  // orchestrator-brief above. The lanes are one extraction unit: no payload
+  // surface carries a partial split that a copied entrypoint could fail to
+  // resolve by sibling name.
+  ['scripts/action-gate-taxonomy.mjs', join(ROOT, 'scripts', 'action-gate-taxonomy.mjs')],
+  ['scripts/action-gate-shell.mjs', join(ROOT, 'scripts', 'action-gate-shell.mjs')],
+  ['scripts/action-gate-write.mjs', join(ROOT, 'scripts', 'action-gate-write.mjs')],
+  ['scripts/action-gate-match.mjs', join(ROOT, 'scripts', 'action-gate-match.mjs')],
+  // The doctor lane split ships its extraction products at the nested
+  // installer surface too — the same distribution-closure convention as
+  // action-gate above. The lanes are one extraction unit: no payload surface
+  // carries a partial split that a copied doctor entrypoint could fail to
+  // resolve by sibling name.
+  ['scripts/doctor-report.mjs', join(ROOT, 'scripts', 'doctor-report.mjs')],
+  ['scripts/doctor-structure-checks.mjs', join(ROOT, 'scripts', 'doctor-structure-checks.mjs')],
+  ['scripts/doctor-skill-checks.mjs', join(ROOT, 'scripts', 'doctor-skill-checks.mjs')],
+  ['scripts/doctor-ledger-checks.mjs', join(ROOT, 'scripts', 'doctor-ledger-checks.mjs')],
+  ['scripts/doctor-runtime-checks.mjs', join(ROOT, 'scripts', 'doctor-runtime-checks.mjs')],
+  ['scripts/doctor-readiness.mjs', join(ROOT, 'scripts', 'doctor-readiness.mjs')],
   ['scripts/mandatory-gate.mjs', join(ROOT, 'scripts', 'mandatory-gate.mjs')],
   ['scripts/skill-matcher.mjs', join(ROOT, 'scripts', 'skill-matcher.mjs')],
   ['scripts/skill-registry.mjs', join(ROOT, 'scripts', 'skill-registry.mjs')],
@@ -110,6 +139,13 @@ const PAYLOAD_MAP = [
   ['plugin/scripts/gate-prompt.mjs', join(ROOT, 'scripts', 'gate-prompt.mjs')],
   ['plugin/scripts/gate-fastpath.mjs', join(ROOT, 'scripts', 'gate-fastpath.mjs')],
   ['plugin/scripts/gate-veto.mjs', join(ROOT, 'scripts', 'gate-veto.mjs')],
+  // The orchestrator-brief lane split — same closure argument as the F29
+  // lanes above: the byte-identical entrypoint imports its lanes by sibling
+  // name, so a payload missing one ships a delegation gate that crashes at
+  // module load and fails open silently.
+  ['plugin/scripts/orchestrator-brief-core.mjs', join(ROOT, 'scripts', 'orchestrator-brief-core.mjs')],
+  ['plugin/scripts/orchestrator-brief-plan.mjs', join(ROOT, 'scripts', 'orchestrator-brief-plan.mjs')],
+  ['plugin/scripts/orchestrator-brief-verdict.mjs', join(ROOT, 'scripts', 'orchestrator-brief-verdict.mjs')],
   ['plugin/scripts/done-gate-devin.mjs', join(ROOT, 'scripts', 'done-gate-devin.mjs')],
   ['plugin/scripts/overlay-registry.mjs', join(ROOT, 'scripts', 'overlay-registry.mjs')],
   ['plugin/scripts/floor-composer.mjs', join(ROOT, 'scripts', 'floor-composer.mjs')],
@@ -136,6 +172,14 @@ const PAYLOAD_MAP = [
   ['plugin/scripts/onboarding.mjs', join(ROOT, 'scripts', 'onboarding.mjs')],
   ['plugin/scripts/receipt-enforcement.mjs', join(ROOT, 'scripts', 'receipt-enforcement.mjs')],
   ['plugin/scripts/action-gate.mjs', join(ROOT, 'scripts', 'action-gate.mjs')],
+  // The action-gate lane split — same closure argument as the F29 and
+  // orchestrator-brief lanes above: the byte-identical entrypoint imports
+  // its lanes by sibling name, so a payload missing one ships an action
+  // gate that crashes at module load and fails open silently.
+  ['plugin/scripts/action-gate-taxonomy.mjs', join(ROOT, 'scripts', 'action-gate-taxonomy.mjs')],
+  ['plugin/scripts/action-gate-shell.mjs', join(ROOT, 'scripts', 'action-gate-shell.mjs')],
+  ['plugin/scripts/action-gate-write.mjs', join(ROOT, 'scripts', 'action-gate-write.mjs')],
+  ['plugin/scripts/action-gate-match.mjs', join(ROOT, 'scripts', 'action-gate-match.mjs')],
   // action-approval is tna-gate's sign-off sibling import (ticket 03) —
   // missing here means every installed gate crashes on load while the
   // one-shot approval channel silently disappears (the closure-hole class).
@@ -153,6 +197,16 @@ const PAYLOAD_MAP = [
   // corrective-tier, ledger-audit) are doctor's sibling imports/references —
   // pinned together by the onboarding-layers AC6o scan.
   ['plugin/scripts/doctor.mjs', join(ROOT, 'scripts', 'doctor.mjs')],
+  // The doctor lane split — same closure argument as the action-gate lanes:
+  // the byte-identical entrypoint imports its lanes by sibling name, so a
+  // payload missing one ships an install inspector that crashes at module
+  // load exactly when its diagnosis matters.
+  ['plugin/scripts/doctor-report.mjs', join(ROOT, 'scripts', 'doctor-report.mjs')],
+  ['plugin/scripts/doctor-structure-checks.mjs', join(ROOT, 'scripts', 'doctor-structure-checks.mjs')],
+  ['plugin/scripts/doctor-skill-checks.mjs', join(ROOT, 'scripts', 'doctor-skill-checks.mjs')],
+  ['plugin/scripts/doctor-ledger-checks.mjs', join(ROOT, 'scripts', 'doctor-ledger-checks.mjs')],
+  ['plugin/scripts/doctor-runtime-checks.mjs', join(ROOT, 'scripts', 'doctor-runtime-checks.mjs')],
+  ['plugin/scripts/doctor-readiness.mjs', join(ROOT, 'scripts', 'doctor-readiness.mjs')],
   ['plugin/scripts/doctor-checks.mjs', join(ROOT, 'scripts', 'doctor-checks.mjs')],
   ['plugin/scripts/harness-readiness-matrix.mjs', join(ROOT, 'scripts', 'harness-readiness-matrix.mjs')],
   ['plugin/scripts/known-failures.mjs', join(ROOT, 'scripts', 'known-failures.mjs')],
@@ -482,36 +536,71 @@ if (list) {
   process.exit(0);
 }
 
-let drift = 0;
-const repairs = [];
-for (const root of roots) {
-  for (const [rel, canonical] of PAYLOAD_MAP) {
-    const mirror = join(root, ...rel.split('/'));
-    if (!existsSync(canonical)) { console.error(`SYNC-BROKEN: canonical missing: ${canonical}`); drift++; continue; }
-    if (same(mirror, canonical)) continue;
-    drift++;
-    if (write) {
-      mkdirSync(dirname(mirror), { recursive: true });
-      copyFileSync(canonical, mirror);
-      repairs.push(`${relative(process.cwd(), mirror) || mirror}`);
-    } else {
-      console.error(`DRIFT: ${relative(process.cwd(), mirror) || mirror} (canonical: ${relative(process.cwd(), canonical)})`);
+// One copy pass. MIRRORS FIRST, payloads second — the ordering is load-bearing:
+// repo-level mirror targets can themselves be canonical SOURCES for payload
+// copies (`.opencode/plugins/tna-gate/<name>.mjs` mirrors `scripts/<name>.mjs`
+// AND is the source every payload root copies from). Payload-first ordering
+// was the measured two-pass bug (2026-12-16): pass one copied pre-repair bytes
+// into every payload root, then fixed the source they came from.
+const runCopyPass = (writeMode) => {
+  let passDrift = 0;
+  const passRepairs = [];
+  if (MIRRORS_AVAILABLE) {
+    for (const { mirror, canonical } of [...discoverRouterMirrors(), ...discoverScriptMirrors(), ...discoverAdapterMirrors(), ...discoverSkillMirrorSet()]) {
+      if (same(mirror, canonical)) continue;
+      passDrift++;
+      if (writeMode) {
+        // mkdir here is load-bearing, not decoration: a mirror whose directory
+        // never existed (fresh partial install, pruned plugin tree) is still
+        // drift to repair — crashing the pass leaves every later file stale.
+        mkdirSync(dirname(mirror), { recursive: true });
+        copyFileSync(canonical, mirror);
+        passRepairs.push(relative(process.cwd(), mirror) || mirror);
+      }
+      else console.error(`DRIFT: ${relative(process.cwd(), mirror) || mirror} (canonical: ${relative(process.cwd(), canonical)})`);
     }
   }
-}
-if (MIRRORS_AVAILABLE) {
-  for (const { mirror, canonical } of [...discoverRouterMirrors(), ...discoverScriptMirrors(), ...discoverAdapterMirrors(), ...discoverSkillMirrorSet()]) {
-    if (same(mirror, canonical)) continue;
-    drift++;
-    if (write) { copyFileSync(canonical, mirror); repairs.push(relative(process.cwd(), mirror) || mirror); }
-    else console.error(`DRIFT: ${relative(process.cwd(), mirror) || mirror} (canonical: ${relative(process.cwd(), canonical)})`);
+  for (const root of roots) {
+    for (const [rel, canonical] of PAYLOAD_MAP) {
+      const mirror = join(root, ...rel.split('/'));
+      if (!existsSync(canonical)) { console.error(`SYNC-BROKEN: canonical missing: ${canonical}`); passDrift++; continue; }
+      if (same(mirror, canonical)) continue;
+      passDrift++;
+      if (writeMode) {
+        mkdirSync(dirname(mirror), { recursive: true });
+        copyFileSync(canonical, mirror);
+        passRepairs.push(`${relative(process.cwd(), mirror) || mirror}`);
+      } else {
+        console.error(`DRIFT: ${relative(process.cwd(), mirror) || mirror} (canonical: ${relative(process.cwd(), canonical)})`);
+      }
+    }
   }
-}
+  return { passDrift, passRepairs };
+};
 
+let drift = 0;
+const repairs = [];
 if (write) {
-  if (drift === 0) console.log('sync: zero drift found; nothing to write.');
+  // Convergence loop: mirror-first ordering makes one pass sufficient for the
+  // known chain, but copies are byte-exact rewrites of a fixed canonical set,
+  // so repeating is cheap insurance for any future chain depth — each pass
+  // strictly reduces drift and a clean verification pass terminates the loop.
+  for (let pass = 1; pass <= 4; pass++) {
+    const { passDrift, passRepairs } = runCopyPass(true);
+    drift += passDrift;
+    repairs.push(...passRepairs);
+    if (passDrift === 0) break;
+    if (pass === 4) {
+      console.error('sync: failed to converge after 4 write passes — a copy chain deeper than mirror-of-mirror exists');
+      process.exit(1);
+    }
+  }
+  if (repairs.length === 0) console.log('sync: zero drift found; nothing to write.');
   else console.log(`sync: repaired ${repairs.length} file(s):\n  ${repairs.join('\n  ')}`);
-  process.exit(drift === 0 || repairs.length === drift ? 0 : 1);
+  process.exit(0);
+} else {
+  const { passDrift } = runCopyPass(false);
+  drift = passDrift;
 }
 if (drift > 0) console.error(`sync: ${drift} drifted/missing file(s) — run: node scripts/sync-payloads.mjs --write`);
 process.exit(drift === 0 ? 0 : 1);

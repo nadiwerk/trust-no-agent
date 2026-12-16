@@ -168,5 +168,50 @@ const run = (args, cwd = ROOT) => {
   rmSync(home, { recursive: true, force: true });
 }
 
+// ---- X. Single-pass convergence through the chained .opencode mirror ----
+// Origin: ticket-followup 2026-12-16. The write loop copied payload roots
+// BEFORE repairing the repo-level script mirrors — but `.opencode/plugins/
+// tna-gate/<name>.mjs` is both a canonical SOURCE for payload copies and a
+// mirror TARGET of `scripts/<name>.mjs`. One edit to scripts/roast-first.mjs
+// therefore needed two --write passes to converge: pass one copied stale
+// bytes into every payload root, then repaired the source they were copied
+// from. Hermetic proof needs the in-repo mirror set, so the fixture is a
+// MINI-REPO in tmp: the canonical trees copied wholesale, the sync script
+// itself riding along so ROOT resolves inside the fixture.
+{
+  const { cpSync } = await import('node:fs');
+  const mini = mkdtempSync(join(tmpdir(), 'sync-chain-'));
+  for (const d of ['scripts', 'skills', '.opencode', 'veto-hooks']) {
+    cpSync(join(ROOT, d), join(mini, d), { recursive: true });
+  }
+  for (const f of ['AGENTS.md', 'WORKFLOW.md']) {
+    cpSync(join(ROOT, f), join(mini, f));
+  }
+  // Converge once, then edit ONLY the canonical scripts/ copy — the chain
+  // scenario: the .opencode mirror and every payload copy now hold stale bytes.
+  const runMini = (args) => {
+    const r = spawnSync(process.execPath, [join(mini, 'scripts', 'sync-payloads.mjs'), ...args], { cwd: mini, encoding: 'utf8' });
+    return { code: r.status, out: `${r.stdout || ''}${r.stderr || ''}` };
+  };
+  runMini(['--write']);
+  const probe = join(mini, 'scripts', 'roast-first.mjs');
+  const { readFileSync: readF, appendFileSync } = await import('node:fs');
+  appendFileSync(probe, '\n// chain-probe-edit\n');
+  const before = runMini([]);
+  check('X1 the edit surfaces as drift in check mode', before.code !== 0, before.out.slice(-200));
+  const w = runMini(['--write']);
+  check('X2 one --write pass exits 0', w.code === 0, w.out.slice(-300));
+  const canonicalBytes = readF(probe);
+  const opencodeCopy = readF(join(mini, '.opencode', 'plugins', 'tna-gate', 'roast-first.mjs'));
+  check('X3 the .opencode mirror converged', opencodeCopy.equals(canonicalBytes));
+  const payloadCopy = join(mini, 'skills', 'meta', 'setup-tna', '.opencode', 'plugins', 'tna-gate', 'roast-first.mjs');
+  check('X4 the payload-root copy converged IN THE SAME PASS (no second --write needed)',
+    existsSync(payloadCopy) && readF(payloadCopy).equals(canonicalBytes),
+    existsSync(payloadCopy) ? 'payload copy still holds pre-edit bytes — the two-pass ordering bug' : 'payload copy missing');
+  const after = runMini([]);
+  check('X5 check mode is clean immediately after the single write pass', after.code === 0, after.out.slice(-300));
+  rmSync(mini, { recursive: true, force: true });
+}
+
 console.log(failures === 0 ? '\nAll payload-sync expectations hold.' : `\n${failures} failing expectation(s)`);
 process.exit(failures === 0 ? 0 : 1);

@@ -238,11 +238,14 @@ function projectHooksFile(entries) {
 // ---- G-series: doctor integration ----
 {
   const { scanHookComposition } = scan ?? {};
-  const doctorSrc = readFileSync(join(HERE, 'doctor.mjs'), 'utf8');
+  // Structural lane split: hook composition orchestration now lives in
+  // doctor-structure-checks.mjs, so scan that implementation lane with the
+  // entrypoint rather than pinning the pre-split file layout.
+  const doctorSrc = readFileSync(join(HERE, 'doctor.mjs'), 'utf8') + readFileSync(join(HERE, 'doctor-structure-checks.mjs'), 'utf8');
   const checksSrc = readFileSync(join(HERE, 'doctor-checks.mjs'), 'utf8');
   check('G1 doctor consumes the composition scan (integration wiring exists)',
     /hook-composition/.test(doctorSrc) || /hook-composition/.test(checksSrc),
-    'neither doctor.mjs nor doctor-checks.mjs references hook-composition');
+    'neither the doctor surface nor doctor-checks.mjs references hook-composition');
 }
 {
   // G2: end-to-end — doctor run in a fixture project with a composition-laden

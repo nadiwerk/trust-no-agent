@@ -430,7 +430,11 @@ if (!/^- Tags: .+$/m.test(shipLogText))
 // WARN during the grace period (measured from the oldest dated ledger entry),
 // FAIL once grace is exhausted (decision logic: corrective-tier.mjs, tested
 // by doctor.test.mjs). Encode twice: prose in receipts, this mechanical check.
-const doctorText = readFileSync(join(ROOT, 'scripts', 'doctor.mjs'), 'utf8');
+// Aggregate lane surface: the doctor lane split (2026-12-16 paydown batch)
+// moved the corrective-tier enforcement into doctor-ledger-checks.mjs — a scan
+// of the entrypoint alone is blind to exactly the logic it exists to pin.
+const doctorText = ['doctor.mjs', ...readdirSync(join(ROOT, 'scripts')).filter((f) => /^doctor-.+\.mjs$/.test(f) && !f.endsWith('.test.mjs')).sort()]
+  .map((f) => readFileSync(join(ROOT, 'scripts', f), 'utf8')).join('\n');
 for (const marker of [
   /## Lesson capture/,
   /\.trust\/lessons\.md/,
@@ -495,7 +499,7 @@ if (!existsSync(join(ROOT, 'scripts', 'ledger-audit.mjs')))
   err('scripts/ledger-audit.mjs missing (Loaded:-gap / visual-gate / context-gap audit must exist)');
 if (!existsSync(join(ROOT, 'scripts', 'ledger-audit.test.mjs')))
   err('scripts/ledger-audit.test.mjs missing (audit must be fail-first tested)');
-const doctorFull = readFileSync(join(ROOT, 'scripts', 'doctor.mjs'), 'utf8');
+const doctorFull = doctorText; // aggregate lane surface — the split moved C7 into lanes
 if (!/ledger-audit/.test(doctorFull))
   err('doctor.mjs: ledger audit never surfaced (C7 must run auditLedger and report findings)');
 
@@ -621,7 +625,7 @@ for (const marker of [
 // runtime initiative fail silently; components backed by written artifacts
 // work"). This check is the anti-dead-component guard: a refactor that orphans
 // M4 again fails here instead of shipping quietly.
-const doctorSrc = readFileSync(join(ROOT, 'scripts', 'doctor.mjs'), 'utf8');
+const doctorSrc = doctorText; // aggregate lane surface — the split moved M4 consumption into lanes
 // Match the CALL, not the identifier: an import line alone leaves the stat
 // orphaned exactly as before (found by this check's own RED proof — the first
 // version matched the import and stayed green with the consumer removed).

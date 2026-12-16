@@ -513,7 +513,7 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     const runtime = scan.groups.find((g) => g.harness === 'tna-runtime');
     const missingGateHook = join(home, '.tna', 'plugin', 'scripts', 'gate-hook.mjs');
     const missingReinject = join(home, '.tna', 'scripts', 'reinject.mjs');
-    // 39 = one row per GATE_RUNTIME module (38) + the scripts/reinject row.
+    // 60 = one row per GATE_RUNTIME module (59) + the scripts/reinject row.
     // The count is the hand-written install contract — growing GATE_RUNTIME
     // without updating it fails here, deliberately (2026-12-12: +7 for the
     // denial-text closure — would-deny, doctor and its transitive deps;
@@ -533,8 +533,22 @@ const ALL_LAYERS = { components: { floor: true, hooks: true, overlays: false, ev
     // 2026-12-16 (ticket 01): +1 for orchestrator-brief — the devin adapter
     // resolves it from the installed plugin runtime, so a missing copy would
     // fail the delegation gate open silently.
+    // 2026-12-17 (orchestrator-brief lane split, the F29 pattern applied to
+    // the whale file): +3 for orchestrator-brief-core/-plan/-verdict — the
+    // entrypoint imports its lanes by sibling name, so an installed runtime
+    // missing one crashes the delegation gate at module load and fails open
+    // (install-closure G2 measured exactly this before the GATE_RUNTIME add).
+    // 2026-12-17 (action-gate lane split, the same whale-paydown pattern):
+    // +4 for action-gate-taxonomy/-shell/-write/-match — the entrypoint
+    // imports its lanes by sibling name, so an installed runtime missing one
+    // crashes the action gate at module load and fails open silently.
+    // 2026-12-17 (doctor lane split, whale paydown item 3): +6 for
+    // doctor-report/-structure-checks/-skill-checks/-ledger-checks/
+    // -runtime-checks/-readiness — the byte-identical doctor entrypoint
+    // imports these lanes by sibling name, so a runtime missing one crashes
+    // the install inspector exactly when its report matters.
     check('T02a runtime evidence makes every required missing runtime file visible',
-      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 47,
+      Boolean(runtime) && runtime.adapters.filter((a) => a.state === 'missing').length === 60,
       `count=${runtime?.adapters?.filter((a) => a.state === 'missing').length} ` + JSON.stringify(runtime ?? null).slice(0, 300));
     check('T02b missing runtime rows carry their exact destination paths',
       Boolean(runtime) && runtime.adapters.some((a) => a.state === 'missing' && a.path === missingGateHook)

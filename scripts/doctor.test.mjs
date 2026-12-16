@@ -34,6 +34,26 @@ const check = (label, cond, detail = '') => {
   else { failures++; console.log(`FAIL - ${label}${detail ? ` :: ${detail}` : ''}`); }
 };
 
+// Lane-split structural seam (whale paydown): the checks below assert the
+// wiring wherever the implementation now lives, not specifically in the thin
+// entrypoint. Reading the entrypoint plus its doctor-* lanes as one surface
+// keeps these tests behavior-focused while allowing the file split to move
+// coherent blocks without weakening them; a missing lane reads as empty and
+// fails the wiring assertion rather than crashing the suite before it can
+// name the drift.
+const doctorSurfaceSource = () => [
+  'doctor.mjs',
+  'doctor-report.mjs',
+  'doctor-structure-checks.mjs',
+  'doctor-skill-checks.mjs',
+  'doctor-ledger-checks.mjs',
+  'doctor-runtime-checks.mjs',
+  'doctor-readiness.mjs',
+].map((f) => {
+  const p = join(dirname(fileURLToPath(import.meta.url)), f);
+  return existsSync(p) ? readFileSync(p, 'utf8') : '';
+}).join('\n');
+
 const ledgerWithDate = (dateStr) =>
   `# progress.txt\n\n## ${dateStr}\n\n### Session Summary - something\n- did a thing\n`;
 
@@ -473,7 +493,7 @@ const ledgerWithDate = (dateStr) =>
 // CALL meterVerdict (check-30 doctrine: match the call, not the import), or
 // the meter module ships while doctor never prints it.
 {
-  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'doctor.mjs'), 'utf8');
+  const src = doctorSurfaceSource();
   check('K8 doctor.mjs CALLS meterVerdict (a computed-but-unread meter is a dead component)',
     /meterVerdict\s*\(/.test(src), 'no meterVerdict( call in doctor.mjs');
 }
@@ -536,7 +556,7 @@ const ledgerWithDate = (dateStr) =>
 // its RED was proven by injecting fail('x') into the region (suite FAILs),
 // then reverting (suite PASSes).
 {
-  const srcM = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'doctor.mjs'), 'utf8');
+  const srcM = doctorSurfaceSource();
   // The meter region ends at the NEXT section marker, not at the summary —
   // slicing to the summary worked while C10 was the last section; the
   // overlay section added after it belongs outside the meter's region.
@@ -570,7 +590,7 @@ const ledgerWithDate = (dateStr) =>
   // Wiring (K8 precedent): doctor.mjs must CALL the overlay seams, or the
   // verdict ships while doctor never prints it — a computed-but-unread
   // verdict is a dead component.
-  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'doctor.mjs'), 'utf8');
+  const src = doctorSurfaceSource();
   check('O6 doctor.mjs CALLS the shared overlay seam (computed-but-unread = dead)',
     /scanSessionOverlays\s*\(/.test(src) && /overlayVerdict\s*\(/.test(src), 'no scanSessionOverlays(/overlayVerdict( call in doctor.mjs');
 }
@@ -661,7 +681,7 @@ const ledgerWithDate = (dateStr) =>
 // warn-only/exit-0 fact), and in repo mode (the framework's own checkout) a
 // single dev-mode badge instead of a wall.
 {
-  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'doctor.mjs'), 'utf8');
+  const src = doctorSurfaceSource();
   check('R1 the doctor carries a single-line rollup (total + per-kind + warn-only) for bulk findings',
     /rollupLedgerFindings/.test(src), 'no rollupLedgerFindings in doctor.mjs');
   check('R2 the doctor carries the dev-mode badge (repo mode collapses the wall into one badge line)',
@@ -709,7 +729,7 @@ const ledgerWithDate = (dateStr) =>
   check('K12b the unloadable hook is named as a failure',
     lines.some((l) => l.startsWith('FAIL') && /gate hook/i.test(l)), out.slice(0, 600));
   rmSync(tmp, { recursive: true, force: true });
-  const src = readFileSync(join(repoK12, 'scripts', 'doctor.mjs'), 'utf8');
+  const src = doctorSurfaceSource();
   check('K12c doctor never statically imports the hook module (a load crash would kill the report)',
     !/^import[^\n]*from ['"]\.\/gate-hook\.mjs['"]/m.test(src),
     (src.match(/^import[^\n]*gate-hook[^\n]*$/m) || [''])[0]);
