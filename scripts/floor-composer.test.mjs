@@ -167,7 +167,7 @@ function countIncluded(text) {
     r.status === 0 && existsSync(out), `status=${r.status} err=${String(r.stderr ?? '').slice(0, 200)}`);
   if (existsSync(out)) {
     const written = readFileSync(out, 'utf8');
-    const { scanSessionOverlays } = await import('./gate-hook.mjs');
+    const { scanSessionOverlays } = await import('./gate-floor.mjs');
     const runtime = scanSessionOverlays(repo);
     check('G2 the written floor is byte-identical to the runtime-composed floor',
       Boolean(runtime) && written.trim() === runtime.text.trim(),

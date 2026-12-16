@@ -102,6 +102,13 @@ const PAYLOAD_MAP = [
   // installed veto that never fires (2026-11-24 audit). scripts/reinject.mjs
   // is devin's floor target.
   ['plugin/scripts/gate-hook.mjs', join(ROOT, 'scripts', 'gate-hook.mjs')],
+  // The F29 lane split: the entrypoint's extraction products travel with it —
+  // a lane missing from the payload is the same failure as a missing verdict
+  // module (the closure hole class measured 2026-12-04).
+  ['plugin/scripts/gate-floor.mjs', join(ROOT, 'scripts', 'gate-floor.mjs')],
+  ['plugin/scripts/gate-prompt.mjs', join(ROOT, 'scripts', 'gate-prompt.mjs')],
+  ['plugin/scripts/gate-fastpath.mjs', join(ROOT, 'scripts', 'gate-fastpath.mjs')],
+  ['plugin/scripts/gate-veto.mjs', join(ROOT, 'scripts', 'gate-veto.mjs')],
   ['plugin/scripts/done-gate-devin.mjs', join(ROOT, 'scripts', 'done-gate-devin.mjs')],
   ['plugin/scripts/overlay-registry.mjs', join(ROOT, 'scripts', 'overlay-registry.mjs')],
   ['plugin/scripts/floor-composer.mjs', join(ROOT, 'scripts', 'floor-composer.mjs')],

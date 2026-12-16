@@ -92,7 +92,7 @@ async function cliMain() {
     console.error('usage: node scripts/floor-composer.mjs --router <AGENTS.md> --out <file>');
     process.exit(1);
   }
-  const { scanSessionOverlays } = await import('./gate-hook.mjs');
+  const { scanSessionOverlays } = await import('./gate-floor.mjs');
   const composed = scanSessionOverlays(process.cwd(), dirname(resolve(routerFile)));
   if (!composed) {
     console.error(`no canonical floor found in the router tree of ${routerFile} — the Iron Laws/MANDATORY sections must exist there`);

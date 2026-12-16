@@ -23,7 +23,7 @@ import { dirname, join } from 'node:path';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { IRREVERSIBLE_PATTERNS, matchesAnyCommand } from './action-gate.mjs';
-import { mayGatePreTool } from './gate-hook.mjs';
+import { mayGatePreTool } from './gate-fastpath.mjs';
 import { TAXONOMY_CORPUS, TAXONOMY_TOOL_CASES } from './test-fixtures/action-corpus.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));

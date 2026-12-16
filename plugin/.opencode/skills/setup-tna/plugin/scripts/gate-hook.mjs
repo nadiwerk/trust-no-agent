@@ -62,7 +62,7 @@
 let readFileSync, existsSync, writeSync, writeFileSync, mkdirSync;
 let dirname, join;
 let fileURLToPath;
-let buildReinject, decideBefore, logVeto, observeAfter, recordedTestRun, TEST_RUN, codexTranscriptExit, reconcileTranscriptEvidence, parseSkillOverlays, composeFloor, parseStamp, vetoVerdict, matchesAnyCommand, gitTargetDir, recordApproval, consumeApproval, wouldDenyCommand;
+let buildSessionStartContext, selfCheck, buildPromptContext, writeEnforcementBeacon, stampDoneObligation, mandatoryDomains, buildPreToolVerdict, targetDirFor, capturePromptApproval, denyPreTool, readConsent, receiptVerdict, mayGatePreTool, toolInputOf, cwdFor, decideBefore, logVeto, observeAfter, recordedTestRun, TEST_RUN, codexTranscriptExit, reconcileTranscriptEvidence, consumeApproval, wouldDenyCommand;
 let LOAD_ERROR = null;
 try {
   ({ readFileSync, existsSync, writeSync, writeFileSync, mkdirSync } = await import('node:fs'));
@@ -75,9 +75,12 @@ try {
   // loads on demand via loadGate(): measured 2026-11-24, module import tax
   // was ~36 ms of every ~98 ms hook call, paid by tool events that could
   // never reach the gate.
-  ({ buildReinject } = await import('./reinject.mjs'));
-  ({ parseSkillOverlays } = await import('./overlay-registry.mjs'));
-  ({ composeFloor } = await import('./floor-composer.mjs'));
+  ({ buildSessionStartContext, selfCheck } = await import('./gate-floor.mjs'));
+  // The fastpath pre-filter loads EAGERLY, unlike every other lane: its whole
+  // purpose is proving a payload cannot gate BEFORE the verdict machinery's
+  // load tax is paid — the tax was the heavy modules, never this dependency-free
+  // sliver (measured 2026-11-24, ~36 ms of every ~98 ms hook call).
+  ({ mayGatePreTool, toolInputOf, cwdFor } = await import('./gate-fastpath.mjs'));
 } catch (err) {
   LOAD_ERROR = err;
 }
@@ -139,46 +142,19 @@ async function loadGate() {
     ({ decideBefore, logVeto, observeAfter, recordedTestRun } = await import('./tna-gate.mjs'));
     ({ TEST_RUN } = await import('./test-runners.mjs'));
     ({ codexTranscriptExit, reconcileTranscriptEvidence } = await import('./transcript-evidence.mjs'));
-    ({ parseStamp } = await import('./onboarding-stamp.mjs'));
-    ({ vetoVerdict } = await import('./receipt-enforcement.mjs'));
-    ({ matchesAnyCommand, gitTargetDir } = await import('./action-gate.mjs'));
-    ({ recordApproval, consumeApproval, wouldDenyCommand } = await import('./action-approval.mjs'));
+    // consumeApproval/wouldDenyCommand stay entrypoint-level: consumption is the
+    // composition layer's act — exactly one spender, after every layer agreed to
+    // open — not a verdict concern.
+    ({ consumeApproval, wouldDenyCommand } = await import('./action-approval.mjs'));
+    ({ buildPreToolVerdict, targetDirFor, capturePromptApproval, denyPreTool, readConsent, receiptVerdict } = await import('./gate-veto.mjs'));
   } catch (err) {
     LOAD_ERROR = err;
   }
   if (process.env.TNA_DEBUG_HOOK) {
     try { writeSync(2, '[gate-hook] verdict modules: tna-gate.mjs action-gate.mjs receipt-enforcement.mjs onboarding-stamp.mjs\n'); } catch { /* debug only */ }
   }
-  try {
-    ({ classifyPrompt: classify, MANDATORY_DOMAINS: mandatoryDomains } = await import(
-      new URL('./mandatory-gate.mjs', import.meta.url).href
-    ));
-  } catch {
-    classify = null; // no classifier → the mandatory half is inert; advisory scan below still runs
-  }
-  try {
-    ({ recommendSkillsForPrompt: recommendSkills, formatSkillRecommendations: formatRecommendations } = await import(
-      new URL('./skill-recommendation.mjs', import.meta.url).href
-    ));
-  } catch {
-    recommendSkills = null; // advisory recall is additive — never a load failure
-  }
+  ({ buildPromptContext, writeEnforcementBeacon, stampDoneObligation, mandatoryDomains } = await import('./gate-prompt.mjs'));
 }
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-const PLUGIN_ROOT = join(HERE, '..');
-
-// The discipline floor spans TWO files and neither carries both halves:
-// the four Iron Laws live in WORKFLOW.md, the MANDATORY section in AGENTS.md.
-// (Learned the hard way — see the extractFloor note below.) The plugin carries
-// copies of both; the framework repo checkout is a fallback for a plugin copy
-// that has gone stale. Plugin copies are preferred so the hook keeps working
-// when the repo has moved (re-clone, repo deleted, another checkout).
-const ROUTER_SOURCE_FILES = ['WORKFLOW.md', 'AGENTS.md'];
-const ROUTER_ROOTS = [
-  PLUGIN_ROOT,
-  join(process.env.HOME || process.env.USERPROFILE || '', 'projects', 'trust-no-agent'),
-];
 
 function readStdin() {
   try {
@@ -186,263 +162,6 @@ function readStdin() {
   } catch {
     return '';
   }
-}
-
-/** The discipline floor: Iron Laws + the MANDATORY section, quoted from AGENTS.md.
- *
- * Extraction is delegated to the framework's own `buildReinject` (reinject.mjs)
- * rather than reimplemented here. First draft of this hook hand-rolled a regex
- * over the router and silently dropped the Iron Laws — the laws live in a
- * fenced block under "## The four Iron Laws", and the hand-rolled matcher
- * neither found that heading nor matched the lines inside it, so the hook
- * injected the MANDATORY section alone and looked like it worked. That is the
- * exact silent-failure mode the framework exists to kill (AGENTS.md §2), and
- * the reason the tested extractor is the one that ships.
- */
-function extractFloor(agentsText) {
-  const block = buildReinject(agentsText);
-  if (!block) return null;
-  // Drop the extractor's header line — this hook supplies its own framing.
-  const lines = block.split(/\r?\n/);
-  const firstHeading = lines.findIndex((l) => /^#+\s/.test(l));
-  const body = (firstHeading === -1 ? lines : lines.slice(firstHeading)).join('\n').trim();
-  return body || null;
-}
-
-/**
- * Where are the skills, really?
- *
- * Both candidate roots ship with the plugin, and the personal dir is where the
- * documented manual install copies them. The floor used to assert the personal
- * dir unconditionally — an assumption, and the plugin install does not put
- * skills there, so on a machine that installed only through the marketplace the
- * sentence pointed the agent at an empty directory. Check, then say only what
- * exists (2026-09-30, gap found by walking the install paths of a fresh
- * adopter).
- *
- * @returns {{roots: string[], text: string}}
- */
-function resolveSkillRoots() {
-  const candidates = [
-    join(PLUGIN_ROOT, 'skills'),
-    join(process.env.CLAUDE_CONFIG_DIR || join(process.env.HOME || process.env.USERPROFILE || '', '.claude'), 'skills'),
-  ];
-  const roots = candidates.filter((p) => p && existsSync(p));
-  if (roots.length)
-    return {
-      roots,
-      text:
-        `Skills are available at: ${roots.join(', ')}. Check the trigger matrix before ` +
-        'responding; the three MANDATORY skills load on their domain, not on self-trigger.',
-    };
-  return {
-    roots: [],
-    text:
-      'No skill directory found next to the router or in the personal skills dir — the ' +
-      'router is active but the skills may not be installed; verify the install ' +
-      '(docs/installation.md) before relying on a skill load.',
-  };
-}
-
-function buildSessionStartContext() {
-  const r = scanSessionOverlays(process.cwd());
-  return r ? r.text : null;
-}
-
-/**
- * Scan the session's overlay registry and compose the floor in ONE place —
- * the session hook and the doctor share this seam, so the doctor's
- * budget-omission count is provably the number the session would omit (a
- * count computed against a different string would be a lie with a number).
- * Fail-open: an absent or unreadable registry leaves the canonical floor
- * standing with a named error for the doctor.
- */
-export function scanSessionOverlays(cwd, routerRoot = null) {
-  const canonical = canonicalSessionFloor(routerRoot);
-  if (!canonical) return null;
-  let entries = [];
-  let errors = [];
-  try {
-    ({ entries, errors } = parseSkillOverlays(join(cwd, '.trust', 'skills-overlay')));
-  } catch (e) {
-    errors = [`registry unreadable — ${e && e.message ? e.message : 'unknown error'}`];
-  }
-  const { text, omitted } = composeFloor({ canonicalFloor: canonical, overlays: entries, budget: 4000 });
-  return { canonical, entries, errors, omitted, text };
-}
-
-/**
- * The canonical session floor — the pre-composition string the SessionStart
- * floor is built from. Exported so the doctor computes the overlay budget
- * omission against the SAME canonical floor the session receives; a count
- * computed against a different string would be a lie with a number.
- */
-export function canonicalSessionFloor(routerRoot = null) {
-  // routerRoot pins the lookup to one tree (the floor-composer CLI regenerates
-  // a floor file for an arbitrary checkout); the session hook and doctor pass
-  // nothing and get the standard root search exactly as before.
-  for (const root of routerRoot ? [routerRoot] : ROUTER_ROOTS) {
-    if (!root) continue;
-    const texts = ROUTER_SOURCE_FILES.map((f) => join(root, f))
-      .filter((p) => existsSync(p))
-      .map((p) => readFileSync(p, 'utf8'));
-    if (!texts.length) continue;
-    const floor = extractFloor(texts.join('\n\n'));
-    if (!floor) continue;
-    return (
-      'trust-no-agent — the router is installed. These rules are active in this session, ' +
-      'quoted verbatim from the router (WORKFLOW.md + AGENTS.md):\n\n' +
-      floor +
-      '\n\n' +
-      resolveSkillRoots().text
-    );
-  }
-  return null;
-}
-
-/**
- * `--self-check`: report what this hook resolved, for the human verifying an
- * install.
- *
- * Why it exists: the hook fails OPEN by design, so its absence is silent — a
- * session with no floor looks exactly like a session with one, and the only
- * honest signal was the user noticing the rules were not there. This mode makes
- * the difference between "wired and quiet" and "not wired" observable without
- * breaking the fail-open contract: it is opt-in, and the hook paths the harness
- * calls stay exactly as before (2026-09-30).
- */
-function selfCheck() {
-  const routerRoot = ROUTER_ROOTS.find((r) => r && existsSync(join(r, 'WORKFLOW.md')) && existsSync(join(r, 'AGENTS.md')));
-  const skills = resolveSkillRoots();
-  const classifier = existsSync(join(HERE, 'mandatory-gate.mjs'));
-  const lines = [
-    `router: ${routerRoot ? 'FOUND at ' + routerRoot : 'NOT FOUND (looked in: ' + ROUTER_ROOTS.filter(Boolean).join(', ') + ')'}`,
-    `skills: ${skills.roots.length ? 'FOUND at ' + skills.roots.join(', ') : 'NOT FOUND'}`,
-    `classifier: ${classifier ? 'FOUND at ' + join(HERE, 'mandatory-gate.mjs') : 'NOT FOUND'}`,
-    `hooks: wired by the harness — if the floor does not appear at session start, re-check hooks.json (${join(HERE, '..', 'hooks', 'hooks.json')})`,
-  ];
-  process.stdout.write(lines.join('\n') + '\n');
-}
-
-// One directive per domain — the flag is a per-turn injection, so every
-// sentence the skill's own body already carries is narration paid on every
-// flag (measured 2026-11-30: 671 chars for a two-domain flag; gate-hook.test
-// section S pins the bound).
-const DOMAIN_INSTRUCTION = {
-  'expect-fail': 'no production code or test without a failing test first',
-  'root-cause': 'find the root cause before proposing a fix',
-  receipts: 'no done-claim, commit, or PR without fresh in-session verification',
-  'pr-flow': 'PR lifecycle discipline (recommended domain, not an Iron-Law gate)',
-};
-
-let classify = null;
-let mandatoryDomains = [];
-let recommendSkills = null;
-let formatRecommendations = null;
-
-/**
- * Opening-time obligation (F1/F24, measured on devin 2026-12-15): operational
- * units — install/config/audit sessions — are shell-only, so write-detection
- * never engages and the done-gate saw nothing to evaluate; the session closed
- * with no receipt owed. The MANDATORY-domain classification already runs here
- * at admission, and that IS the unit opening: stamp it into the done-gate
- * state the Stop evaluation reads. Harness-agnostic by design — the file is
- * inert where no devin done-gate runs, and the obligation itself is real
- * regardless of which harness the session rides. Never throws: admission is
- * never broken by the obligation layer.
- */
-/**
- * Enforcement-liveness beacon (F26, 2026-12-16). The droid first-session
- * ledger-overwrite anomaly was never reproducible — the suspected failure mode
- * is cold-start hooks not firing at all, which by construction leaves no
- * evidence of itself. This beacon is the recurrence detector: SessionStart
- * refreshes it, so post-hoc audit can correlate project activity against
- * enforcement presence. Harness-agnostic, fire-and-forget: the write must
- * never break the floor, the session, or the hook — fail-open beats
- * observability, always.
- */
-function writeEnforcementBeacon(cwd, event, payload) {
-  try {
-    const project = process.env.DEVIN_PROJECT_DIR || cwd || process.cwd();
-    const dir = join(project, '.trust');
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'tna-enforcement-alive.json'), JSON.stringify({
-      ts: new Date().toISOString(),
-      event,
-      source: typeof payload?.source === 'string' ? payload.source : undefined,
-    }) + '\n');
-  } catch { /* observability never outranks the session */ }
-}
-
-function stampDoneObligation(cwd, domains) {
-  try {
-    const project = process.env.DEVIN_PROJECT_DIR || cwd || process.cwd();
-    const statePath = process.env.TNA_DONE_GATE_STATE || join(project, '.trust', 'done-gate-devin.json');
-    let s = {};
-    try { s = JSON.parse(readFileSync(statePath, 'utf8')); } catch { /* blank or unreadable — merge over */ }
-    if (!s || typeof s !== 'object') s = {};
-    s.obligationTs = Date.now();
-    s.obligationDomains = domains;
-    mkdirSync(dirname(statePath), { recursive: true });
-    writeFileSync(statePath, JSON.stringify(s));
-  } catch { /* the obligation layer never breaks admission */ }
-}
-
-function buildPromptContext(prompt, cwd = process.cwd(), hitsOut = null) {
-  if (!prompt) return null;
-  const sections = [];
-  let hits = [];
-  if (classify) {
-    try {
-      const verdict = classify(prompt);
-      hits = Object.entries(verdict ?? {})
-        .filter(([, v]) => v)
-        .map(([k]) => k);
-    } catch {
-      hits = [];
-    }
-  }
-
-  // Registry recall is admission-facing, but a hit on a gate-managed skill is
-  // not advisory: it is the same mandatory domain discovered through the
-  // multilingual matcher rather than the legacy keyword table. Escalate those
-  // names into the mandatory block and keep the advisory tier for the rest.
-  let registryHits = [];
-  if (recommendSkills) {
-    try {
-      registryHits = recommendSkills(prompt, { projectDir: cwd, exclude: hits, cap: 6 }).hits;
-      for (const hit of registryHits) {
-        if (DOMAIN_INSTRUCTION[hit.name] && !hits.includes(hit.name)) hits.push(hit.name);
-      }
-    } catch {
-      registryHits = [];
-    }
-  }
-
-  if (hits.length) {
-    const lines = hits.map((h) => `- **${h}** — ${DOMAIN_INSTRUCTION[h]}`);
-    const mandatoryOnly = hits.every((h) => mandatoryDomains.includes(h));
-    sections.push(
-      (mandatoryOnly
-        ? 'trust-no-agent mandatory-gate flagged this request '
-        : 'trust-no-agent gate flagged this request ') +
-      '(keyword signal — verify, it is not proof of a violation):\n\n' +
-      lines.join('\n') +
-      '\n\nLoad each flagged skill before the work it governs — or name the false flag and proceed.'
-    );
-  }
-
-  if (formatRecommendations && registryHits.length) {
-    try {
-      const advisory = registryHits.filter((hit) => !hits.includes(hit.name));
-      const text = formatRecommendations(advisory);
-      if (text) sections.push(text);
-    } catch {
-      /* advisory recall never breaks admission */
-    }
-  }
-  if (Array.isArray(hitsOut)) hitsOut.push(...hits);
-  return sections.length ? sections.join('\n\n') : null;
 }
 
 function emit(eventName, context) {
@@ -467,140 +186,6 @@ function emit(eventName, context) {
  * too shapeless to judge returns null — deny needs a classified action, and
  * confusion is always fail-open (the contract pinned by the B-suite).
  */
-function buildPreToolVerdict(payload) {
-  const toolName =
-    typeof payload.tool_name === 'string' && payload.tool_name
-      ? payload.tool_name
-      : typeof payload.tool === 'string'
-        ? payload.tool
-        : '';
-  const input =
-    payload.tool_input && typeof payload.tool_input === 'object'
-      ? payload.tool_input
-      : payload.args && typeof payload.args === 'object'
-        ? payload.args
-        : null;
-  const cwd = typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : '';
-  if (!toolName || !input || !cwd) return null;
-  // Evidence belongs to the repo the action targets (2026-11-01, same class as
-  // receiptVerdict below): a cwd holding a green state file cannot lend it to a
-  // commit in a different repo. A target that does not exist is not evidence
-  // either — the cwd state is the only state on record.
-  const dir = targetDirFor(input, cwd);
-  return decideBefore({ dir, tool: toolName, args: input, consumeOnAllow: false });
-}
-
-/**
- * The directory an action is graded against: the git work tree the command
- * names (`git -C <path>` / `--git-dir` / `--work-tree`), else the cwd itself.
- * A named target that does not exist falls back to the cwd — the pre-2026-11-01
- * verdict — rather than resolving to an empty directory that trivially passes.
- */
-function targetDirFor(input, cwd) {
-  const command = typeof input?.command === 'string' ? input.command : '';
-  const target = command && matchesAnyCommand(command) ? gitTargetDir(command, cwd) : null;
-  return target && existsSync(target) ? target : cwd;
-}
-
-/**
- * The fast-path pre-filter: a STRICT SUPERSET of everything the verdict path
- * can gate, so `false` proves both verdicts would return null and skipping
- * the load is observably identical to running it. The needle set covers the
- * irreversible literals (commit/push/publish/merge/release), the destructive
- * git families (reset/clean/branch/tag, `gh pr`), the installer entrypoint
- * (onboarding.mjs), the shared-root path fragments and the copy/move program
- * family whose relative destinations only resolve through them, the recursive-
- * delete program family (rm, del, erase, rd, rmdir, remove-item, ri — wider
- * than the `rm -rf` literal), and the ledger path. Quotes and backslashes are
- * erased before matching because the classifier's splitWords consumes them:
- * `git com'mit'` IS a gated commit, so the filter must see it too.
- * Overmatches cost one module load and are free; an undermatch is a fail-open
- * hole — gate-hook-fastpath.test.mjs runs the real classifier as the oracle.
- */
-// `computer`/`browser` keyed on the NAMESPACE, not the verbs (F30b): the synthetic
-// input-injection candidates and the eval cells that carry them both mention the
-// namespace — a verb-keyed needle would rot the day omp ships a new actuation verb.
-const PRE_GATE_HINT = /commit|push|publish|merge|release|reset|clean|branch|tag|\bpr\b|\bcomputer\b|\bbrowser\b|onboarding\.mjs|progress\.txt|\.tna|\.agents\/skills|\.claude|\.codex|\.omp\/agent|\.pi\/agent|opencode|\.dsh|\.gemini\/config|\.gemini\/settings\.json|\.config\/devin|\brm\b|\bdel\b|\berase\b|\brd\b|\brmdir\b|\bremove-item\b|\bri\b|\bcp\b|\bmv\b|\bcopy\b|\bmove\b|\brsync\b/i;
-
-function toolInputOf(payload) {
-  return payload && typeof payload.tool_input === 'object' && payload.tool_input ? payload.tool_input
-    : payload && typeof payload.args === 'object' && payload.args ? payload.args : null;
-}
-
-export function mayGatePreTool(payload) {
-  const input = toolInputOf(payload);
-  if (!input) return false;
-  let raw;
-  try {
-    // The whole payload, not just tool_input (commit-signoff ticket 02): cwd
-    // carries the shared-root fragment whenever a relative copy/move or
-    // write-tool path can only resolve into shared state through it.
-    raw = JSON.stringify(payload);
-  } catch {
-    return true; // unserializable → unjudgeable → let the full gate decide
-  }
-  // Two normalizations because neither alone survives both spellings: erasing
-  // backslashes keeps quote-split needles visible (`git com'mit'` IS a gated
-  // commit), while folding them to forward slashes keeps Windows path
-  // fragments matchable (`.agents\skills` IS `.agents/skills` to the
-  // classifier, whose normalizeSlashes makes the same fold).
-  const erased = raw.replace(/["'\\]/g, '');
-  const slashed = raw.replace(/\\/g, '/').replace(/["']/g, '');
-  return PRE_GATE_HINT.test(erased) || PRE_GATE_HINT.test(slashed);
-}
-
-function cwdFor(payload) {
-  return typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : process.cwd();
-}
-
-/**
- * PreToolUse deny — the DOCUMENTED decision shape on both harnesses.
- *
- * Contract: exit 0 + stdout JSON
- * `{"hookSpecificOutput":{"hookEventName":"PreToolUse",
- *   "permissionDecision":"deny","permissionDecisionReason":"…"}}`.
- *
- * Why not the other two shapes:
- *   - exit 2 + stderr FAILS OPEN on codex 0.159.2 (probes 6-13, 2026-10-22:
- *     every commit landed — the exit-2 branch needs can_apply_control_effects()
- *     and otherwise falls to the generic "hook exited with code 2" arm).
- *   - the legacy top-level `{"decision":"block","reason":…}` was enforced there
- *     (probe14: the model stopped), but Claude Code documents it as DEPRECATED
- *     for PreToolUse, with `block`/`approve` mapping to `deny`/`allow`.
- * Codex accepts `hookSpecificOutput.permissionDecision` as well, so this one
- * shape is documented on both while keeping the exit-0 behaviour that was
- * proven to hold. Synchronous stdout write so the payload is flushed before
- * exit on Windows.
- */
-/**
- * Prompt-seam approval capture (commit-signoff ticket 04, spec §6.2): a
- * prompt approves only when the ENTIRE trimmed text is exactly
- * `TNA-APPROVE <24 lowercase hex>`. Prose around the token does not approve —
- * the seam accepts a token, never a sentence that contains one. Returns a
- * short note for the emitted context, or null when the prompt is not a token.
- */
-export function capturePromptApproval(prompt, cwd) {
-  const text = String(prompt ?? '').trim();
-  const m = /^TNA-APPROVE ([0-9a-f]{24})$/.exec(text);
-  if (!m) return null;
-  if (typeof recordApproval !== 'function') return null; // module load failed — the fail-open contract owns this
-  const r = recordApproval(m[1], { root: cwd, via: 'prompt' });
-  return r.ok
-    ? `[trust-no-agent] approval recorded: ${m[1]} — the next matching action may run once; fresh test evidence is still required.`
-    : `[trust-no-agent] approval NOT recorded: ${r.reason}`;
-}
-
-function denyPreTool(reason) {
-  writeSync(1, JSON.stringify({
-    hookSpecificOutput: {
-      hookEventName: 'PreToolUse',
-      permissionDecision: 'deny',
-      permissionDecisionReason: `[trust-no-agent] ${reason}`,
-    },
-  }) + '\n');
-  process.exit(0);
-}
-
 async function main() {  // Opt-in reporting path: the harness never passes --self-check, so this
   // cannot affect a live session. The self-check still loads the verdict
   // half first — with lazy loading an exit 0 would otherwise prove nothing.
@@ -843,47 +428,6 @@ async function main() {  // Opt-in reporting path: the harness never passes --se
 }
 
 /** The onboarding consent stamp from the project cwd, or null (no consent). */
-function readConsent(cwd) {
-  try { return parseStamp(readFileSync(join(cwd, '.trust', 'onboarding.json'), 'utf8')); } catch { return null; }
-}
-
-
-/**
- * The receipt veto for a commit (receipt-enforcement ticket 05): the newest
- * ledger entry must carry a valid receipt and a gateable claim. Non-commit
- * actions return null (the rule governs commits); a missing ledger returns
- * null too (the evidence precondition owns that case).
- */
-function receiptVerdict(payload) {
-  const cmd = String(payload.tool_input?.command ?? payload.args?.command ?? '');
-  // Execution-position doctrine (F4, observed live 2026-10-21): the phrase
-  // must be EXECUTED, not mentioned — the whole-string regex denied a pure
-  // ledger append whose heredoc body quoted "git commit" in its receipt text
-  // (veto log 2026-10-22T01:21:48Z). Same matcher the irreversible patterns
-  // use: heredoc bodies are data, segments split at separators, quotes held.
-  if (!matchesAnyCommand(cmd)) return null;
-  const cwd = typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : process.cwd();
-  // The ledger and the allowlist belong to the repo the COMMIT targets, not to
-  // wherever the shell stood (2026-11-01, measured live on this framework's own
-  // release commit). From a workspace ledger with no AGENTS.md/CI, `git -C
-  // <repo> commit` was denied with "no proof commands declared in
-  // <workspace>/AGENTS.md" while the same action from the repo root was
-  // allowed — the veto graded the wrong tree in both directions. A named target
-  // that does not exist is graded at the cwd, never silently allowed.
-  const root = targetDirFor(payload.tool_input ?? payload.args ?? {}, cwd);
-  // Two ledger locations are documented shapes (docs/installation.md "The
-  // ledger contract"): doctor resolves them .trust-preferred (doctor-checks.mjs),
-  // so the veto must too — root-ledger adopters were denied with valid receipts
-  // in hand (ads-tracker). The fallback widens location, never validation.
-  let ledgerText = '';
-  try { ledgerText = readFileSync(join(root, '.trust', 'progress.txt'), 'utf8'); } catch {
-    try { ledgerText = readFileSync(join(root, 'progress.txt'), 'utf8'); } catch { /* no ledger at either location */ }
-  }
-  // The allowlist is the PROJECT's, resolved from the same root the ledger came
-  // from (F1, 2026-10-21): the framework's own gates graded an adopter's claim.
-  return vetoVerdict({ ledgerText, today: new Date(), root });
-}
-
 // Self-execute only when run directly (the repo-wide guard pattern: every
 // other script in scripts/ carries it — importing this module must not run
 // the hook, so the doctor can reuse canonicalSessionFloor).

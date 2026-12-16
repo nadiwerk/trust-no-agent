@@ -637,7 +637,7 @@ if (ledgerPath) {
 // session would omit. Defects fail by name.
 {
   let scanSessionOverlays = null;
-  try { ({ scanSessionOverlays } = await import('./gate-hook.mjs')); } catch { /* reported by the G section below */ }
+  try { ({ scanSessionOverlays } = await import('./gate-floor.mjs')); } catch { /* reported by the G section below */ }
   const r = scanSessionOverlays ? scanSessionOverlays(cwd) : null;
   if (!r) {
     pass('overlay tier not present (optional — .trust/skills-overlay/)');
