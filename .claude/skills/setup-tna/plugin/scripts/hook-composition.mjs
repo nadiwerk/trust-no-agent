@@ -23,7 +23,7 @@
  *
  * Zero dependencies beyond node builtins. Imported by doctor.mjs.
  */
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -255,15 +255,13 @@ function semverKey(version) {
 }
 
 function compareSemverDesc(a, b) {
-  const ak = semverKey(a.version);
-  const bk = semverKey(b.version);
-  if (!ak && !bk) return 0;
-  if (!ak) return 1;
-  if (!bk) return -1;
-  for (let i = 0; i < 3; i++) {
-    if (ak[i] !== bk[i]) return bk[i] - ak[i];
-  }
-  return 0;
+  const ak = semverKey(a.version), bk = semverKey(b.version);
+  if (ak && bk) {
+    for (let i = 0; i < 3; i++) if (ak[i] !== bk[i]) return bk[i] - ak[i];
+  } else if (ak) return -1;
+  else if (bk) return 1;
+  // Equal published versions need install recency; readdir order is arbitrary.
+  return (b.mtimeMs ?? 0) - (a.mtimeMs ?? 0) || a.dir.localeCompare(b.dir);
 }
 
 export function scanStaleDevinPluginCaches(home = homedir()) {
@@ -280,7 +278,8 @@ export function scanStaleDevinPluginCaches(home = homedir()) {
       .filter((entry) => entry.isDirectory())
       .map((entry) => {
         const dir = join(pluginDir, entry.name);
-        return { dir, version: devinCacheVersion(dir) };
+        const mtimeMs = (() => { try { return statSync(dir).mtimeMs; } catch { return 0; } })();
+        return { dir, version: devinCacheVersion(dir), mtimeMs };
       });
     if (versions.length <= 1) continue;
     versions.sort(compareSemverDesc);
@@ -289,7 +288,7 @@ export function scanStaleDevinPluginCaches(home = homedir()) {
       pluginDir,
       newest,
       stale,
-      repair: `remove these stale trust-no-agent plugin-cache directories after confirming the newest cache works: ${stale.map((entry) => entry.dir).join(', ')} — keep ${newest.dir}. Cleanup is manual; doctor never deletes Devin plugins_cache entries.`,
+      repair: `remove these older trust-no-agent plugin-cache directories after confirming the newest cache works: ${stale.map((entry) => entry.dir).join(', ')} — keep ${newest.dir}. Cleanup is manual; doctor never deletes Devin plugins_cache entries.`,
     });
   }
   return findings;

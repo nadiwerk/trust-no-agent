@@ -22,7 +22,7 @@
  *
  * Zero dependencies. Run: node scripts/hook-composition.test.mjs
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -410,6 +410,31 @@ function projectHooksFile(entries) {
   const findings = scan?.scanStaleDevinPluginCaches?.(home) ?? [];
   check('SC5 one cached trust-no-agent version produces zero findings (control)',
     findings.length === 0, JSON.stringify(findings));
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  // A republished tag can leave two caches reporting the same version. Semver
+  // cannot order them, so the tie-break must follow install recency; readdir
+  // order is filesystem-defined and can name the older cache "newest".
+  const dir = mkdtempSync(join(tmpdir(), 'tna-t04-sameversion-'));
+  const home = join(dir, 'home');
+  const pluginDir = join(home, '.local', 'share', 'devin', 'cli', 'plugins_cache', 'cache', 'trust-no-agent');
+  const older = join(pluginDir, 'a-older');
+  const newer = join(pluginDir, 'b-newer');
+  const olderTime = new Date('2026-12-16T09:00:00Z');
+  const newerTime = new Date('2026-12-16T13:00:00Z');
+  for (const [cacheDir, stamp] of [[older, olderTime], [newer, newerTime]]) {
+    mkdirSync(cacheDir, { recursive: true });
+    writeFileSync(join(cacheDir, 'plugin.json'), JSON.stringify({ version: '1.1.5' }));
+    utimesSync(cacheDir, stamp, stamp);
+  }
+  const findings = scan?.scanStaleDevinPluginCaches?.(home) ?? [];
+  const hit = findings[0];
+  check('SC6 equal cached versions order by install recency, not readdir order',
+    hit?.newest?.dir === newer, JSON.stringify(hit?.newest));
+  check('SC7 repair keeps the newest equal-version cache and names the older one',
+    typeof hit?.repair === 'string' && hit.repair.includes(`keep ${newer}`) && hit.repair.includes(older),
+    String(hit?.repair));
   rmSync(dir, { recursive: true, force: true });
 }
 

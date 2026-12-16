@@ -173,7 +173,7 @@
   "scripts/gate-hook.mjs": 6232,
   "scripts/gate-hook.test.mjs": 21348,
   "scripts/harness-general.test.mjs": 8819,
-  "scripts/hook-composition.test.mjs": 6052,
+  "scripts/hook-composition.test.mjs": 6404,
   "scripts/ledger-audit.mjs": 11215,
   "scripts/ledger-audit.test.mjs": 14295,
   "scripts/omp-fixlist.test.mjs": 5979,
