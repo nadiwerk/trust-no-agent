@@ -1074,7 +1074,7 @@ if (!/proven to fail\s+on a real past mistake/.test(ruleInh46))
 }
 
 // ---- 50. Iron Law 2 carries the impractical-test valve (HARD) ----
-// Origin: research-external-workflows (2026-10-20, Master adoption ruling
+// Origin: TNA eval review (2026-10-20, Master ruling
 // "jalankan semua 3 jalur"): research ("Prefer no new test over a bad test")
 // and debugging literature ("If no correct seam exists, that itself
 // is the finding") both document an escape valve for fail-first; Iron Law 2

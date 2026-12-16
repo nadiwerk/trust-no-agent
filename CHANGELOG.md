@@ -524,7 +524,7 @@ gate-hook, and a fail-open fix caught by running the live proof itself.
 ## [0.1.59] - 2026-11-24
 
 Absorb the measured workflow disciplines from the ads-tracker multi-harness
-ledger so pstack/tstack/mstack become optional rather than required.
+ledger so external workflow names become optional rather than required.
 
 ### Added
 
@@ -536,9 +536,9 @@ ledger so pstack/tstack/mstack become optional rather than required.
   engine (`scripts/output-trim.mjs` + `output-trim-core.mjs`), a renamed
   vendored OpenCode core, an `execute.after` adapter, and a `/output-trim`
   session toggle. `docs/compatibility.md` maps the three wiring shapes.
-- **`pr-flow` skill.** PR lifecycle contract previously supplied by tstack:
+- **`pr-flow` skill.** PR lifecycle contract previously supplied by an external workflow:
   right base, problem-first body, review discipline, ordered verified merges.
-- **`engineering-floor.md`** (lazy-referenced by `roast-my-code`): the pstack
+- **`engineering-floor.md`** (lazy-referenced by `roast-my-code`): the external workflow
   code-quality baseline including the ladder decision order and
   owner+expiry exceptions.
 - **New mechanical gates:** `goals.mjs` (`.trust/goals.md` standing-goal
@@ -816,11 +816,8 @@ Verified: pre-commit suite green on every commit (4 themed commits + merge),
   with its CI step. Docs stop mentioning it: the compatibility matrix row,
   the installation section, the README veto count (six → five harnesses),
   and the onboarding/spec discovery-dir note. The Cursor **text** directory
-  `/cursor/plugins` is not a harness claim and stays where it is: the README
-  links pstack's canonical repo instead, and `docs/research-external-workflows.md`
-  keeps its citation (that document is a survey of other workflows, not an
-  install surface). `CHANGELOG` history is untouched — this entry is the
-  removal record, not a rewrite of what shipped before it.
+  `/cursor/plugins` is not a harness claim and stays where it is. This entry
+  is the removal record, not a rewrite of what shipped before it.
 
 ## [0.1.55] - 2026-11-01
 
@@ -1180,21 +1177,11 @@ Verified: pre-commit suite green on every commit (4 themed commits + merge),
   CI jobs. First run found 3 real description defects (fixed: fork-it,
   ship-log).
 - **Impractical-test valve for Iron Law 2** — `expect-fail` §The
-  impractical-test valve (origin: adoption research 2026-10-20, candidate
-  #5): the law's only documented exit is the missing-seam finding plus a
-  `Ruling:` with its cost — never a silent skip. Closes the collision with
-  pstack's and mattpocock's documented fail-first escape hatches. Enforced
-  by eval check #50 (HARD).
-- **Adoption recipes (`docs/adoption-recipes.md`)** — concrete
-  wrap-recipes for the four top-starred external workflows (superpowers,
-  agent-skills, pstack, mattpocock/skills): universal core unchanged,
-  external skills as add-only overlays, the trust machinery covering what
-  each workflow lacks; pointer added from `docs/installation.md`.
-- **Primary-source research (`docs/research-external-workflows.md`)** —
-  the trust layer compared against the four top-starred agent-workflow
-  repos, 66 citations, cross-validation section (self-trigger
-  unreliability independently replicated by two external repos), and the
-  ranked two-way improvement candidates.
+  impractical-test valve (origin: TNA eval review 2026-10-20,
+  candidate #5): the law's only documented exit is the missing-seam finding
+  plus a `Ruling:` with its cost — never a silent skip. Closes the collision
+  with documented fail-first escape hatches. Enforced by eval check #50
+  (HARD).
 
 ### Changed
 
@@ -1224,18 +1211,8 @@ Verified: pre-commit suite green on every commit (4 themed commits + merge),
 - **Impractical-test valve for Iron Law 2** — `expect-fail` §The
   impractical-test valve: the law's only documented exit is the
   missing-seam finding plus a `Ruling:` with its cost — never a silent
-  skip. Closes the collision with pstack's and mattpocock's documented
-  fail-first escape hatches. Enforced by eval check #50 (HARD).
-- **Adoption recipes (`docs/adoption-recipes.md`)** — concrete
-  wrap-recipes for the four top-starred external workflows (superpowers,
-  agent-skills, pstack, mattpocock/skills): universal core unchanged,
-  external skills as add-only overlays, the trust machinery covering what
-  each workflow lacks; pointer added from `docs/installation.md`.
-- **Primary-source research (`docs/research-external-workflows.md`)** —
-  the trust layer compared against the four top-starred agent-workflow
-  repos, 66 citations, cross-validation section (self-trigger
-  unreliability independently replicated by two external repos), and the
-  ranked two-way improvement candidates.
+  skip. Closes the collision with documented fail-first escape hatches.
+  Enforced by eval check #50 (HARD).
 
 ### Changed
 

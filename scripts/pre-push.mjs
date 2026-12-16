@@ -24,7 +24,12 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, existsSync } from 'node:fs';
-import { scanRefName, scanTree, applyBaseline } from './contamination-gate.mjs';
+
+// Local-only contamination gate: its third-party blocklist must not ship, so a
+// clean clone has no module to import. Present locally, the scan runs; absent,
+// pre-push still enforces the CI-surface parity decision below.
+let gate = null;
+try { gate = await import('../.trust/local-gate/contamination-gate.mjs'); } catch { /* local-only */ }
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const ZERO = '0000000000000000000000000000000000000000';
@@ -112,28 +117,30 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   // third-party names and machine-local artifacts must never reach the shared
   // remote (standing goal no-local-no-third-party-in-shipped-surface). Scans
   // each pushed ref name plus the committed tip tree, baseline-ratcheted.
-  let baseline = {};
-  const baselinePath = join(ROOT, 'scripts', 'contamination-baseline.json');
-  if (existsSync(baselinePath)) {
-    try { baseline = JSON.parse(readFileSync(baselinePath, 'utf8')); } catch { /* malformed = no pins */ }
-  }
-  const contaminated = [];
-  for (const line of lines) contaminated.push(...scanRefName(line.localRef));
-  const tips = [...new Set(lines.map((l) => l.localSha))];
-  for (const tip of tips) {
-    try {
-      const { violations } = scanTree(ROOT, tip);
-      contaminated.push(...applyBaseline(violations, baseline).fresh);
-    } catch {
-      console.error(`pre-push: contamination scan could not read ${tip} — an unverifiable push is not a clean one`);
+  if (gate) {
+    let baseline = {};
+    const baselinePath = join(ROOT, '.trust', 'local-gate', 'contamination-baseline.json');
+    if (existsSync(baselinePath)) {
+      try { baseline = JSON.parse(readFileSync(baselinePath, 'utf8')); } catch { /* malformed = no pins */ }
+    }
+    const contaminated = [];
+    for (const line of lines) contaminated.push(...gate.scanRefName(line.localRef));
+    const tips = [...new Set(lines.map((l) => l.localSha))];
+    for (const tip of tips) {
+      try {
+        const { violations } = gate.scanTree(ROOT, tip);
+        contaminated.push(...gate.applyBaseline(violations, baseline).fresh);
+      } catch {
+        console.error(`pre-push: contamination scan could not read ${tip} — an unverifiable push is not a clean one`);
+        process.exit(1);
+      }
+    }
+    if (contaminated.length) {
+      console.error(`pre-push: contamination gate — ${contaminated.length} fresh violation(s) must never reach the remote:`);
+      for (const v of contaminated.slice(0, 10)) console.error(`  ${v.file}:${v.line} [${v.pattern}]`);
+      console.error('remove them, or pin intentional exceptions in the whitelist with owner sign-off');
       process.exit(1);
     }
-  }
-  if (contaminated.length) {
-    console.error(`pre-push: contamination gate — ${contaminated.length} fresh violation(s) must never reach the remote:`);
-    for (const v of contaminated.slice(0, 10)) console.error(`  ${v.file}:${v.line} [${v.pattern}]`);
-    console.error('remove them, or pin intentional exceptions in the whitelist with owner sign-off');
-    process.exit(1);
   }
 
   let trigger = false;

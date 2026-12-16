@@ -185,10 +185,6 @@ jobs:
         run: node scripts/secrets-scan.mjs --tree
       - name: secrets scanner self-test
         run: node scripts/secrets-scan.test.mjs
-      - name: contamination gate (committed tree)
-        run: node scripts/contamination-gate.mjs
-      - name: contamination gate self-test
-        run: node scripts/contamination-gate.test.mjs
       - name: dependency-touch lint
         run: node scripts/dep-lint.mjs --gate --base HEAD~1
       - name: dep lint self-test

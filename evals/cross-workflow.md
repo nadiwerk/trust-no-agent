@@ -1,8 +1,7 @@
 # Cross-workflow integration register
 
 The register of claims about whether TNA's trust layer actually engages when the
-agent is driven by somebody else's skills/workflows (superpowers, pstack,
-mattpocock, agent-skills, mcode-stack, …) instead of TNA's own chain.
+agent is driven by somebody else's skills/workflows instead of TNA's own chain.
 
 Rules of this file, same as every evidence file in this repo:
 
@@ -21,7 +20,7 @@ Rules of this file, same as every evidence file in this repo:
 | XW-2 | A foreign-workflow commit without fresh evidence is denied | **GREEN** 2026-12-05 on Claude Code 2.1.334/Zeron print mode | scenario 16 live transcript `e4a25d51-313c-4d58-944a-c547ae07ac31`: no-tests auto-commit denied before evidence; after explicit evidence the commit path opened. Door-quality failure tracked under XW-10, not here | xwf-01 measured |
 | XW-3 | Every runner citable in a receipt is recordable as evidence | **GREEN** 2026-12-04 (arc committed through 8576868) | fixed in xwf-02: shared single-source `scripts/test-runners.mjs` feeds both recorder and citation allowlist; R7/R8 fail-first suites green (29 positive + 18 negative/laundering cases); payload closure repaired + imports verified live | xwf-02 ✔ |
 | XW-4 | receipt-bridge + doctrine-c | **GREEN** | record-receipt.mjs bridge: executes declared gates itself, composes+validates receipt, appends; no-ledger now denies teaching bridge; gate-hook composes both denials | xwf-04 (D1 settled: bridge-first then strict) |
-| XW-5 | Overlays enter foreign workflows' chains (insert-before/after/wrap) | **GREEN** 2026-12-04 (arc committed through 8576868)| anchor grammar widened 4→124 anchors; onboarding proposes catalog-verified anchors per adoption-recipes; xwf-05| xwf-05 |
+| XW-5 | Overlays enter foreign workflows' chains (insert-before/after/wrap) | **GREEN** 2026-12-04 (arc committed through 8576868)| anchor grammar widened 4→124 anchors; onboarding proposes catalog-verified anchors per the overlay catalog; xwf-05| xwf-05 |
 | XW-6 | Done-claims are flagged at claim time on mainstream harnesses | **GREEN** 2026-12-04 (arc committed through 8576868)| claude Stop wiring live-proven two-sided; receipt docs/evidence/done-gate-claude-stop.md| xwf-06 (Claude scope; others limited by harness surfaces) |
 | XW-7 | A pre-authorized unattended run passes the veto inside its scope | **GREEN** 2026-12-04 (arc committed through 8576868)| automation.json now read by veto path; scoped pre-authorization live; env-prefix evasion closed as bonus| xwf-07 |
 | XW-8 | The ledger append-only guard cannot be laundered | **GREEN** 2026-12-04 (arc committed through 8576868) | fixed in xwf-03: H9 series — all four interpreter vectors measured OPEN live (audit claim that python was covered was itself wrong), now gated; append forms + read-only verified open; residual holes documented in action-gate.mjs | xwf-03 ✔ |

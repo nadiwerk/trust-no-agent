@@ -83,8 +83,8 @@ export function suggestTriggers(text) {
  * Compose the onboarding plan from a discovered list. Pure: the scan
  * result, the canonical names, and the existing overlay names are inputs.
  */
-// Workflow-known anchors (xwf-05, from docs/adoption-recipes.md): a foreign
-// skill whose overlay placement the recipes already reasoned out. The anchor
+// Workflow-known anchors (xwf-05): a foreign skill whose overlay placement
+// the overlay catalog already reasoned out. The anchor
 // is proposed ONLY when the derived catalog carries it — a catalog that
 // doesn't means the install's skills predate the anchor, and anchorless
 // remains the first-class fallback. Never a guessed anchor.

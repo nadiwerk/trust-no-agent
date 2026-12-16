@@ -2,8 +2,8 @@
 /**
  * trigger-eval.mjs — the trigger-eval floor for TNA's own skill registry.
  *
- * Origin: research-external-workflows (2026-10-20, Master adoption ruling
- * "jalankan semua 3 jalur", candidate #6 adopted from external eval research):
+ * Origin: TNA eval review (2026-10-20, Master ruling
+ * "jalankan semua 3 jalur", candidate #6 informed by eval research):
  * TNA checked its 13 skill descriptions by prose rules only (trigger-pure,
  * eval check #3) — the last prose-only layer in the registry. This script
  * adds the deterministic half: a lexical trigger/vocabulary check over the

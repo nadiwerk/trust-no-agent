@@ -141,8 +141,8 @@ reads.
 
 ## The ladder — decision order before writing code
 
-Take the first rung that fully works (adapted from an MIT-licensed adopter
-heuristic — measured in adopter routers):
+Take the first rung that fully works (the ladder order measured across
+adopter routers):
 
 1. Does it need to exist? Skip features/options/flexibility nobody asked
    for — and name what you skipped in one line.

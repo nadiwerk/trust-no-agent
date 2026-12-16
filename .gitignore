@@ -15,6 +15,13 @@ node_modules/
 .omo/
 .omx/
 
+# Local-only contamination gate: its blocklist names third-party repos, so it
+# ships nowhere. The operator copy lives under .trust/local-gate; these patterns
+# keep a stray copy out of the public tree.
+scripts/contamination-gate.mjs
+scripts/contamination-gate.test.mjs
+scripts/contamination-baseline.json
+
 # Logs
 *.log
 # Session-local scratch

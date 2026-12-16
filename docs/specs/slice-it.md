@@ -28,7 +28,7 @@ Skill baru `slice-it` sebagai **pre-chain stage** (bukan stage dalam panah chain
 - The Undo column names the retreat command per ticket (revert / worktree-remove+branch-delete / close-PR); Cleanup is the scheduled end, Undo is the emergency exit.
 - Proposal shape: always the full-stack table (Ticket | Branch | Worktree | PR | Cleanup | Undo | Verify), even when it holds one row.
 - Mechanism: new skill `skills/engineering/slice-it/` + router lines (AGENTS.md §1 + §2 trigger-matrix row).
-- Mechanical signal: new RULE in `scripts/stack-select.mjs` emitting `slice-it` (+ `engineering-small-prs` where installed) on split-related keywords — keyword hint, never proof.
+- Mechanical signal: new RULE in `scripts/stack-select.mjs` emitting `slice-it` (+ small-PR guidance where installed) on split-related keywords — keyword hint, never proof.
 - Worktree: plain `git worktree`, one per parallel writer, harness-agnostic; **no Orca/orca-cli dependency**.
 - Authority: entry proposal is provisional; on `loop`, `fork-it` produces the authoritative decomposition after the spec gate — single source of truth per phase.
 - Teardown: contract owned by `slice-it` (it owns the mapping, so it owns the unmapping), executed by `pr-flow` post-merge — worktree remove + local/remote branch delete + ticket marked landed.

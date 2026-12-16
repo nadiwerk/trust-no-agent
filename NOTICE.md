@@ -56,7 +56,7 @@ Conceptual ancestors of three skills:
 
 ## What is entirely ours
 
-The enforcement machinery — the contamination gate, the evidence/receipt
+The enforcement machinery — the local contamination gate, the evidence/receipt
 ledger pipeline, the veto hooks, the parity pins, the doctor, the eval
 battery — has no upstream ancestor. Neither do the chained workflow
 (`breakpoint → slice-it → make-it-so → roast-my-code → receipts`), the
