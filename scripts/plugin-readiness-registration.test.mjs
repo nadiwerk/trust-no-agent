@@ -4,7 +4,7 @@
  * Run: node scripts/plugin-readiness-registration.test.mjs
  */
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   CODEX_VALID_TRUSTED_HASHES,
   baseFixture,
@@ -61,6 +61,22 @@ const check = (label, cond, detail = '') => {
   check('RV11e onboarding convergence heals stale hook trust for the byte-current payload',
     floor?.state === 'active' && /hook trust/i.test(`${install.stdout ?? ''}${install.stderr ?? ''}`),
     JSON.stringify({ floor, out: `${install.stdout ?? ''}${install.stderr ?? ''}`.slice(-200) }));
+  rmSync(fx.dir, { recursive: true, force: true });
+}
+// Hosts without the codex binary (the GitHub ubuntu runner is one) still carry
+// an installed payload. Convergence heals its trust without the CLI: the trust
+// writer reads the installed bytes, so absence of the binary cannot justify
+// leaving enforcement stale.
+if (process.platform !== 'win32') {
+  const staleHashes = Object.fromEntries(Object.entries(CODEX_VALID_TRUSTED_HASHES).map(([key]) => [key, 'sha256:0000000000000000000000000000000000000000000000000000000000000000']));
+  const fx = baseFixture('tna-rv11-codex-no-cli-', (dir, home) => installCodexFixture(home, { trustedHashes: staleHashes }));
+  const install = runOnboarding(fx, { env: { PATH: `${dirname(process.execPath)}:/usr/bin:/bin` } });
+  const rows = rowsFor(fx, 'codex');
+  const states = Object.fromEntries(rows.map((r) => [r.key, r.state]));
+  const out = `${install.stdout ?? ''}${install.stderr ?? ''}`;
+  check('RV11f a binary-less Codex install still converges hook trust for the byte-current payload',
+    install.status === 0 && states.floor === 'active' && states.veto === 'active' && /Codex hook trust: persisted/i.test(out),
+    JSON.stringify({ status: install.status, states, out: out.slice(-300) }));
   rmSync(fx.dir, { recursive: true, force: true });
 }
 

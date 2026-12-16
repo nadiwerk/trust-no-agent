@@ -1,0 +1,86 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to publish (vX.Y.Z)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      # Pinned to full commit SHA for supply-chain integrity, same convention
+      # as ci.yml.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Resolve and validate the tag
+        id: tag
+        env:
+          REQUESTED: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="$REQUESTED"
+          case "$tag" in
+            v[0-9]*) ;;
+            *) echo "::error::release tag must look like vX.Y.Z (got: $tag)"; exit 1 ;;
+          esac
+          version="${tag#v}"
+          manifest="$(node -p "require('./plugin/plugin.json').version")"
+          if [ "$version" != "$manifest" ]; then
+            echo "::error::tag $tag does not match plugin/plugin.json version $manifest"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Extract release notes from CHANGELOG
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          node --input-type=module -e '
+            import { readFileSync, writeFileSync } from "node:fs";
+            const version = process.env.VERSION;
+            const lines = readFileSync("CHANGELOG.md", "utf8").split("\n");
+            const start = lines.findIndex((line) => line.startsWith(`## [${version}]`));
+            if (start < 0) {
+              console.error(`::error::CHANGELOG.md has no section for ${version}`);
+              process.exit(1);
+            }
+            let end = lines.findIndex((line, i) => i > start && line.startsWith("## ["));
+            if (end < 0) end = lines.length;
+            const body = lines.slice(start + 1, end).join("\n").trim();
+            if (!body) {
+              console.error(`::error::CHANGELOG.md section for ${version} is empty`);
+              process.exit(1);
+            }
+            writeFileSync("release-notes.md", `${body}\n`);
+          '
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "trust-no-agent $TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" --verify-tag --title "trust-no-agent $TAG" --notes-file release-notes.md
+          fi

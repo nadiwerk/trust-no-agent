@@ -33,10 +33,10 @@ export function baseFixture(prefix, setup) {
   return { dir, home };
 }
 
-export function runOnboarding(fx) {
+export function runOnboarding(fx, { env = {} } = {}) {
   return spawnSync(process.execPath, [join(ROOT, 'scripts', 'onboarding.mjs'), '--from-chat', JSON.stringify({ components: ALL_CONSENT, mapSkills: [] })], {
     cwd: fx.dir, input: '', encoding: 'utf8', timeout: 120000,
-    env: { ...process.env, HOME: fx.home, USERPROFILE: fx.home, APPDATA: fx.home, CLAUDE_PLUGIN_ROOT: '' },
+    env: { ...process.env, HOME: fx.home, USERPROFILE: fx.home, APPDATA: fx.home, CLAUDE_PLUGIN_ROOT: '', ...env },
   });
 }
 

@@ -1380,27 +1380,32 @@ function installCodexPlugin({ cwd, version }) {
     result.reason = 'no independent codex evidence — nothing wired (phantom prohibition)';
     return result;
   }
-  if (!codexBinary()) {
-    result.reason = candidates.length
-      ? 'codex registration exists but the binary does not resolve on PATH — cannot converge honestly'
-      : 'codex evidence present but the binary does not resolve on PATH — skipping the CLI-driven install honestly';
-    return result;
-  }
   const canonical = canonicalPluginRootNear(ROOT);
   if (!canonical) {
     result.reason = 'no complete canonical plugin tree resolvable from this installer position — the marketplace payload would be partial, which is worse than none';
     return result;
   }
-  const canonicalVersion = (() => { try { return JSON.parse(readFileSync(join(canonical, 'plugin.json'), 'utf8')).version; } catch { return null; } })();
+  // Trust convergence reads the installed bytes, not the CLI. A host without
+  // the codex binary (CI runners included) can still own a byte-current
+  // payload, and leaving its stale trust in place silently disables hooks.
   const current = candidates.find((c) => comparePayloadToCanonical(canonical, c).match);
   if (current) {
     result.converged = true;
     result.installed = true;
     result.installPath = String(current);
     result.trust = writeCodexTrustForInstall(result.installPath);
-    result.reason = `already byte-current at ${result.installPath} — no reinstall needed (convergence)`;
+    result.reason = codexBinary()
+      ? `already byte-current at ${result.installPath} — no reinstall needed (convergence)`
+      : `already byte-current at ${result.installPath} — trust converged without the codex binary (convergence)`;
     return result;
   }
+  if (!codexBinary()) {
+    result.reason = candidates.length
+      ? 'codex registration exists but the binary does not resolve on PATH — cannot converge honestly'
+      : 'codex evidence present but the binary does not resolve on PATH — skipping the CLI-driven install honestly';
+    return result;
+  }
+  const canonicalVersion = (() => { try { return JSON.parse(readFileSync(join(canonical, 'plugin.json'), 'utf8')).version; } catch { return null; } })();
   const newer = candidates.find((c) => {
     try {
       const v = JSON.parse(readFileSync(join(c, 'plugin.json'), 'utf8')).version;

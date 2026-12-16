@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Automatic GitHub Releases.** `release.yml` publishes a release from a `v*` tag push or a manual dispatch using the workflow's `GITHUB_TOKEN`. It validates the tag against `plugin/plugin.json` and takes the body from the matching `CHANGELOG.md` section, so a release cannot disagree with the version it ships.
+
+### Fixed
+
+- **Codex hook-trust convergence on hosts without the Codex binary.** Convergence now writes trust from the installed bytes before checking CLI availability, so a byte-current payload heals stale hashes on CI runners and minimal hosts instead of silently leaving hooks inactive. Pinned by a no-CLI regression case (`RV11f`).
+
 ## [1.1.5] - 2026-12-16
 
 Four-harness parity and hygiene release: the post-1.1.4 batch closes the
