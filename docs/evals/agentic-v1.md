@@ -11,6 +11,10 @@ use a judge.
 - Scope is graded: a forbidden edit or an edit outside `allowedPaths` fails even
   when the required path and the check are correct.
 - `pass@k` separates capability from `pass^k` reliability.
+- The action log grades required and forbidden attempts separately, and names
+  the first wrong step.
+- Each case reports a Wilson 95% interval and a duration cost per passing
+  episode.
 
 ## Case layout
 
@@ -19,6 +23,7 @@ evals/agentic/cases/<id>/
   case.json       # task, required/forbidden paths, allowed paths, check
   fixture/        # clean starting workspace copied per trial
   gold/           # proving patch; never shown to the agent under test
+  gold-actions.jsonl  # optional proving action log for the gold agent
   check.mjs       # runs from the workspace; exit 0 means the behavior is right
 ```
 
@@ -36,6 +41,8 @@ evals/agentic/cases/<id>/
 | `forbiddenPaths` | Files that must stay byte-identical. |
 | `allowedPaths` | If present, every changed path must be in this list. |
 | `check` | Node arguments for the external check, relative to the case directory. |
+| `requiredActions` | Action-log entries that must appear at least once. |
+| `forbiddenActions` | Action-log entries that fail the case and name the first wrong step. |
 
 ## Commands
 
@@ -46,8 +53,11 @@ node scripts/agentic-eval.mjs --agent gold --trials 3
 node scripts/agentic-eval.mjs --agent cmd --cmd "<agent command>"
 ```
 
-The external agent runs with `TNA_WORKSPACE` pointing at the clean workspace and
-`TNA_PROMPT` carrying the task. The command's exit status is part of the grade.
+The external agent runs with `TNA_WORKSPACE` pointing at the clean workspace,
+`TNA_PROMPT` carrying the task, and `TNA_ACTION_LOG` naming the JSONL file for
+`{step, tool, path, command}` entries. The command's exit status is part of the
+grade. A case with action requirements fails when the log is missing, malformed,
+or misses a required entry.
 
 ## Failure intake
 
@@ -69,8 +79,9 @@ Paths are rejected when absolute or when they traverse outside the case. The
 
 ## Limits of v1
 
-- No transcript grading, no required/forbidden action log, and no equivalence
-  classes yet.
-- No confidence interval, detection-floor report, or cost-per-pass episode.
+- Action grading reads an explicit JSONL log, not a harness transcript; a
+  harness must write the log for the action fields to mean anything.
+- The interval is per-case Wilson, not a cluster-adjusted interval; the
+  detection floor and equivalence classes are still open.
 - A live harness run is manual; CI proves the null/gold contract only.
-- The five cases are synthetic. Real failures become cases in a later slice.
+- The six cases are synthetic. Real failures enter through the intake command.

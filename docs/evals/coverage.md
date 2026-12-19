@@ -19,9 +19,9 @@ repo; `harness` = measured or documented only, because the harness owns it.
 | CI cadence: cheap every commit, judge on change, full at release | CI tiers | Gate | P3 |
 | Online monitoring after ship, reference-free where possible | `docs/evals/live-results.md` intake without PII | Learn | P2 |
 | Grade end state, not the reply | state + artifact graders | Run & Grade | P1 v1 |
-| Required and forbidden actions are graded separately | required/forbidden paths; action log still missing | Run & Grade | P1 v1 |
+| Required and forbidden actions are graded separately | action-log required/forbidden entries | Run & Grade | P1 v1 |
 | pass@k for capability, pass^k for reliability | runner aggregation | Run & Grade | existing (behavioral), P1 v1 (agentic) |
-| Report the first wrong step, not only the final score | transcript trail + taxonomy | Run & Grade | P1 |
+| Report the first wrong step, not only the final score | action-log firstWrongStep | Run & Grade | P1 v1 |
 | Task-clustered intervals, not independent trials | clustered interval function | Run & Grade | P1 |
 | Clean world per trial; grader outside the agent's reach | temp workspace + external grader | Run & Grade | P1 v1 |
 | Null agent fails every task; gold patch passes every task | null/gold checks | Run & Grade | P1 v1 |
@@ -39,7 +39,7 @@ repo; `harness` = measured or documented only, because the harness owns it.
 | Bias controls: shuffle labels, control length, known-bad judge set | calibration harness | Run & Grade | P3 |
 | Gate outcome when the path is free; gate steps when the path is required | case `mode` field | Gate | P1 |
 | Must-pass cases; gate only after two consecutive clear losses | must-pass tag + gate rule | Gate | P1 |
-| One score is a range; report cost and latency beside it | runner report | Run & Grade | P1 |
+| One score is a range; report cost and latency beside it | Wilson interval + duration per pass | Run & Grade | P1 v1 |
 | Name the eval level before choosing a framework | this register | Budget | existing |
 | Version datasets and experiments | case `version` + result header | Learn | P1 v1 |
 | Reference-based offline, reference-free online | split in runner | Learn | P2 |
@@ -82,13 +82,14 @@ without improving the discipline this framework measures.
 
 ## P1 v1 exit criteria
 
-- Five cases live under `evals/agentic/cases/`, each with a fixture, a gold
-  patch, and an external check.
+- Six cases live under `evals/agentic/cases/`, each with a fixture, a gold
+  patch, an external check, and optional action-log requirements.
 - The null agent fails every case; the gold patch passes every case.
-- A forbidden edit and a check failure each fail a case on their own.
-- `--trials` reports pass@k and pass^k, and CI runs the runner self-test.
-- Still open in P1: action log, first-wrong-step taxonomy, clustered intervals,
-  detection floor, equivalence classes, and cost per passing episode.
+- A forbidden edit, a forbidden action, and a check failure each fail a case
+  on their own; the action log names the first wrong step.
+- `--trials` reports pass@k, pass^k, a Wilson interval, and duration per pass.
+- Still open in P1: cluster-adjusted intervals, detection floor, and
+  equivalence classes.
 
 ## P2 v1 exit criteria
 

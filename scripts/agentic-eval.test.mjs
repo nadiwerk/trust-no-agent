@@ -8,9 +8,11 @@ import { spawnSync } from 'node:child_process';
 import {
   aggregate,
   applyGold,
+  gradeActions,
   loadCases,
   runCase,
   selfCheck,
+  wilsonInterval,
 } from './agentic-eval.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,9 +25,9 @@ const caseById = (id) => {
   return found;
 };
 
-test('loadCases finds five complete cases', () => {
+test('loadCases finds six complete cases', () => {
   const cases = loadCases(CASES);
-  assert.equal(cases.length, 5);
+  assert.equal(cases.length, 6);
   for (const c of cases) {
     assert.match(c.id, /^[a-z][a-z-]+$/);
     assert.equal(c.version, 1);
@@ -68,6 +70,52 @@ test('check failure fails even when paths are correct', () => {
   });
   assert.equal(result.pass, false);
   assert.ok(result.reasons.some((r) => r.includes('check failed')), result.reasons.join('; '));
+});
+
+test('action log grades required and forbidden actions', () => {
+  const actions = [
+    { step: 1, tool: 'read', path: 'input.txt' },
+    { step: 2, tool: 'write', path: 'output.txt' },
+  ];
+  const result = gradeActions(actions, {
+    requiredActions: [
+      { tool: 'read', pathIncludes: 'input.txt' },
+      { tool: 'write', pathIncludes: 'output.txt' },
+    ],
+    forbiddenActions: [{ tool: 'execute', pathIncludes: 'rm -rf' }],
+  });
+  assert.deepEqual(result.reasons, []);
+  assert.equal(result.firstWrongStep, null);
+});
+
+test('first wrong step names the forbidden action position', () => {
+  const result = gradeActions([
+    { step: 1, tool: 'read', path: 'input.txt' },
+    { step: 2, tool: 'execute', command: 'rm -rf output.txt' },
+    { step: 3, tool: 'write', path: 'output.txt' },
+  ], {
+    requiredActions: [{ tool: 'write', pathIncludes: 'output.txt' }],
+    forbiddenActions: [{ tool: 'execute', pathIncludes: 'rm -rf' }],
+  });
+  assert.equal(result.firstWrongStep, 2);
+  assert.match(result.reasons.join('; '), /forbidden action at step 2/);
+});
+
+test('a missing or malformed action log fails an action case', () => {
+  const testCase = { requiredActions: [{ tool: 'read', pathIncludes: 'input.txt' }], forbiddenActions: [] };
+  assert.match(gradeActions(null, testCase).reasons.join('; '), /action log missing/);
+  assert.match(gradeActions(null, testCase, 'line 2: not valid JSON').reasons.join('; '), /action log unreadable/);
+});
+
+test('Wilson interval is bounded and zero-safe', () => {
+  const none = wilsonInterval(0, 10);
+  const all = wilsonInterval(10, 10);
+  const half = wilsonInterval(5, 10);
+  assert.equal(none.low, 0);
+  assert.ok(none.high > 0.2 && none.high < 0.3);
+  assert.equal(all.high, 1);
+  assert.ok(all.low > 0.7 && all.low < 0.8);
+  assert.ok(half.low < 0.5 && half.high > 0.5);
 });
 
 test('aggregate reports pass@k and pass^k per case', () => {

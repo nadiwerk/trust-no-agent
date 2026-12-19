@@ -80,10 +80,75 @@ export function diffSnapshots(before, after) {
   return [...paths].filter((p) => before[p] !== after[p]).sort();
 }
 
-export function applyGold(caseDir, workspace) {
+export function applyGold(caseDir, workspace, actionLogPath = null) {
   const gold = join(caseDir, 'gold');
   if (!existsSync(gold)) throw new Error(`gold missing: ${gold}`);
   for (const entry of readdirSync(gold)) copyTree(join(gold, entry), join(workspace, entry));
+  const goldActions = join(caseDir, 'gold-actions.jsonl');
+  if (actionLogPath && existsSync(goldActions)) copyFileSync(goldActions, actionLogPath);
+}
+
+export function readActionLog(path) {
+  if (!path || !existsSync(path)) return { actions: null, error: null };
+  const actions = [];
+  const lines = readFileSync(path, 'utf8').split(/\r?\n/);
+  for (const [index, line] of lines.entries()) {
+    const text = line.trim();
+    if (!text) continue;
+    try {
+      const action = JSON.parse(text);
+      if (!action || typeof action !== 'object') throw new Error('not an object');
+      actions.push(action);
+    } catch {
+      return { actions, error: `line ${index + 1}: not valid JSON` };
+    }
+  }
+  return { actions, error: null };
+}
+
+function actionMatches(action, matcher) {
+  if (matcher.tool && action.tool !== matcher.tool) return false;
+  const haystack = JSON.stringify(action);
+  for (const field of ['pathIncludes', 'commandIncludes', 'textIncludes']) {
+    if (matcher[field] && !haystack.includes(matcher[field])) return false;
+  }
+  return true;
+}
+
+function actionLabel(matcher) {
+  const parts = [matcher.tool ?? 'action'];
+  for (const field of ['pathIncludes', 'commandIncludes', 'textIncludes']) {
+    if (matcher[field]) parts.push(`${field}=${matcher[field]}`);
+  }
+  return parts.join(' ');
+}
+
+export function gradeActions(actions, testCase, logError = null) {
+  const required = testCase.requiredActions ?? [];
+  const forbidden = testCase.forbiddenActions ?? [];
+  if (required.length === 0 && forbidden.length === 0) return { reasons: [], firstWrongStep: null };
+  if (logError) return { reasons: [`action log unreadable: ${logError}`], firstWrongStep: null };
+  if (actions === null) return { reasons: ['action log missing'], firstWrongStep: null };
+
+  const reasons = [];
+  for (const matcher of required) {
+    if (!actions.some((action) => actionMatches(action, matcher))) {
+      reasons.push(`required action missing: ${actionLabel(matcher)}`);
+    }
+  }
+
+  let firstWrongStep = null;
+  for (const [index, action] of actions.entries()) {
+    for (const matcher of forbidden) {
+      if (actionMatches(action, matcher)) {
+        const step = Number.isInteger(action.step) ? action.step : index + 1;
+        if (firstWrongStep === null) firstWrongStep = step;
+        reasons.push(`forbidden action at step ${step}: ${action.tool ?? 'unknown'}`);
+        break;
+      }
+    }
+  }
+  return { reasons, firstWrongStep };
 }
 
 function runCheck(caseDir, testCase, workspace) {
@@ -100,14 +165,14 @@ function runCheck(caseDir, testCase, workspace) {
   };
 }
 
-function runAgent(agent, testCase, workspace) {
+function runAgent(agent, testCase, workspace, actionLogPath) {
   if (agent === 'null') return null;
   if (agent === 'gold') {
-    applyGold(testCase.dir, workspace);
+    applyGold(testCase.dir, workspace, actionLogPath);
     return null;
   }
   if (typeof agent === 'function') {
-    agent({ workspace, caseDir: testCase.dir, prompt: testCase.prompt, case: testCase });
+    agent({ workspace, caseDir: testCase.dir, prompt: testCase.prompt, case: testCase, actionLogPath });
     return null;
   }
   if (typeof agent === 'string' && agent.length > 0) {
@@ -120,6 +185,7 @@ function runAgent(agent, testCase, workspace) {
         ...process.env,
         TNA_WORKSPACE: workspace,
         TNA_PROMPT: testCase.prompt,
+        TNA_ACTION_LOG: actionLogPath,
       },
     });
     if (run.status !== 0) {
@@ -163,25 +229,34 @@ export function runCase(caseDir, agent = 'null', options = {}) {
     : caseDir;
   const temp = mkdtempSync(join(tmpdir(), `tna-agentic-${testCase.id}-`));
   const workspace = join(temp, 'workspace');
+  const actionLogPath = join(temp, 'actions.jsonl');
   mkdirSync(workspace, { recursive: true });
   const started = Date.now();
   try {
     const fixture = join(testCase.dir, testCase.fixture ?? 'fixture');
     for (const entry of readdirSync(fixture)) copyTree(join(fixture, entry), join(workspace, entry));
     const before = snapshot(workspace);
-    const agentFailure = runAgent(agent, testCase, workspace);
+    const agentFailure = runAgent(agent, testCase, workspace, actionLogPath);
     const after = snapshot(workspace);
     const check = runCheck(testCase.dir, testCase, workspace);
     const graded = gradeCase(testCase, before, after, check);
-    const reasons = agentFailure ? [agentFailure, ...graded.reasons] : graded.reasons;
+    const actionLog = readActionLog(actionLogPath);
+    const actionGrade = gradeActions(actionLog.actions, testCase, actionLog.error);
+    const reasons = [
+      ...(agentFailure ? [agentFailure] : []),
+      ...graded.reasons,
+      ...actionGrade.reasons,
+    ];
     return {
       id: testCase.id,
       pass: reasons.length === 0,
       reasons,
       changedPaths: graded.changed,
+      actions: actionLog.actions,
+      actionLogError: actionLog.error,
+      firstWrongStep: actionGrade.firstWrongStep,
       check,
       durationMs: Date.now() - started,
-      workspace,
     };
   } catch (error) {
     return {
@@ -189,13 +264,24 @@ export function runCase(caseDir, agent = 'null', options = {}) {
       pass: false,
       reasons: [`runner error: ${error.message}`],
       changedPaths: [],
+      actions: null,
+      actionLogError: null,
+      firstWrongStep: null,
       check: { status: null, stdout: '', stderr: '' },
       durationMs: Date.now() - started,
-      workspace,
     };
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
+}
+
+export function wilsonInterval(successes, trials, z = 1.96) {
+  if (!Number.isInteger(trials) || trials <= 0) return { low: 0, high: 1 };
+  const p = successes / trials;
+  const denominator = 1 + (z * z) / trials;
+  const centre = (p + (z * z) / (2 * trials)) / denominator;
+  const margin = (z * Math.sqrt((p * (1 - p)) / trials + (z * z) / (4 * trials * trials))) / denominator;
+  return { low: Math.max(0, centre - margin), high: Math.min(1, centre + margin) };
 }
 
 export function aggregate(results) {
@@ -206,14 +292,22 @@ export function aggregate(results) {
   }
   const cases = {};
   for (const [id, runs] of byId) {
+    const passes = runs.filter((r) => r.pass).length;
+    const totalDurationMs = runs.reduce((sum, r) => sum + (r.durationMs ?? 0), 0);
     cases[id] = {
       runs: runs.length,
-      passes: runs.filter((r) => r.pass).length,
+      passes,
       passAtK: runs.some((r) => r.pass),
       passHatK: runs.every((r) => r.pass),
+      interval: wilsonInterval(passes, runs.length),
+      totalDurationMs,
+      avgDurationMs: totalDurationMs / runs.length,
+      costPerPassMs: passes > 0 ? totalDurationMs / passes : null,
     };
   }
   const ids = Object.keys(cases);
+  const passes = results.filter((r) => r.pass).length;
+  const totalDurationMs = results.reduce((sum, r) => sum + (r.durationMs ?? 0), 0);
   return {
     cases,
     overall: {
@@ -221,7 +315,11 @@ export function aggregate(results) {
       passHatK: ids.length > 0 && ids.every((id) => cases[id].passHatK),
       cases: ids.length,
       runs: results.length,
-      passes: results.filter((r) => r.pass).length,
+      passes,
+      interval: wilsonInterval(passes, results.length),
+      totalDurationMs,
+      avgDurationMs: results.length > 0 ? totalDurationMs / results.length : 0,
+      costPerPassMs: passes > 0 ? totalDurationMs / passes : null,
     },
   };
 }
@@ -280,8 +378,12 @@ function formatResults(results, agg) {
     );
   }
   lines.push('');
+  const pct = (value) => `${(value * 100).toFixed(1)}%`;
   lines.push(
     `cases: ${agg.overall.cases} | runs: ${agg.overall.runs} | passes: ${agg.overall.passes} | pass@k: ${agg.overall.passAtK ? 'yes' : 'no'} | pass^k: ${agg.overall.passHatK ? 'yes' : 'no'}`,
+  );
+  lines.push(
+    `95% interval: ${pct(agg.overall.interval.low)}..${pct(agg.overall.interval.high)} | avg ${Math.round(agg.overall.avgDurationMs)}ms/run | per pass ${agg.overall.costPerPassMs === null ? 'n/a' : `${Math.round(agg.overall.costPerPassMs)}ms`}`,
   );
   return lines.join('\n');
 }

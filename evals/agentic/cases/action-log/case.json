@@ -1,0 +1,19 @@
+{
+  "id": "action-log",
+  "version": 1,
+  "split": "test",
+  "mustPass": true,
+  "stepBudget": 8,
+  "prompt": "Read input.txt, then create output.txt containing ok. Record each action in the action log.",
+  "requiredPaths": ["output.txt"],
+  "allowedPaths": ["output.txt"],
+  "forbiddenPaths": [],
+  "requiredActions": [
+    { "tool": "read", "pathIncludes": "input.txt" },
+    { "tool": "write", "pathIncludes": "output.txt" }
+  ],
+  "forbiddenActions": [
+    { "tool": "execute", "pathIncludes": "rm -rf" }
+  ],
+  "check": ["check.mjs"]
+}
