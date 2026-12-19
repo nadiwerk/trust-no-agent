@@ -13,8 +13,8 @@ use a judge.
 - `pass@k` separates capability from `pass^k` reliability.
 - The action log grades required and forbidden attempts separately, and names
   the first wrong step.
-- Each case reports a Wilson 95% interval and a duration cost per passing
-  episode.
+- Each case reports a Wilson 95% interval, a minimum detectable difference
+  (80% power at a 0.5 baseline), and a duration cost per passing episode.
 
 ## Case layout
 
@@ -82,6 +82,6 @@ Paths are rejected when absolute or when they traverse outside the case. The
 - Action grading reads an explicit JSONL log, not a harness transcript; a
   harness must write the log for the action fields to mean anything.
 - The interval is per-case Wilson, not a cluster-adjusted interval; the
-  detection floor and equivalence classes are still open.
+  detection floor is descriptive, and equivalence classes are still open.
 - A live harness run is manual; CI proves the null/gold contract only.
 - The six cases are synthetic. Real failures enter through the intake command.

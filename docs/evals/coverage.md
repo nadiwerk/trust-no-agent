@@ -15,7 +15,7 @@ repo; `harness` = measured or documented only, because the harness owns it.
 | Every eval needs input, gold, run, grade, and a number with spread | `evals/agentic/cases/` + runner | Run & Grade | P1 v1 |
 | The grader is itself under test; report agreement with human labels | `scripts/eval-kappa.mjs` (Cohen's kappa) | Run & Grade | P3 v1 |
 | Dev/test split; never report a tuned case | `evals/*/dev` + `evals/*/test` directories | Run & Grade | existing |
-| Detection floor: know the smallest delta the eval can trust | interval + power report in the runner | Run & Grade | P1 |
+| Detection floor: know the smallest delta the eval can trust | interval + power report in the runner | Run & Grade | P1 v1 |
 | CI cadence: cheap every commit, judge on change, full at release | CI tiers | Gate | P3 |
 | Online monitoring after ship, reference-free where possible | `docs/evals/live-results.md` intake without PII | Learn | P2 |
 | Grade end state, not the reply | state + artifact graders | Run & Grade | P1 v1 |
@@ -87,9 +87,9 @@ without improving the discipline this framework measures.
 - The null agent fails every case; the gold patch passes every case.
 - A forbidden edit, a forbidden action, and a check failure each fail a case
   on their own; the action log names the first wrong step.
-- `--trials` reports pass@k, pass^k, a Wilson interval, and duration per pass.
-- Still open in P1: cluster-adjusted intervals, detection floor, and
-  equivalence classes.
+- `--trials` reports pass@k, pass^k, a Wilson interval, a detection floor, and
+  duration per pass.
+- Still open in P1: cluster-adjusted intervals and equivalence classes.
 
 ## P2 v1 exit criteria
 
@@ -101,9 +101,10 @@ without improving the discipline this framework measures.
 
 ## P3 v1 exit criteria
 
-- `scripts/eval-kappa.mjs` computes unweighted Cohen's kappa, observed and
-  expected agreement, and the confusion matrix from closed-set labels.
+- `scripts/eval-kappa.mjs` computes unweighted and linear/quadratic weighted
+  Cohen's kappa, observed and expected agreement, and the confusion matrix
+  from closed-set labels.
 - Undefined kappa is reported as null, not guessed; duplicate ids and unknown
   classes are rejected.
-- Still open in P3: actual human labels, weighted kappa for ordinal scales,
-  bias controls, and cross-model judge calibration.
+- Still open in P3: actual human labels, bias controls, and cross-model judge
+  calibration.

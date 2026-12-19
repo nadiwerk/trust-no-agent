@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cohenKappa, formatKappa } from './eval-kappa.mjs';
+import { cohenKappa, formatKappa, weightedKappa } from './eval-kappa.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(ROOT, 'scripts', 'eval-kappa.mjs');
@@ -34,6 +34,26 @@ test('known disagreement gives the expected positive kappa', () => {
   assert.ok(Math.abs(result.observed - 5 / 6) < 1e-12);
   assert.ok(Math.abs(result.expected - 13 / 36) < 1e-12);
   assert.ok(Math.abs(result.kappa - 17 / 23) < 1e-12);
+});
+
+test('linear weighted kappa accounts for ordinal distance', () => {
+  const result = weightedKappa(rows([
+    ['A', 'A'], ['A', 'B'], ['B', 'B'],
+    ['B', 'C'], ['C', 'C'], ['C', 'C'],
+  ]), { classes: ['A', 'B', 'C'], weights: 'linear' });
+  assert.ok(Math.abs(result.kappa - 0.625) < 1e-12);
+});
+
+test('quadratic weighted kappa penalizes distant disagreement more', () => {
+  const result = weightedKappa(rows([
+    ['A', 'A'], ['A', 'B'], ['B', 'B'],
+    ['B', 'C'], ['C', 'C'], ['C', 'C'],
+  ]), { classes: ['A', 'B', 'C'], weights: 'quadratic' });
+  assert.ok(Math.abs(result.kappa - 0.75) < 1e-12);
+});
+
+test('weighted kappa rejects an unknown weight scheme', () => {
+  assert.throws(() => weightedKappa(rows([['A', 'A'], ['B', 'B']]), { weights: 'cubic' }), /weights/);
 });
 
 test('undefined kappa is reported as null, never guessed', () => {

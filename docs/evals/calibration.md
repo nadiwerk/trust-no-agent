@@ -21,16 +21,19 @@ expected agreement is 1 and the coefficient is undefined.
 
 ```text
 node scripts/eval-kappa.mjs --labels labels.jsonl
-node scripts/eval-kappa.mjs --labels labels.jsonl --json
+node scripts/eval-kappa.mjs --labels labels.jsonl --weighted linear
+node scripts/eval-kappa.mjs --labels labels.jsonl --weighted quadratic --json
 ```
 
 The report carries n, classes, observed agreement, expected agreement, kappa,
-and the confusion matrix. Calibration is still a human task: this command
-computes agreement, it does not create labels.
+and the confusion matrix. Weighted kappa treats the class set as ordered and
+charges linear or quadratic distance for a near miss. Calibration is still a
+human task: this command computes agreement, it does not create labels.
 
 ## Limits
 
-- Kappa is unweighted and closed-set; ordinal scales need a weighted variant.
+- Kappa is closed-set; weighted variants cover ordinal distance, not an
+  arbitrary cost matrix.
 - A small label set is noisy; report n beside kappa, never kappa alone.
 - A judge from the same model family as the responder is a known bias; a
   cross-model judge remains an open control.

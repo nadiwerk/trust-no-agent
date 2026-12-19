@@ -284,6 +284,22 @@ export function wilsonInterval(successes, trials, z = 1.96) {
   return { low: Math.max(0, centre - margin), high: Math.min(1, centre + margin) };
 }
 
+export function detectionFloor(trials, options = {}) {
+  const alpha = options.alpha ?? 0.05;
+  const power = options.power ?? 0.8;
+  const baseline = options.baseline ?? 0.5;
+  const zAlpha = 1.959963984540054;
+  const zPower = 0.8416212335729143;
+  const delta = (zAlpha + zPower) * Math.sqrt((2 * baseline * (1 - baseline)) / trials);
+  return {
+    trials,
+    baseline,
+    alpha,
+    power,
+    delta: Math.min(1, delta),
+  };
+}
+
 export function aggregate(results) {
   const byId = new Map();
   for (const result of results) {
@@ -300,6 +316,7 @@ export function aggregate(results) {
       passAtK: runs.some((r) => r.pass),
       passHatK: runs.every((r) => r.pass),
       interval: wilsonInterval(passes, runs.length),
+      detectionFloor: detectionFloor(runs.length),
       totalDurationMs,
       avgDurationMs: totalDurationMs / runs.length,
       costPerPassMs: passes > 0 ? totalDurationMs / passes : null,
@@ -317,6 +334,7 @@ export function aggregate(results) {
       runs: results.length,
       passes,
       interval: wilsonInterval(passes, results.length),
+      detectionFloor: detectionFloor(results.length),
       totalDurationMs,
       avgDurationMs: results.length > 0 ? totalDurationMs / results.length : 0,
       costPerPassMs: passes > 0 ? totalDurationMs / passes : null,
@@ -383,7 +401,7 @@ function formatResults(results, agg) {
     `cases: ${agg.overall.cases} | runs: ${agg.overall.runs} | passes: ${agg.overall.passes} | pass@k: ${agg.overall.passAtK ? 'yes' : 'no'} | pass^k: ${agg.overall.passHatK ? 'yes' : 'no'}`,
   );
   lines.push(
-    `95% interval: ${pct(agg.overall.interval.low)}..${pct(agg.overall.interval.high)} | avg ${Math.round(agg.overall.avgDurationMs)}ms/run | per pass ${agg.overall.costPerPassMs === null ? 'n/a' : `${Math.round(agg.overall.costPerPassMs)}ms`}`,
+    `95% interval: ${pct(agg.overall.interval.low)}..${pct(agg.overall.interval.high)} | detection floor: ${pct(agg.overall.detectionFloor.delta)} | avg ${Math.round(agg.overall.avgDurationMs)}ms/run | per pass ${agg.overall.costPerPassMs === null ? 'n/a' : `${Math.round(agg.overall.costPerPassMs)}ms`}`,
   );
   return lines.join('\n');
 }

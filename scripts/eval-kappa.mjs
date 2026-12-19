@@ -66,13 +66,63 @@ export function cohenKappa(rows, options = {}) {
   };
 }
 
+export function weightedKappa(rows, options = {}) {
+  const scheme = options.weights ?? 'linear';
+  if (scheme !== 'linear' && scheme !== 'quadratic') {
+    throw new Error('weights must be linear or quadratic');
+  }
+  const base = cohenKappa(rows, { classes: options.classes });
+  const k = base.classes.length;
+  if (k < 2) throw new Error('weighted kappa needs at least two classes');
+  const index = new Map(base.classes.map((label, i) => [label, i]));
+  const n = base.n;
+  let observedDisagreement = 0;
+  let expectedDisagreement = 0;
+  for (const human of base.classes) {
+    for (const judge of base.classes) {
+      const distance = Math.abs(index.get(human) - index.get(judge)) / (k - 1);
+      const weight = scheme === 'linear' ? distance : distance * distance;
+      observedDisagreement += weight * base.matrix[human][judge];
+    }
+  }
+  const humanMarginal = {};
+  const judgeMarginal = {};
+  for (const label of base.classes) {
+    humanMarginal[label] = 0;
+    judgeMarginal[label] = 0;
+    for (const other of base.classes) {
+      humanMarginal[label] += base.matrix[label][other];
+      judgeMarginal[label] += base.matrix[other][label];
+    }
+  }
+  for (const human of base.classes) {
+    for (const judge of base.classes) {
+      const distance = Math.abs(index.get(human) - index.get(judge)) / (k - 1);
+      const weight = scheme === 'linear' ? distance : distance * distance;
+      expectedDisagreement += weight * (humanMarginal[human] / n) * (judgeMarginal[judge] / n);
+    }
+  }
+  const observed = 1 - observedDisagreement / n;
+  const expected = 1 - expectedDisagreement;
+  const kappa = expectedDisagreement === 0 ? null : 1 - (observedDisagreement / n) / expectedDisagreement;
+  return {
+    ...base,
+    weights: scheme,
+    observed,
+    expected,
+    kappa,
+    ...(kappa === null ? { note: 'kappa is undefined because expected weighted disagreement is 0' } : {}),
+  };
+}
+
 export function formatKappa(result) {
+  const label = result.weights ? `weighted kappa (${result.weights})` : 'kappa';
   const lines = [
     `n: ${result.n}`,
     `classes: ${result.classes.join(', ')}`,
     `observed: ${result.observed}`,
     `expected: ${result.expected}`,
-    `kappa: ${result.kappa === null ? 'null' : result.kappa}`,
+    `${label}: ${result.kappa === null ? 'null' : result.kappa}`,
   ];
   if (result.note) lines.push(`note: ${result.note}`);
   lines.push('matrix:');
@@ -84,11 +134,12 @@ export function formatKappa(result) {
 }
 
 function parseArgs(argv) {
-  const options = { labels: null, json: false };
+  const options = { labels: null, json: false, weighted: null };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--labels') options.labels = argv[++i];
     else if (arg === '--json') options.json = true;
+    else if (arg === '--weighted') options.weighted = argv[++i];
     else if (arg === '--help' || arg === '-h') options.help = true;
     else throw new Error(`unknown argument: ${arg}`);
   }
@@ -115,11 +166,14 @@ function readLabels(path) {
 function main(argv) {
   const options = parseArgs(argv);
   if (options.help) {
-    console.log('node scripts/eval-kappa.mjs --labels labels.jsonl [--json]');
+    console.log('node scripts/eval-kappa.mjs --labels labels.jsonl [--weighted linear|quadratic] [--json]');
     return 0;
   }
   if (!options.labels) throw new Error('--labels is required');
-  const result = cohenKappa(readLabels(options.labels));
+  const rows = readLabels(options.labels);
+  const result = options.weighted
+    ? weightedKappa(rows, { weights: options.weighted })
+    : cohenKappa(rows);
   if (options.json) console.log(JSON.stringify(result, null, 2));
   else console.log(formatKappa(result));
   return 0;

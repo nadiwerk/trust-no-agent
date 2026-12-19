@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import {
   aggregate,
   applyGold,
+  detectionFloor,
   gradeActions,
   loadCases,
   runCase,
@@ -116,6 +117,15 @@ test('Wilson interval is bounded and zero-safe', () => {
   assert.equal(all.high, 1);
   assert.ok(all.low > 0.7 && all.low < 0.8);
   assert.ok(half.low < 0.5 && half.high > 0.5);
+});
+
+test('detection floor shrinks with trials and never exceeds one', () => {
+  const ten = detectionFloor(10);
+  const hundred = detectionFloor(100);
+  const three = detectionFloor(3);
+  assert.ok(ten.delta > 0.6 && ten.delta < 0.65);
+  assert.ok(hundred.delta > 0.19 && hundred.delta < 0.21);
+  assert.equal(three.delta, 1);
 });
 
 test('aggregate reports pass@k and pass^k per case', () => {
