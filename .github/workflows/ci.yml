@@ -100,6 +100,12 @@ jobs:
       - name: AGENTS.md size guard self-test
         run: node scripts/agents-size.test.mjs
 
+      - name: Context budget self-test
+        run: node scripts/context-budget.test.mjs
+
+      - name: Context budget ratchet
+        run: node scripts/context-budget.mjs
+
       - name: OpenCode better-than-Claude parity self-test
         run: node scripts/tna-better-v2.test.mjs
 

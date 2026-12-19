@@ -43,6 +43,13 @@ if (typeof mod.delegateVerdict === 'function') {
     'CONTEXT: repo trust-no-agent, cabang master',
   ].join('\n');
   const WINDOW = 'VERIFY: node scripts/tna-gate-v2.test.mjs\nTIMEBOX: 15 menit\nPARTIAL: temuan sejauh ini, tanpa edit baru';
+  const CONTRACT = [
+    'GOAL: write the regression test before the adapter change',
+    'READER: the main-session orchestrator',
+    'ACCEPTANCE: the new test fails first, then passes',
+    'STEP BUDGET: 10 steps',
+    'RETRY CAP: 3 attempts',
+  ].join('\n');
 
   // 1. A complete brief passes — even when the task text triggers a MANDATORY
   //    domain, because the Loading line is present.
@@ -50,7 +57,7 @@ if (typeof mod.delegateVerdict === 'function') {
     tool: 'task',
     args: {
       description: 'write a unit test for the veto adapter',
-      prompt: [RULES, SECTIONS, 'Loading: expect-fail', WINDOW].join('\n'),
+      prompt: [RULES, CONTRACT, SECTIONS, 'Loading: expect-fail', WINDOW].join('\n'),
     },
   });
   check('complete brief with Loading passes', full.allow === true, JSON.stringify(full));
@@ -58,7 +65,7 @@ if (typeof mod.delegateVerdict === 'function') {
   // 2. Same task text, NO Loading line -> denied naming the skill.
   const noLoading = mod.delegateVerdict({
     tool: 'task',
-    args: { description: 'write a unit test for the veto adapter', prompt: [RULES, SECTIONS, WINDOW].join('\n') },
+    args: { description: 'write a unit test for the veto adapter', prompt: [RULES, CONTRACT, SECTIONS, WINDOW].join('\n') },
   });
   check('missing Loading for a triggered domain denies', noLoading.allow === false && /expect-fail/.test(noLoading.reason), JSON.stringify(noLoading));
 
@@ -67,7 +74,7 @@ if (typeof mod.delegateVerdict === 'function') {
     tool: 'subagent',
     args: {
       description: 'write a unit test for the veto adapter',
-      prompt: [RULES, SECTIONS, WINDOW, 'load_skills: ["expect-fail"]'].join('\n'),
+      prompt: [RULES, CONTRACT, SECTIONS, WINDOW, 'load_skills: ["expect-fail"]'].join('\n'),
     },
   });
   check('load_skills marker satisfies the MANDATORY requirement', withLoadSkills.allow === true, JSON.stringify(withLoadSkills));
@@ -140,6 +147,11 @@ try {
         description: 'write a unit test',
         prompt: [
           'Repo rules: (1) every file change is verified (typecheck/test/error output) before it\'s called done. (2) No refactoring outside the requested scope. (3) No touching files outside the allowed path list.',
+          'GOAL: write the regression test before the adapter change',
+          'READER: the main-session orchestrator',
+          'ACCEPTANCE: the new test fails first, then passes',
+          'STEP BUDGET: 10 steps',
+          'RETRY CAP: 3 attempts',
           'TASK: write a unit test for the adapter',
           'EXPECTED OUTCOME: a passing test file',
           'REQUIRED TOOLS: read, write',

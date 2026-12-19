@@ -23,6 +23,13 @@ export const BRIEF_CODES = Object.freeze({
   TIMEBOX_MISSING: 'brief-timebox-missing',
   TIMEBOX_INVALID: 'brief-timebox-invalid',
   PARTIAL_MISSING: 'brief-partial-missing',
+  GOAL_MISSING: 'brief-goal-missing',
+  READER_MISSING: 'brief-reader-missing',
+  ACCEPTANCE_MISSING: 'brief-acceptance-missing',
+  STEP_BUDGET_MISSING: 'brief-step-budget-missing',
+  STEP_BUDGET_INVALID: 'brief-step-budget-invalid',
+  RETRY_CAP_MISSING: 'brief-retry-cap-missing',
+  RETRY_CAP_INVALID: 'brief-retry-cap-invalid',
   SCOPE_MISSING: 'brief-scope-missing',
   SCOPE_UNNAMED: 'brief-scope-unnamed',
   SCOPE_ESCAPES: 'brief-scope-escapes',
@@ -41,6 +48,21 @@ export const BRIEF_CODES = Object.freeze({
 
 export const REQUIRED_SECTIONS = Object.freeze([
   'TASK', 'EXPECTED OUTCOME', 'REQUIRED TOOLS', 'MUST DO', 'MUST NOT DO', 'CONTEXT',
+]);
+
+/**
+ * The contract that makes a brief complete before any work starts. A brief
+ * without a goal, a reader, acceptance criteria, a step budget, and a retry
+ * cap can be executed but cannot be judged — the delegate guesses what
+ * "done" means, and a late goal costs the whole run (evals: drip-fed goals
+ * lose ~39%). CHECK is the existing VERIFY line; one command, one meaning.
+ */
+export const CONTRACT_FIELDS = Object.freeze([
+  ['GOAL', 'one sentence stating what this work must achieve'],
+  ['READER', 'who consumes the result'],
+  ['ACCEPTANCE', 'the observable condition that closes the task'],
+  ['STEP BUDGET', 'the maximum number of steps before a checkpoint'],
+  ['RETRY CAP', 'the maximum retries before stopping and reporting'],
 ]);
 
 export const MAX_ASSIGNMENTS = 12;
@@ -206,6 +228,34 @@ export function validateBrief(brief = {}) {
 
   if (lineValue(prompt, 'PARTIAL') === null) {
     findings.push(finding(BRIEF_CODES.PARTIAL_MISSING, 'error', 'PARTIAL: required'));
+  }
+
+  // The contract fields: without these, a delegate can run but cannot know
+  // what "done" means. They are line fields, not sections, so a short brief
+  // stays short.
+  const missingCode = {
+    GOAL: BRIEF_CODES.GOAL_MISSING,
+    READER: BRIEF_CODES.READER_MISSING,
+    ACCEPTANCE: BRIEF_CODES.ACCEPTANCE_MISSING,
+    'STEP BUDGET': BRIEF_CODES.STEP_BUDGET_MISSING,
+    'RETRY CAP': BRIEF_CODES.RETRY_CAP_MISSING,
+  };
+  for (const [label, why] of CONTRACT_FIELDS) {
+    const value = lineValue(prompt, label);
+    if (value === null || value.trim() === '' || /^\(/.test(value.trim())) {
+      findings.push(finding(missingCode[label], 'error',
+        `${label}: required — ${why}`));
+    }
+  }
+  const stepBudget = lineValue(prompt, 'STEP BUDGET');
+  if (stepBudget !== null && !/\d/.test(stepBudget)) {
+    findings.push(finding(BRIEF_CODES.STEP_BUDGET_INVALID, 'error',
+      `STEP BUDGET "${stepBudget.trim()}" carries no number of steps`));
+  }
+  const retryCap = lineValue(prompt, 'RETRY CAP');
+  if (retryCap !== null && !/\d/.test(retryCap)) {
+    findings.push(finding(BRIEF_CODES.RETRY_CAP_INVALID, 'error',
+      `RETRY CAP "${retryCap.trim()}" carries no attempt count`));
   }
 
   // Read-only delegates carrying write tools is a silent privilege leak.

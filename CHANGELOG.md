@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Context budget gate (P0).** `scripts/context-budget.mjs` measures the always-on surface — router, the 10 skill descriptions, and the reinjection floor — pins every component in `.context-baseline.json`, and fails on growth. Estimator is chars/4, matching `file-budget` and `agents-size`; the enforcement-surface baseline was deliberately re-pinned for the new meter.
+- **Stable-first resume brief (P0).** The discipline floor now precedes the volatile ledger pointers in `resume-brief.mjs`, so a new ledger entry does not invalidate the cache-stable prefix.
+- **Brief contract fields (P0).** `orchestrator-brief` now requires `GOAL`, `READER`, `ACCEPTANCE`, `STEP BUDGET`, and `RETRY CAP` in addition to the six sections and execution window; `VERIFY` is the check command.
 - **Automatic GitHub Releases.** `release.yml` publishes a release from a `v*` tag push or a manual dispatch using the workflow's `GITHUB_TOKEN`. It validates the tag against `plugin/plugin.json` and takes the body from the matching `CHANGELOG.md` section, so a release cannot disagree with the version it ships.
 
 ### Fixed

@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { buildReinject } from './reinject.mjs';
 import { pickLedgerPath } from './doctor-checks.mjs';
 
-const HEADER = 'RESUME BRIEF (session-start — forward pointers, then the discipline floor):';
+const HEADER = 'RESUME BRIEF (session-start — discipline floor first, then volatile forward pointers):';
 
 /**
  * Ledger location — the same resolution doctor uses: prefer `.trust/progress.txt`,
@@ -66,7 +66,17 @@ export function lastLedgerEntry(ledgerText) {
  * adopters (the brief as their only floor path) fully covered.
  */
 export function buildResumeBrief({ ledgerText = '', goalsText = '', routerText = '', floor = 'always' } = {}) {
+  // The floor is the cache-stable prefix: it is derived from the router and
+  // does not change between sessions. Ledger pointers are volatile and go at
+  // the end, so a new ledger entry never invalidates the prefix before it.
   const parts = [HEADER];
+
+  if (floor === 'never') {
+    parts.push('Floor: omitted by flag — the session hook already injects it.');
+  } else {
+    const block = buildReinject(routerText);
+    parts.push(block || 'RE-INJECTED ROUTER CORE — NOT FOUND: no router text handed to this brief.');
+  }
 
   const entry = lastLedgerEntry(ledgerText);
   if (entry) {
@@ -79,13 +89,6 @@ export function buildResumeBrief({ ledgerText = '', goalsText = '', routerText =
 
   const goals = String(goalsText ?? '').trim();
   parts.push(goals ? `Standing goals:\n${goals}` : 'Standing goals: none (.trust/goals.md absent or empty).');
-
-  if (floor === 'never') {
-    parts.push('Floor: omitted by flag — the session hook already injects it.');
-  } else {
-    const block = buildReinject(routerText);
-    parts.push(block || 'RE-INJECTED ROUTER CORE — NOT FOUND: no router text handed to this brief.');
-  }
 
   return parts.join('\n\n') + '\n';
 }

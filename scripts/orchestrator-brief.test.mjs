@@ -28,6 +28,24 @@ const codes = (r) => r.findings.map((f) => f.code);
   check('test brief loads expect-fail (derived Loading)', r.ok && b.prompt.includes('Loading: expect-fail'), b.prompt.split('\n')[0]);
 }
 
+// --- contract fields: goal, reader, acceptance, step budget, retry cap ---
+{
+  const b = buildBrief({ id: 'C', scope: ['src/'], task: 'rename the helper', verify: 'node t.mjs' });
+  const fields = ['GOAL:', 'READER:', 'ACCEPTANCE:', 'STEP BUDGET:', 'RETRY CAP:'];
+  check('built brief carries the five contract fields',
+    fields.every((f) => b.prompt.includes(f)), b.prompt);
+  check('built brief with contract fields passes', validateBrief(b).ok,
+    validateBrief(b).findings.map((f) => f.code).join(','));
+  const drop = (label) => b.prompt.split('\n').filter((line) => !line.startsWith(label)).join('\n');
+  check('missing GOAL flagged', codes(validateBrief({ prompt: drop('GOAL:') })).includes('brief-goal-missing'));
+  check('missing READER flagged', codes(validateBrief({ prompt: drop('READER:') })).includes('brief-reader-missing'));
+  check('missing ACCEPTANCE flagged', codes(validateBrief({ prompt: drop('ACCEPTANCE:') })).includes('brief-acceptance-missing'));
+  check('missing STEP BUDGET flagged', codes(validateBrief({ prompt: drop('STEP BUDGET:') })).includes('brief-step-budget-missing'));
+  check('non-numeric STEP BUDGET flagged', codes(validateBrief({ prompt: b.prompt.replace('STEP BUDGET: 10', 'STEP BUDGET: a few') })).includes('brief-step-budget-invalid'));
+  check('missing RETRY CAP flagged', codes(validateBrief({ prompt: drop('RETRY CAP:') })).includes('brief-retry-cap-missing'));
+  check('non-numeric RETRY CAP flagged', codes(validateBrief({ prompt: b.prompt.replace('RETRY CAP: 3', 'RETRY CAP: until green') })).includes('brief-retry-cap-invalid'));
+}
+
 // --- discipline block ---
 {
   const r = validateBrief({ prompt: 'TASK: do x\nVERIFY: ls\nTIMEBOX: 5\nPARTIAL: stop\nScope: s/' });

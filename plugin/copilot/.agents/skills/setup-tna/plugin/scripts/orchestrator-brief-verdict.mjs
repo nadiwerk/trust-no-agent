@@ -26,9 +26,12 @@ export function buildBrief(input = {}) {
   const {
     id, scope, task = '', outcome = '', verify, timebox, mode,
     tools, mustDo, mustNotDo, context, partial, dependsOn,
+    goal, reader, acceptance, stepBudget, retryCap,
   } = input;
 
   const readOnly = mode === 'read-only';
+  const steps = stepBudget == null || stepBudget === '' ? 10 : Number(stepBudget);
+  const retries = retryCap == null || retryCap === '' ? 3 : Number(retryCap);
   const toolsLine = tools ?? (readOnly ? 'Read, Grep, Glob (read-only)' : 'Read, Edit, Write, Bash');
 
   const obligated = obligatedSkills(`${task}\n${outcome}`);
@@ -46,6 +49,11 @@ export function buildBrief(input = {}) {
   const lines = [
     `Loading: ${loading}`,
     `Scope: ${scopeText}`,
+    `GOAL: ${goal || task || '(fill in the goal)'}`,
+    `READER: ${reader || 'the user who requested this work'}`,
+    `ACCEPTANCE: ${acceptance || outcome || 'VERIFY passes and the requested change is present'}`,
+    `STEP BUDGET: ${Number.isFinite(steps) ? steps : 10} steps`,
+    `RETRY CAP: ${Number.isFinite(retries) ? retries : 3} attempts`,
     ...(readOnly ? ['Mode: read-only'] : []),
     rules,
     `TASK: ${task}`,

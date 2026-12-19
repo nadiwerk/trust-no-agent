@@ -62,6 +62,13 @@ test('B3 a missing floor half is named, never silent', () => {
   assert.match(out, /NOT FOUND/);
 });
 
+test('B4 the stable floor precedes the volatile ledger pointers', () => {
+  const router = '## Iron Laws\n\nLAW ONE.\n\n## MANDATORY discipline skills\n\nexpect-fail, root-cause, receipts\n';
+  const out = buildResumeBrief({ ledgerText: LEDGER, goalsText: 'ship the thing', routerText: router });
+  assert.ok(out.indexOf('RE-INJECTED ROUTER CORE') < out.indexOf('Last entry:'),
+    'the floor is the cache-stable prefix; ledger pointers are volatile and go last');
+});
+
 test('C1 doctor/workflows wiring exists — script is CLI-runnable and referenced', () => {
   const src = readFileSync(new URL('./resume-brief.mjs', import.meta.url), 'utf8');
   assert.match(src, /process\.argv/);

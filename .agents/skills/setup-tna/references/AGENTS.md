@@ -16,6 +16,8 @@ Rules every agent session follows. Detail lives in WORKFLOW.md and the skills; t
 
 **Fresh-install signature → propose setup-tna.** Skills installed but router or `.trust/onboarding.json` missing ⇒ MUST propose setup-tna first — half-installed underperforms silently. The model proposes; the user approves — never install without consent (Iron Law 4).
 
+**One task per session; a late goal restarts the brief.** When a second task arrives, split it into a fresh session. A goal delivered after work started is a restart, not a patch — a drip-fed goal loses more than the extra turn costs.
+
 ## 2. Trigger matrix
 
 | Situation | Load |
@@ -63,15 +65,22 @@ breakpoint → slice-it → make-it-so → roast-my-code → receipts
 
 ## 5. Delegation discipline
 
-Every subagent prompt carries the `Repo rules:` block + 6 sections (**TASK / EXPECTED OUTCOME / REQUIRED TOOLS / MUST DO / MUST NOT DO / CONTEXT**) and the execution window — the full template and a filled example live in `make-it-so`:
+Every subagent prompt carries the `Repo rules:` block + 6 sections (**TASK / EXPECTED OUTCOME / REQUIRED TOOLS / MUST DO / MUST NOT DO / CONTEXT**), the 5 contract fields (**GOAL / READER / ACCEPTANCE / STEP BUDGET / RETRY CAP**), and the execution window — the full template and a filled example live in `make-it-so`:
 
 ```text
+GOAL: <one sentence — what this work must achieve>
+READER: <who consumes the result>
+ACCEPTANCE: <the observable condition that closes the task>
+STEP BUDGET: <maximum steps before a checkpoint>
+RETRY CAP: <maximum retries before stopping and reporting>
 VERIFY: <exact command — not "run the tests", the literal command line>
 TIMEBOX: <minutes> — wall-clock budget for the delegate
 PARTIAL: <what to return if the TIMEBOX expires — evidence so far, no new work>
 ```
 
 Filled: `VERIFY: node scripts/doctor.mjs · TIMEBOX: 10 minutes · PARTIAL: ERROR lines found so far, then stops.`
+
+- **Facts are supplied, not recalled.** A brief that depends on a source names it and requires a quote per claim; without a source, the delegate abstains. Examples for tools, prohibitions for style.
 
 - **Aggregate-report gate.** A report without verified commit SHA(s) and per-measurement method is DROPPED — a gap in the report never counts as a pass; unverifiable stays unverifiable.
 - **Verify reports, don't trust them** — a report is a lead, not evidence; undeterminable → `uncertain`. Parallel writers get one worktree each; read-only runs without.

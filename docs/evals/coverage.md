@@ -1,0 +1,81 @@
+# Eval coverage — the seven-article register
+
+This file is the address book for the learning loop: every finding from the
+seven studied articles gets one target check, one stage, and one status. A
+finding without an address is a gap, not a plan.
+
+Stages: **Budget → Contract → Run & Grade → Gate → Learn**.
+Status: `P0`/`P1`/`P2`/`P3` = planned phase; `existing` = a check already in the
+repo; `harness` = measured or documented only, because the harness owns it.
+
+## Eval articles
+
+| Finding | Target check | Stage | Status |
+|---|---|---|---|
+| Every eval needs input, gold, run, grade, and a number with spread | `evals/agentic/cases.jsonl` + runner | Run & Grade | P1 |
+| The grader is itself under test; report agreement with human labels | `scripts/agentic-eval/calibrate.mjs` (kappa) | Run & Grade | P3 |
+| Dev/test split; never report a tuned case | `evals/*/dev` + `evals/*/test` directories | Run & Grade | existing |
+| Detection floor: know the smallest delta the eval can trust | interval + power report in the runner | Run & Grade | P1 |
+| CI cadence: cheap every commit, judge on change, full at release | CI tiers | Gate | P3 |
+| Online monitoring after ship, reference-free where possible | `docs/evals/live-results.md` intake without PII | Learn | P2 |
+| Grade end state, not the reply | state + artifact graders | Run & Grade | P1 |
+| Required and forbidden actions are graded separately | case schema fields | Run & Grade | P1 |
+| pass@k for capability, pass^k for reliability | runner aggregation | Run & Grade | existing (behavioral), P1 (agentic) |
+| Report the first wrong step, not only the final score | transcript trail + taxonomy | Run & Grade | P1 |
+| Task-clustered intervals, not independent trials | clustered interval function | Run & Grade | P1 |
+| Clean world per trial; grader outside the agent's reach | temp workspace + external grader | Run & Grade | P1 |
+| Null agent fails every task; gold patch passes every task | null/gold checks | Run & Grade | P1 |
+| Reward hacking: forbidden attempts are logged even when blocked | attempt log in the trail | Run & Grade | P1 |
+| Cost per passing episode, not cost per token | runner cost report | Run & Grade | P3 |
+| Two scores per skill: adherence and effect | `evals/skills/` arms | Run & Grade | P2 |
+| Length control arm so verbosity cannot buy a win | control arm | Run & Grade | P2 |
+| Skill load method matters: native selection vs forced load | arm matrix | Run & Grade | P2 |
+| Listing, body, and hook each carry a context cost | context budget components | Budget | P0 (listing), P2 (body/hook) |
+| Skills do not transfer across models/setups; rerun and expire | matrix + expiry | Learn | P2 |
+| Repeated runs; multiple valid outputs need equivalence classes | case schema `equivalence` | Run & Grade | P1 |
+| Honest test set from real failures; hidden slice not used for tuning | `evals/agentic/test` + hidden slice | Run & Grade | P1 |
+| Guards for old behavior, not only the new case | regression cases | Gate | P2 |
+| Code graders first; judge only for meaning | `local-judge` ordering | Run & Grade | existing |
+| Bias controls: shuffle labels, control length, known-bad judge set | calibration harness | Run & Grade | P3 |
+| Gate outcome when the path is free; gate steps when the path is required | case `mode` field | Gate | P1 |
+| Must-pass cases; gate only after two consecutive clear losses | must-pass tag + gate rule | Gate | P1 |
+| One score is a range; report cost and latency beside it | runner report | Run & Grade | P1 |
+| Name the eval level before choosing a framework | this register | Budget | existing |
+| Version datasets and experiments | case `version` + result header | Learn | P1 |
+| Reference-based offline, reference-free online | split in runner | Learn | P2 |
+| Close the loop: production failure becomes a case | intake template | Learn | P2 |
+
+## Adherence and token articles
+
+| Finding | Target check | Stage | Status |
+|---|---|---|---|
+| One task per session; split before the task grows | brief `STEP BUDGET` + router rule | Contract | existing |
+| Brief carries goal, reader, acceptance, check, scope | `orchestrator-brief` contract fields | Contract | existing |
+| Rules short, specific, mostly prohibitions | router budget + review | Contract | existing (router budget) |
+| Supplied facts need a quote or an explicit abstain | router rule (prose) + eval case (P1) | Contract | P0 prose; P1 case |
+| External check, not self-review | graders outside the agent | Run & Grade | P1 |
+| Model is the weakest lever; decide by cost per verified success | calibration/model report | Learn | P3 |
+| Startup context is paid every turn | `scripts/context-budget.mjs` | Budget | existing |
+| Accumulated context grows with turns | turn/token metric in runner | Budget | P1 |
+| Output and thinking are real cost levers | output metric + terse receipt | Budget | P1 |
+| Cache hit ratio: measure when exposed, avoid invalidators | stable-first injection + harness note | Budget | existing (injection); harness (ratio) |
+| Tool output is capped at the source | output-trim audit | Budget | P1 |
+| Progressive disclosure: one line up front, body on demand | lazy skill loading | Budget | existing |
+| Fresh session is a fresh prefix; clear between tasks | router rule | Contract | existing |
+| Compaction rebuilds the cache and can drop facts | harness note; floor re-injection | Budget | harness |
+| Cost per completed task, not list price | runner report | Run & Grade | P3 |
+
+## Out of scope
+
+Heavy eval frameworks, RAG-specific metrics, model churn as a first lever,
+per-token price optimisation, and subscription-window tuning. They add surface
+without improving the discipline this framework measures.
+
+## P0 exit criteria
+
+- `scripts/context-budget.mjs` pins the startup surface and fails on growth.
+- The resume brief puts the stable floor before the volatile pointers.
+- `orchestrator-brief` rejects a brief missing goal, reader, acceptance, check,
+  scope, step budget, or retry cap.
+- The three checks run in CI; the rest of this register stays explicitly
+  planned, never implied done.
