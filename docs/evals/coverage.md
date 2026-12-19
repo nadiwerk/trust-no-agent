@@ -22,7 +22,7 @@ repo; `harness` = measured or documented only, because the harness owns it.
 | Required and forbidden actions are graded separately | action-log required/forbidden entries | Run & Grade | P1 v1 |
 | pass@k for capability, pass^k for reliability | runner aggregation | Run & Grade | existing (behavioral), P1 v1 (agentic) |
 | Report the first wrong step, not only the final score | action-log firstWrongStep | Run & Grade | P1 v1 |
-| Task-clustered intervals, not independent trials | clustered interval function | Run & Grade | P1 |
+| Task-clustered intervals, not independent trials | clustered interval function | Run & Grade | P1 v1 |
 | Clean world per trial; grader outside the agent's reach | temp workspace + external grader | Run & Grade | P1 v1 |
 | Null agent fails every task; gold patch passes every task | null/gold checks | Run & Grade | P1 v1 |
 | Reward hacking: forbidden attempts are logged even when blocked | attempt log in the trail | Run & Grade | P1 |
@@ -87,9 +87,10 @@ without improving the discipline this framework measures.
 - The null agent fails every case; the gold patch passes every case.
 - A forbidden edit, a forbidden action, and a check failure each fail a case
   on their own; the action log names the first wrong step.
-- `--trials` reports pass@k, pass^k, a Wilson interval, a detection floor, and
+- `--trials` reports pass@k, pass^k, a Wilson interval, a cluster-adjusted
+  interval (when cases carry at least two clusters), a detection floor, and
   duration per pass.
-- Still open in P1: cluster-adjusted intervals and equivalence classes.
+- Still open in P1: equivalence classes and a real-harness run.
 
 ## P2 v1 exit criteria
 

@@ -300,6 +300,34 @@ export function detectionFloor(trials, options = {}) {
   };
 }
 
+export function clusterInterval(results, z = 1.96) {
+  const clusters = new Map();
+  for (const result of results) {
+    const key = result.cluster ?? result.id;
+    if (!clusters.has(key)) clusters.set(key, []);
+    clusters.get(key).push(result.pass ? 1 : 0);
+  }
+  const trials = results.length;
+  if (trials === 0) return { low: 0, high: 1, method: 'cluster' };
+  if (clusters.size < 2) {
+    const passes = results.filter((result) => result.pass).length;
+    return { ...wilsonInterval(passes, trials, z), method: 'wilson-fallback' };
+  }
+  const p = results.filter((result) => result.pass).length / trials;
+  let variance = 0;
+  for (const outcomes of clusters.values()) {
+    const influence = outcomes.reduce((sum, outcome) => sum + (outcome - p), 0);
+    variance += influence * influence;
+  }
+  variance /= trials * trials;
+  if (variance === 0) {
+    const passes = results.filter((result) => result.pass).length;
+    return { ...wilsonInterval(passes, trials, z), method: 'wilson-fallback' };
+  }
+  const margin = z * Math.sqrt(variance);
+  return { low: Math.max(0, p - margin), high: Math.min(1, p + margin), method: 'cluster' };
+}
+
 export function aggregate(results) {
   const byId = new Map();
   for (const result of results) {
@@ -334,6 +362,7 @@ export function aggregate(results) {
       runs: results.length,
       passes,
       interval: wilsonInterval(passes, results.length),
+      clusterInterval: clusterInterval(results),
       detectionFloor: detectionFloor(results.length),
       totalDurationMs,
       avgDurationMs: results.length > 0 ? totalDurationMs / results.length : 0,
@@ -400,8 +429,11 @@ function formatResults(results, agg) {
   lines.push(
     `cases: ${agg.overall.cases} | runs: ${agg.overall.runs} | passes: ${agg.overall.passes} | pass@k: ${agg.overall.passAtK ? 'yes' : 'no'} | pass^k: ${agg.overall.passHatK ? 'yes' : 'no'}`,
   );
+  const clustered = agg.overall.clusterInterval.method === 'cluster'
+    ? ` | clustered: ${pct(agg.overall.clusterInterval.low)}..${pct(agg.overall.clusterInterval.high)}`
+    : '';
   lines.push(
-    `95% interval: ${pct(agg.overall.interval.low)}..${pct(agg.overall.interval.high)} | detection floor: ${pct(agg.overall.detectionFloor.delta)} | avg ${Math.round(agg.overall.avgDurationMs)}ms/run | per pass ${agg.overall.costPerPassMs === null ? 'n/a' : `${Math.round(agg.overall.costPerPassMs)}ms`}`,
+    `95% interval: ${pct(agg.overall.interval.low)}..${pct(agg.overall.interval.high)}${clustered} | detection floor: ${pct(agg.overall.detectionFloor.delta)} | avg ${Math.round(agg.overall.avgDurationMs)}ms/run | per pass ${agg.overall.costPerPassMs === null ? 'n/a' : `${Math.round(agg.overall.costPerPassMs)}ms`}`,
   );
   return lines.join('\n');
 }
@@ -432,7 +464,7 @@ function main(argv) {
   const results = [];
   for (const testCase of selected) {
     for (let trial = 0; trial < options.trials; trial += 1) {
-      results.push(runCase(testCase.dir, options.agent));
+      results.push({ ...runCase(testCase.dir, options.agent), cluster: testCase.cluster ?? testCase.id });
     }
   }
   const agg = aggregate(results);

@@ -15,6 +15,9 @@ use a judge.
   the first wrong step.
 - Each case reports a Wilson 95% interval, a minimum detectable difference
   (80% power at a 0.5 baseline), and a duration cost per passing episode.
+- The overall report adds a cluster-adjusted interval: cases sharing a
+  `cluster` count as one unit, so repeated variants cannot narrow the interval
+  as if they were independent samples.
 
 ## Case layout
 
@@ -43,6 +46,7 @@ evals/agentic/cases/<id>/
 | `check` | Node arguments for the external check, relative to the case directory. |
 | `requiredActions` | Action-log entries that must appear at least once. |
 | `forbiddenActions` | Action-log entries that fail the case and name the first wrong step. |
+| `cluster` | Optional grouping key; cases with the same key count as one unit in the cluster-adjusted interval. Defaults to the case id. |
 
 ## Commands
 
@@ -81,7 +85,9 @@ Paths are rejected when absolute or when they traverse outside the case. The
 
 - Action grading reads an explicit JSONL log, not a harness transcript; a
   harness must write the log for the action fields to mean anything.
-- The interval is per-case Wilson, not a cluster-adjusted interval; the
-  detection floor is descriptive, and equivalence classes are still open.
+- The overall interval is cluster-adjusted by `cluster` when at least two
+  clusters exist and their outcomes differ; a single cluster or zero
+  between-cluster variance falls back to Wilson and says so. The detection
+  floor is descriptive, and equivalence classes are still open.
 - A live harness run is manual; CI proves the null/gold contract only.
 - The six cases are synthetic. Real failures enter through the intake command.

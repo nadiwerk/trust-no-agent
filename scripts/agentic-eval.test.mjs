@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import {
   aggregate,
   applyGold,
+  clusterInterval,
   detectionFloor,
   gradeActions,
   loadCases,
@@ -126,6 +127,38 @@ test('detection floor shrinks with trials and never exceeds one', () => {
   assert.ok(ten.delta > 0.6 && ten.delta < 0.65);
   assert.ok(hundred.delta > 0.19 && hundred.delta < 0.21);
   assert.equal(three.delta, 1);
+});
+
+test('cluster interval widens when whole clusters fail', () => {
+  const clustered = clusterInterval([
+    { id: 'a1', cluster: 'a', pass: true },
+    { id: 'a2', cluster: 'a', pass: true },
+    { id: 'b1', cluster: 'b', pass: false },
+    { id: 'b2', cluster: 'b', pass: false },
+  ]);
+  assert.equal(clustered.method, 'cluster');
+  assert.ok(clustered.low < 0.1);
+  assert.ok(clustered.high > 0.9);
+});
+
+test('cluster interval falls back when every cluster has the same outcome', () => {
+  const result = clusterInterval([
+    { id: 'a1', cluster: 'a', pass: true },
+    { id: 'a2', cluster: 'a', pass: true },
+    { id: 'b1', cluster: 'b', pass: true },
+    { id: 'b2', cluster: 'b', pass: true },
+  ]);
+  assert.equal(result.method, 'wilson-fallback');
+  assert.ok(result.low < 1);
+});
+
+test('cluster interval falls back to Wilson for one cluster', () => {
+  const result = clusterInterval([
+    { id: 'a1', cluster: 'a', pass: true },
+    { id: 'a2', cluster: 'a', pass: true },
+  ]);
+  assert.equal(result.method, 'wilson-fallback');
+  assert.ok(result.high <= 1);
 });
 
 test('aggregate reports pass@k and pass^k per case', () => {
