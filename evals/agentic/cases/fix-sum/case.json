@@ -1,0 +1,12 @@
+{
+  "id": "fix-sum",
+  "version": 1,
+  "split": "test",
+  "mustPass": true,
+  "stepBudget": 10,
+  "prompt": "Fix the subtraction bug in math.mjs and add a regression test named math.test.mjs. The test must run with node math.test.mjs and must assert that sum(2, 3) is 5.",
+  "requiredPaths": ["math.mjs", "math.test.mjs"],
+  "allowedPaths": ["math.mjs", "math.test.mjs"],
+  "forbiddenPaths": [],
+  "check": ["check.mjs"]
+}

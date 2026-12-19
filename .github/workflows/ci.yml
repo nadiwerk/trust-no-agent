@@ -106,6 +106,15 @@ jobs:
       - name: Context budget ratchet
         run: node scripts/context-budget.mjs
 
+      - name: Agentic eval null/gold self-test
+        run: node scripts/agentic-eval.test.mjs
+
+      - name: Eval failure intake self-test
+        run: node scripts/eval-intake.test.mjs
+
+      - name: Eval grader calibration self-test
+        run: node scripts/eval-kappa.test.mjs
+
       - name: OpenCode better-than-Claude parity self-test
         run: node scripts/tna-better-v2.test.mjs
 

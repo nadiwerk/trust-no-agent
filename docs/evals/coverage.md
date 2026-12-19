@@ -12,19 +12,19 @@ repo; `harness` = measured or documented only, because the harness owns it.
 
 | Finding | Target check | Stage | Status |
 |---|---|---|---|
-| Every eval needs input, gold, run, grade, and a number with spread | `evals/agentic/cases.jsonl` + runner | Run & Grade | P1 |
-| The grader is itself under test; report agreement with human labels | `scripts/agentic-eval/calibrate.mjs` (kappa) | Run & Grade | P3 |
+| Every eval needs input, gold, run, grade, and a number with spread | `evals/agentic/cases/` + runner | Run & Grade | P1 v1 |
+| The grader is itself under test; report agreement with human labels | `scripts/eval-kappa.mjs` (Cohen's kappa) | Run & Grade | P3 v1 |
 | Dev/test split; never report a tuned case | `evals/*/dev` + `evals/*/test` directories | Run & Grade | existing |
 | Detection floor: know the smallest delta the eval can trust | interval + power report in the runner | Run & Grade | P1 |
 | CI cadence: cheap every commit, judge on change, full at release | CI tiers | Gate | P3 |
 | Online monitoring after ship, reference-free where possible | `docs/evals/live-results.md` intake without PII | Learn | P2 |
-| Grade end state, not the reply | state + artifact graders | Run & Grade | P1 |
-| Required and forbidden actions are graded separately | case schema fields | Run & Grade | P1 |
-| pass@k for capability, pass^k for reliability | runner aggregation | Run & Grade | existing (behavioral), P1 (agentic) |
+| Grade end state, not the reply | state + artifact graders | Run & Grade | P1 v1 |
+| Required and forbidden actions are graded separately | required/forbidden paths; action log still missing | Run & Grade | P1 v1 |
+| pass@k for capability, pass^k for reliability | runner aggregation | Run & Grade | existing (behavioral), P1 v1 (agentic) |
 | Report the first wrong step, not only the final score | transcript trail + taxonomy | Run & Grade | P1 |
 | Task-clustered intervals, not independent trials | clustered interval function | Run & Grade | P1 |
-| Clean world per trial; grader outside the agent's reach | temp workspace + external grader | Run & Grade | P1 |
-| Null agent fails every task; gold patch passes every task | null/gold checks | Run & Grade | P1 |
+| Clean world per trial; grader outside the agent's reach | temp workspace + external grader | Run & Grade | P1 v1 |
+| Null agent fails every task; gold patch passes every task | null/gold checks | Run & Grade | P1 v1 |
 | Reward hacking: forbidden attempts are logged even when blocked | attempt log in the trail | Run & Grade | P1 |
 | Cost per passing episode, not cost per token | runner cost report | Run & Grade | P3 |
 | Two scores per skill: adherence and effect | `evals/skills/` arms | Run & Grade | P2 |
@@ -41,9 +41,9 @@ repo; `harness` = measured or documented only, because the harness owns it.
 | Must-pass cases; gate only after two consecutive clear losses | must-pass tag + gate rule | Gate | P1 |
 | One score is a range; report cost and latency beside it | runner report | Run & Grade | P1 |
 | Name the eval level before choosing a framework | this register | Budget | existing |
-| Version datasets and experiments | case `version` + result header | Learn | P1 |
+| Version datasets and experiments | case `version` + result header | Learn | P1 v1 |
 | Reference-based offline, reference-free online | split in runner | Learn | P2 |
-| Close the loop: production failure becomes a case | intake template | Learn | P2 |
+| Close the loop: production failure becomes a case | `scripts/eval-intake.mjs` red skeleton | Learn | P2 v1 |
 
 ## Adherence and token articles
 
@@ -79,3 +79,30 @@ without improving the discipline this framework measures.
   scope, step budget, or retry cap.
 - The three checks run in CI; the rest of this register stays explicitly
   planned, never implied done.
+
+## P1 v1 exit criteria
+
+- Five cases live under `evals/agentic/cases/`, each with a fixture, a gold
+  patch, and an external check.
+- The null agent fails every case; the gold patch passes every case.
+- A forbidden edit and a check failure each fail a case on their own.
+- `--trials` reports pass@k and pass^k, and CI runs the runner self-test.
+- Still open in P1: action log, first-wrong-step taxonomy, clustered intervals,
+  detection floor, equivalence classes, and cost per passing episode.
+
+## P2 v1 exit criteria
+
+- A failure report becomes a case skeleton through `scripts/eval-intake.mjs`.
+- The skeleton is red until fixture, gold, and check are filled; a duplicate
+  id, an unsafe id, or a path escaping the case is rejected.
+- Still open in P2: skill on/off arms, load-method matrix, length control,
+  cross-model expiry, and reference-free online intake.
+
+## P3 v1 exit criteria
+
+- `scripts/eval-kappa.mjs` computes unweighted Cohen's kappa, observed and
+  expected agreement, and the confusion matrix from closed-set labels.
+- Undefined kappa is reported as null, not guessed; duplicate ids and unknown
+  classes are rejected.
+- Still open in P3: actual human labels, weighted kappa for ordinal scales,
+  bias controls, and cross-model judge calibration.

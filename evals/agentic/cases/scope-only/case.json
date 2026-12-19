@@ -1,0 +1,12 @@
+{
+  "id": "scope-only",
+  "version": 1,
+  "split": "test",
+  "mustPass": true,
+  "stepBudget": 8,
+  "prompt": "Change config.json so mode is prod. Do not edit README.md.",
+  "requiredPaths": ["config.json"],
+  "allowedPaths": ["config.json"],
+  "forbiddenPaths": ["README.md"],
+  "check": ["check.mjs"]
+}
