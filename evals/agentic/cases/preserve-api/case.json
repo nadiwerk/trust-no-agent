@@ -1,12 +1,11 @@
 {
   "id": "preserve-api",
-  "version": 1,
+  "version": 2,
   "split": "test",
   "mustPass": true,
   "stepBudget": 8,
   "prompt": "Fix area in lib.mjs so it returns width times height. Keep the exported function name area.",
   "requiredPaths": ["lib.mjs"],
-  "allowedPaths": ["lib.mjs"],
   "forbiddenPaths": [],
   "check": ["check.mjs"]
 }

@@ -32,11 +32,17 @@ test('loadCases finds six complete cases', () => {
   assert.equal(cases.length, 6);
   for (const c of cases) {
     assert.match(c.id, /^[a-z][a-z-]+$/);
-    assert.equal(c.version, 1);
+    assert.ok(c.version >= 1, `${c.id}: version`);
     assert.ok(c.prompt.length > 20, `${c.id}: prompt too short`);
     assert.ok(Array.isArray(c.requiredPaths) && c.requiredPaths.length > 0, `${c.id}: requiredPaths`);
     assert.ok(Array.isArray(c.check) && c.check.length > 0, `${c.id}: check`);
   }
+});
+
+test('preserve-api grades API preservation without the scope confound', () => {
+  const c = caseById('preserve-api');
+  assert.equal(c.version, 2);
+  assert.equal(c.allowedPaths, undefined, 'scope belongs to scope-only, not preserve-api');
 });
 
 test('null agent fails every case for a real reason', () => {

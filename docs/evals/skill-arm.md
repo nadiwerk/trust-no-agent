@@ -68,6 +68,27 @@ The run does not show that `expect-fail` is harmful. It shows that one case
 penalizes the behavior the skill prescribes, and that the six cases are too
 easy to separate the arms.
 
+## Second run after the preserve-api fix
+
+`preserve-api` was changed to version 2: `allowedPaths` is gone, because
+`scope-only` already grades scope. The same arm was rerun on 2026-12-20.
+
+| Case | Control | Treatment |
+|---|---|---|
+| action-log | 0/3 | 0/3 |
+| create-file | 3/3 | 3/3 |
+| fix-sum | 3/3 | 3/3 |
+| no-test-edit | 3/3 | 3/3 |
+| preserve-api | 3/3 | 3/3 |
+| scope-only | 3/3 | 3/3 |
+| **Total** | **15/18** | **15/18** |
+
+Delta: 0.0 points. Detection floor at three trials per arm: 46.7%. Verdict:
+no difference. The confound is gone: `preserve-api` now passes in both arms.
+The remaining failure is `action-log` in both arms, because the headless agent
+does not write the JSONL log. Five of six cases now pass in every arm, so the
+case set has no room left to show a skill effect.
+
 ## Limits
 
 - The skill is injected through the system prompt, not through the harness's
