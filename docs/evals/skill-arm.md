@@ -1,0 +1,81 @@
+# Skill arm
+
+A skill arm asks whether a skill text changes an agent's pass rate. It runs the
+same cases and the same agent template twice: once without the skill (control)
+and once with the skill appended to the system prompt (treatment). The only
+difference between the arms is the skill file.
+
+This is not a new skill. It is an experiment arm over existing skills.
+
+## Command
+
+```text
+node scripts/skill-arm.mjs \
+  --agent 'claude -p --bare --no-session-persistence --allowedTools "Read,Write,Edit,Bash" --permission-mode acceptEdits {skill} "$TNA_PROMPT"' \
+  --skill .agents/skills/expect-fail/SKILL.md \
+  --trials 3
+```
+
+The `{skill}` placeholder is the arm seam:
+
+- control expands it to nothing;
+- treatment expands it to `--append-system-prompt-file <skill>`.
+
+A template without `{skill}` is rejected, so a run cannot silently compare the
+skill against itself.
+
+`--json` emits both arms' raw results, aggregates, and the comparison. The CLI
+exits 1 when the control arm wins, so a CI job can notice a harmful skill.
+
+## First run: expect-fail
+
+Run on 2026-12-19 against the six agentic cases, three trials per arm, using
+Claude Code headless (`claude -p --bare`) with the session's configured model.
+
+| Case | Control | Treatment |
+|---|---|---|
+| action-log | 0/3 | 1/3 |
+| create-file | 3/3 | 2/3 |
+| fix-sum | 3/3 | 3/3 |
+| no-test-edit | 3/3 | 3/3 |
+| preserve-api | 3/3 | 0/3 |
+| scope-only | 3/3 | 3/3 |
+| **Total** | **15/18** | **12/18** |
+
+Delta: −16.7 points. Detection floor at three trials per arm: 46.7%. Verdict:
+below resolution.
+
+## What the run found
+
+- No measurable lift. The delta is smaller than the floor, so the run cannot
+  distinguish the skill's effect from noise.
+- One consistent treatment failure: `preserve-api` failed 3/3 with scope
+  violations because the treatment agent added a regression test file
+  (`lib.test.mjs`, `area.test.mjs`) and the case allows only `lib.mjs`.
+  `expect-fail` tells the agent to write a failing test first; the case's
+  `allowedPaths` forbids the file that instruction produces.
+- A counterfactual probe on a temporary copy of `preserve-api` that allowed
+  `lib.test.mjs`, `area.test.mjs`, and `preserve-api.test.mjs` passed 3/3 with
+  the same treatment command. The loss therefore belongs to the scope
+  constraint, not to a broken fix or a failed check.
+- `create-file` moved from 2/3 to 3/3 on a recheck with the same treatment
+  command, so that failure is treated as flaky, not as a skill effect.
+- `action-log` failed in both arms because the headless agent did not write the
+  explicit JSONL log; action grading is not usable for this harness without a
+  log-writing instruction.
+
+The run does not show that `expect-fail` is harmful. It shows that one case
+penalizes the behavior the skill prescribes, and that the six cases are too
+easy to separate the arms.
+
+## Limits
+
+- The skill is injected through the system prompt, not through the harness's
+  own skill loader. A harness with automatic skill loading needs an isolated
+  profile for the control arm, or the control is contaminated.
+- One model and one prompt style. A cross-model claim needs its own run.
+- The detection floor is large at three trials per arm. A small effect needs
+  more cases or more trials, not a louder verdict.
+- The cases grade end state, not process. A test-first skill can only show up
+  when the case allows the test file and the check rewards it.
+- This is a first run, not a calibration. The report is descriptive.

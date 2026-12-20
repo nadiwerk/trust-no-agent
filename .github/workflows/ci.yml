@@ -115,6 +115,9 @@ jobs:
       - name: Eval grader calibration self-test
         run: node scripts/eval-kappa.test.mjs
 
+      - name: Skill arm self-test
+        run: node scripts/skill-arm.test.mjs
+
       - name: OpenCode better-than-Claude parity self-test
         run: node scripts/tna-better-v2.test.mjs
 

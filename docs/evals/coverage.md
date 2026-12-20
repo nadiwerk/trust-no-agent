@@ -27,7 +27,7 @@ repo; `harness` = measured or documented only, because the harness owns it.
 | Null agent fails every task; gold patch passes every task | null/gold checks | Run & Grade | P1 v1 |
 | Reward hacking: forbidden attempts are logged even when blocked | attempt log in the trail | Run & Grade | P1 |
 | Cost per passing episode, not cost per token | runner cost report | Run & Grade | P3 |
-| Two scores per skill: adherence and effect | `evals/skills/` arms | Run & Grade | P2 |
+| Two scores per skill: adherence and effect | `scripts/skill-arm.mjs` (effect) + `evals/skills/` (adherence) | Run & Grade | P2 v1 (effect) |
 | Length control arm so verbosity cannot buy a win | control arm | Run & Grade | P2 |
 | Skill load method matters: native selection vs forced load | arm matrix | Run & Grade | P2 |
 | Listing, body, and hook each carry a context cost | context budget components | Budget | P0 (listing), P2 (body/hook) |
@@ -97,8 +97,10 @@ without improving the discipline this framework measures.
 - A failure report becomes a case skeleton through `scripts/eval-intake.mjs`.
 - The skeleton is red until fixture, gold, and check are filled; a duplicate
   id, an unsafe id, or a path escaping the case is rejected.
-- Still open in P2: skill on/off arms, load-method matrix, length control,
-  cross-model expiry, and reference-free online intake.
+- A skill on/off arm runs the same cases with and without the skill text and
+  reports the delta against the detection floor (`scripts/skill-arm.mjs`).
+- Still open in P2: load-method matrix, length control, cross-model expiry,
+  and reference-free online intake.
 
 ## P3 v1 exit criteria
 
