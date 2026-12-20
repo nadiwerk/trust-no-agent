@@ -155,6 +155,20 @@ test('a verdict that contradicts its counts is rejected', () => {
   assert.match(result.failures.join('\n'), /verdict contradicts/);
 });
 
+test('evidence classification separates priced lifts from unmeasured claims', () => {
+  const root = casesRoot({ alpha: 1 });
+  const lift = (overrides = {}) => record({ verdict: 'treatment-better',
+    cases: { alpha: { version: 1, control: 0, treatment: 3, runs: 3 } }, ...overrides });
+  const priced = lift({ model: 'm1', cost: { control: { runs: 3, known: 3, tokens: 3000 },
+    treatment: { runs: 3, known: 3, tokens: 9000 } } });
+  const result = checkRecords([lift(), priced], { casesRoot: root, today: TODAY });
+  assert.equal(result.evidence.labeled, 1);
+  assert.equal(result.evidence.fullyPriced, 1);
+  assert.deepEqual(result.evidence.liftClaims, [
+    { skill: 'expect-fail', date: TODAY, labeled: false, priced: false, efficiencyClaim: false },
+    { skill: 'expect-fail', date: TODAY, labeled: true, priced: true, efficiencyClaim: true }]);
+});
+
 test('a malformed record is a failure, never a silent skip', () => {
   assert.throws(() => validateRecord({}), /date must be/);
   const root = casesRoot({ alpha: 1 });

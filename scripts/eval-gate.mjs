@@ -2,15 +2,10 @@
 /**
  * Eval results ledger and gate.
  *
- * A result is evidence only when it names the case versions it measured. A
- * record against an older version is stale, never a pass. The gate blocks on
- * two consecutive clear losses and on a must-pass case with no current
- * evidence. Live runs stay manual; this script judges the records they leave.
- *
- * CLI:
- *   node scripts/eval-gate.mjs --record arm.json --agent '<label>'
- *   node scripts/eval-gate.mjs --check
- *   node scripts/eval-gate.mjs --check --json
+ * A result is evidence only when it names the case versions it measured;
+ * stale records never pass. Blocks on two consecutive clear losses and on a
+ * must-pass case with no current evidence. Live runs stay manual.
+ * CLI usage: run with --help.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -378,17 +373,24 @@ export function checkRecords(records, options = {}) {
     const strong = valid.filter((record) => record.model && strongModels.has(record.model));
     if (strong.length === 0) warnings.push('strong-tier gap: no current record runs on a strong-tier model');
   }
-  for (const record of valid) {
-    if (record.verdict !== 'treatment-better') continue;
-    const priced = record.cost
-      && record.cost.control.known === record.cost.control.runs
-      && record.cost.treatment.known === record.cost.treatment.runs;
-    if (!priced) warnings.push(`cost gap: ${record.skill} ${record.date} claims a lift without token cost for every run`);
+  // An efficiency claim needs attribution plus a full per-run price;
+  // unlabeled or unpriced lifts stay quality-direction-only.
+  const fullyPriced = (record) => Boolean(record.cost) && record.cost.control.known === record.cost.control.runs
+    && record.cost.treatment.known === record.cost.treatment.runs;
+  const liftClaims = valid.filter((record) => record.verdict === 'treatment-better').map((record) => {
+      const labeled = Boolean(record.model);
+      const priced = fullyPriced(record);
+      return { skill: record.skill, date: record.date, labeled, priced, efficiencyClaim: labeled && priced };
+    });
+  for (const claim of liftClaims) {
+    if (!claim.priced) warnings.push(`cost gap: ${claim.skill} ${claim.date} claims a lift without token cost for every run`);
   }
+  const evidence = { labeled: valid.filter((record) => record.model).length,
+    fullyPriced: valid.filter(fullyPriced).length, liftClaims };
 
   failures.push(...retireFailures(valid, options));
 
-  return { failures, warnings, stale, checked: valid.length };
+  return { failures, warnings, stale, checked: valid.length, evidence };
 }
 
 function readJsonIfPresent(path) {
@@ -473,6 +475,7 @@ function main(argv) {
   if (options.json) {
     console.log(JSON.stringify(result, null, 2));
   } else {
+    console.log(`EVIDENCE: ${result.evidence.labeled} labeled, ${result.evidence.fullyPriced} fully priced, ${result.evidence.liftClaims.filter((c) => !c.efficiencyClaim).length} lift claim(s) without attribution or price - quality direction only`);
     for (const line of result.stale) console.log(`STALE: ${line}`);
     for (const line of result.warnings ?? []) console.log(`WARN: ${line}`);
     if (result.failures.length === 0) {
