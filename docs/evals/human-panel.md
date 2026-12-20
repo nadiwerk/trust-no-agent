@@ -23,6 +23,14 @@ self-consistency check, not a panel.
 
 ## Protocol
 
+Keep `skill-arm --episodes DIR` output private. These are experimental
+fixtures, not panel samples. The adjacent `DIR-manifest.json` identifies
+the arms. Even without that key, replies, action logs and workspace files
+may contain identifiers or harness metadata. Review before sharing.
+Use a fresh directory per run. The CLI reserves the adjacent manifest before
+starting either arm. An existing manifest (even an empty one from an interrupted
+run) stops the command with EEXIST; choose another directory.
+
 1. Draw ≥ 30 samples from real sessions, blind to outcome — not from arm results,
    which would bias toward the successes the eval already measures.
 2. Copy the sample ids to `sample-ids.txt` and run `--template` twice. Rater A and
@@ -40,6 +48,17 @@ declared-labels result, not independence. Until two raters exist, the evidence
 register keeps this row open and no claim in `docs/evals/` leans on it.
 
 ## Where this shows up
+
+For a separate Droid fixture smoke test, run from the repository root:
+
+```sh
+node scripts/skill-arm.mjs --case fix-sum --trials 1 --json --agent 'cd "$TNA_WORKSPACE/.." && droid {skill} exec --model gpt-6.3-astra --auto low --require-folder-trust --no-cloud-sync --only-tools Read,ApplyPatch "Project root is the current directory. Keep all trust-no-agent records in .trust/ at project root, never under workspace/. Task files are under workspace/; prefix task paths with workspace/. $TNA_PROMPT" && test -f .trust/tna-enforcement-alive.json'
+```
+
+Inspect both result rows, not just the exit code (both arms can fail equally).
+The parent holds hook records; the grader still checks every workspace change.
+This is a prompt convention, not a sandbox. The beacon checks hook activity,
+not model identity. This pilot supplies neither panel samples nor model pricing.
 
 - `docs/evals/coverage.md` — the row, its status, and what it would change.
 - `docs/evals/agentic-v1.md` — what the scripted grader can and cannot claim.

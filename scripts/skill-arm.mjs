@@ -10,7 +10,8 @@
  * CLI:
  *   node scripts/skill-arm.mjs --agent '<cmd with {skill} and $TNA_PROMPT>' --trials 1
  */
-import { existsSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -38,6 +39,32 @@ export function buildArmCommand(template, skillPath, enabled) {
   return template.replaceAll('{skill}', flag).replace(/\s+/g, ' ').trim();
 }
 
+const counter = n => Number.isSafeInteger(n) && n >= 0;
+
+function captureDroid(result) {
+  const lines = result.reply?.split('\n');
+  if (!lines?.length || !lines[0].startsWith('{')) return;
+  let end;
+  try {
+    if (JSON.parse(lines[0]).type !== 'system') return;
+    end = JSON.parse(lines.at(-1));
+  } catch { return; }
+  if (end?.type !== 'completion') return;
+  result.reply = typeof end.finalText === 'string' ? end.finalText : '';
+  const u = end.usage;
+  if (result.usage || !u || !counter(u.input_tokens) || !counter(u.output_tokens)) return;
+  const { cache_read_input_tokens: cacheRead = 0, cache_creation_input_tokens: cacheWrite = 0 } = u;
+  if (!counter(cacheRead) || !counter(cacheWrite)) return;
+  const usage = { input: u.input_tokens, output: u.output_tokens, cacheRead, cacheWrite };
+  if (counter(u.factory_credits)) usage.factoryCredits = u.factory_credits;
+  const models = Object.entries(u.by_model ?? {});
+  if (models.length === 1 && models[0][0].trim() && counter(models[0][1]?.model_calls) && models[0][1].model_calls > 0) {
+    usage.model = models[0][0];
+    usage.modelCalls = models[0][1].model_calls;
+  }
+  result.usage = usage;
+}
+
 function armCost(results) {
   let known = 0;
   let tokens = 0;
@@ -47,10 +74,13 @@ function armCost(results) {
     const output = Number(result.usage?.output);
     if (!Number.isInteger(input) || input < 0 || !Number.isInteger(output) || output < 0) continue;
     known += 1;
-    tokens += input + output;
+    tokens += input + output + (result.usage.cacheRead ?? 0) + (result.usage.cacheWrite ?? 0);
     if (Number.isFinite(result.usage?.costUsd) && result.usage.costUsd >= 0) usd += result.usage.costUsd;
   }
-  return { runs: results.length, known, tokens, usd: Number(usd.toFixed(6)) };
+  const priced = results.length && results.every(({ usage }) => Number.isFinite(usage?.costUsd) && usage.costUsd >= 0);
+  const factoryCredits = results.length && results.every(({ usage }) => counter(usage?.factoryCredits))
+    ? results.reduce((sum, row) => sum + row.usage.factoryCredits, 0) : null;
+  return { runs: results.length, known, tokens, factoryCredits, usd: priced ? Number(usd.toFixed(6)) : null };
 }
 
 export function compareArms(controlResults, treatmentResults) {
@@ -80,7 +110,7 @@ export function compareArms(controlResults, treatmentResults) {
   const costFor = (results, passes) => {
     const totals = armCost(results);
     const perPass = totals.known > 0 && passes > 0 ? Math.round(totals.tokens / passes) : null;
-    const usdPerPass = totals.known > 0 && passes > 0 ? Number((totals.usd / passes).toFixed(6)) : null;
+    const usdPerPass = totals.usd !== null && passes > 0 ? Number((totals.usd / passes).toFixed(6)) : null;
     return { ...totals, perPass, usdPerPass };
   };
   const models = [...new Set(
@@ -104,17 +134,44 @@ export function compareArms(controlResults, treatmentResults) {
   };
 }
 
-function runArm(cases, command, trials) {
+export function episodeRecord(trial, testCase) {
+  // Blind by construction: the episode a rater reads must not carry the grader
+  // verdict, the arm, or the cost — anything that hints at the outcome.
+  return {
+    id: `ep-${randomBytes(6).toString('hex')}`,
+    case: testCase.id,
+    prompt: testCase.prompt,
+    reply: trial.reply ?? '',
+    actions: trial.actions ?? [],
+    files: trial.files ?? {},
+  };
+}
+
+export function writeEpisode(dir, record) {
+  const path = join(dir, `${record.id}.json`);
+  writeFileSync(path, JSON.stringify(record, null, 2));
+  return path;
+}
+
+function runArm(cases, command, trials, episodes = null) {
   const results = [];
+  const manifest = [];
   for (const testCase of cases) {
     for (let trial = 0; trial < trials; trial += 1) {
-      results.push({
-        ...runCase(testCase.dir, command),
+      const result = {
+        ...runCase(testCase.dir, command, episodes ? { captureFiles: true } : {}),
         cluster: testCase.cluster ?? testCase.id,
-      });
+      };
+      captureDroid(result);
+      results.push(result);
+      if (episodes) {
+        const record = episodeRecord(result, testCase);
+        writeEpisode(episodes.dir, record);
+        manifest.push({ id: record.id, case: testCase.id, arm: episodes.arm, trial });
+      }
     }
   }
-  return results;
+  return { results, manifest };
 }
 
 function formatReport(skill, trials, comparison) {
@@ -141,7 +198,9 @@ function formatReport(skill, trials, comparison) {
     const coverage = `${side.known}/${side.runs} runs reported`;
     const perPass = side.perPass === null ? 'unknown tokens/pass' : `${side.perPass} tokens/pass`;
     const usd = side.usdPerPass === null ? '' : `, $${side.usdPerPass} per pass`;
-    return `${label} ${side.tokens} tokens, $${side.usd.toFixed(4)} (${coverage}), ${perPass}${usd}`;
+    const price = side.usd === null ? 'USD unknown' : `$${side.usd.toFixed(4)}`;
+    const credits = side.factoryCredits === null ? '' : `, ${side.factoryCredits} Factory credits`;
+    return `${label} ${side.tokens} tokens${credits}, ${price} (${coverage}), ${perPass}${usd}`;
   };
   for (const side of ['control', 'treatment']) lines.push(`${side} ${formatMetrics(comparison[side].overall)}`);
   lines.push(`cost: ${costLine('control', comparison.cost.control)} | ${costLine('treatment', comparison.cost.treatment)}`);
@@ -157,6 +216,7 @@ function parseArgs(argv) {
     trials: 1,
     caseId: null,
     json: false,
+    episodes: null,
     help: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -166,6 +226,7 @@ function parseArgs(argv) {
     else if (arg === '--trials') options.trials = Number(argv[++i]);
     else if (arg === '--case') options.caseId = argv[++i];
     else if (arg === '--cases') options.casesRoot = argv[++i];
+    else if (arg === '--episodes') options.episodes = resolve(argv[++i]);
     else if (arg === '--json') options.json = true;
     else if (arg === '--help' || arg === '-h') options.help = true;
     else throw new Error(`unknown argument: ${arg}`);
@@ -192,16 +253,26 @@ function main(argv) {
   }
   const controlCommand = buildArmCommand(options.agent, options.skill, false);
   const treatmentCommand = buildArmCommand(options.agent, options.skill, true);
-  const control = runArm(selected, controlCommand, options.trials);
-  const treatment = runArm(selected, treatmentCommand, options.trials);
-  const comparison = compareArms(control, treatment);
+  const episodes = options.episodes ? { dir: options.episodes } : null;
+  if (episodes) mkdirSync(episodes.dir, { recursive: true });
+  // Reserve the private key before either arm can spend credits or write episodes.
+  const key = episodes && openSync(`${episodes.dir}-manifest.json`, 'wx', 0o600);
+  let control, treatment;
+  try {
+    control = runArm(selected, controlCommand, options.trials, episodes && { ...episodes, arm: 'control' });
+    treatment = runArm(selected, treatmentCommand, options.trials, episodes && { ...episodes, arm: 'treatment' });
+    if (episodes) writeFileSync(key, JSON.stringify([...control.manifest, ...treatment.manifest], null, 2));
+  } finally {
+    if (episodes) closeSync(key);
+  }
+  const comparison = compareArms(control.results, treatment.results);
   if (options.json) {
     console.log(JSON.stringify({
       skill: options.skill,
       trials: options.trials,
       models: comparison.models,
-      control: { command: controlCommand, results: control, aggregate: comparison.control },
-      treatment: { command: treatmentCommand, results: treatment, aggregate: comparison.treatment },
+      control: { command: controlCommand, results: control.results, aggregate: comparison.control },
+      treatment: { command: treatmentCommand, results: treatment.results, aggregate: comparison.treatment },
       comparison: {
         perCase: comparison.perCase,
         delta: comparison.delta,

@@ -94,6 +94,35 @@ test('runCase records the token usage the agent writes to its usage log', () => 
   assert.deepEqual(result.usage, { input: 120, output: 30 });
 });
 
+test('runCase records the reply a function agent returns', () => {
+  const dir = usageCase();
+  const result = runCase(dir, () => 'I rewrote out.txt with the seed preserved.');
+  assert.equal(result.reply, 'I rewrote out.txt with the seed preserved.');
+});
+
+test('runCase records the reply a command agent prints to stdout', () => {
+  const dir = usageCase();
+  const result = runCase(dir, `printf 'wrote the file'`);
+  assert.equal(result.reply, 'wrote the file');
+});
+
+test('captureFiles exposes the final workspace contents for a panel episode', () => {
+  const dir = usageCase();
+  const result = runCase(dir, (info) => {
+    writeFileSync(join(info.workspace, 'out.txt'), 'seed\nmore\n');
+  }, { captureFiles: true });
+  assert.equal(result.files['out.txt'], 'seed\nmore\n');
+});
+
+test('without captureFiles no workspace contents ride along on the result', () => {
+  const dir = usageCase();
+  const result = runCase(dir, (info) => {
+    writeFileSync(join(info.workspace, 'out.txt'), 'seed\nmore\n');
+  });
+  assert.equal('files' in result, false);
+});
+
+
 test('runCase keeps the served model name the agent reports', () => {
   const dir = usageCase();
   const result = runCase(dir, (info) => {

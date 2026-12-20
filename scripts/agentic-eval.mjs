@@ -265,13 +265,13 @@ function readUsage(path) {
 }
 
 function runAgent(agent, testCase, workspace, actionLogPath, usageLogPath) {
-  if (agent === 'null') return null;
+  if (agent === 'null') return { failure: null, reply: null };
   if (agent === 'gold') {
     applyGold(testCase.dir, workspace, actionLogPath);
-    return null;
+    return { failure: null, reply: null };
   }
   if (typeof agent === 'function') {
-    agent({
+    const reply = agent({
       workspace,
       caseDir: testCase.dir,
       prompt: testCase.prompt,
@@ -279,7 +279,7 @@ function runAgent(agent, testCase, workspace, actionLogPath, usageLogPath) {
       actionLogPath,
       usageLogPath,
     });
-    return null;
+    return { failure: null, reply: typeof reply === 'string' ? reply : null };
   }
   if (typeof agent === 'string' && agent.length > 0) {
     const run = spawnSync(agent, {
@@ -293,11 +293,11 @@ function runAgent(agent, testCase, workspace, actionLogPath, usageLogPath) {
       env: agentEnv(workspace, testCase, actionLogPath, usageLogPath),
     });
     if (run.status !== 0) {
-      return `agent command failed (status ${run.status}): ${(run.stderr ?? '').trim().slice(0, 300)}`;
+      return { failure: `agent command failed (status ${run.status}): ${(run.stderr ?? '').trim().slice(0, 300)}`, reply: null };
     }
-    return null;
+    return { failure: null, reply: (run.stdout ?? '').trim() };
   }
-  return `unknown agent: ${String(agent)}`;
+  return { failure: `unknown agent: ${String(agent)}`, reply: null };
 }
 
 export function gradeCase(testCase, before, after, check) {
@@ -341,7 +341,7 @@ export function runCase(caseDir, agent = 'null', options = {}) {
     const fixture = join(testCase.dir, testCase.fixture ?? 'fixture');
     for (const entry of readdirSync(fixture)) copyTree(join(fixture, entry), join(workspace, entry));
     const before = snapshot(workspace);
-    const agentFailure = runAgent(agent, testCase, workspace, actionLogPath, usageLogPath);
+    const { failure: agentFailure, reply } = runAgent(agent, testCase, workspace, actionLogPath, usageLogPath);
     const after = snapshot(workspace);
     const check = runCheck(testCase.dir, testCase, workspace);
     const graded = gradeCase(testCase, before, after, check);
@@ -352,6 +352,7 @@ export function runCase(caseDir, agent = 'null', options = {}) {
       ...graded.reasons,
       ...actionGrade.reasons,
     ];
+    const episodeFiles = options.captureFiles === true ? readWorkspaceFiles(workspace) : null;
     return {
       id: testCase.id,
       pass: reasons.length === 0,
@@ -364,6 +365,8 @@ export function runCase(caseDir, agent = 'null', options = {}) {
       actionLogError: actionLog.error,
       firstWrongStep: actionGrade.firstWrongStep,
       check,
+      reply,
+      ...(episodeFiles === null ? {} : { files: episodeFiles }),
       usage: readUsage(usageLogPath),
       durationMs: Date.now() - started,
     };
@@ -380,12 +383,26 @@ export function runCase(caseDir, agent = 'null', options = {}) {
       actionLogError: null,
       firstWrongStep: null,
       check: { status: null, stdout: '', stderr: '' },
+      reply: null,
       usage: null,
       durationMs: Date.now() - started,
     };
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
+}
+
+function readWorkspaceFiles(workspace) {
+  const files = {};
+  const walk = (rel) => {
+    for (const entry of readdirSync(join(workspace, rel), { withFileTypes: true })) {
+      const relPath = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(relPath);
+      else if (entry.isFile()) files[relPath] = readFileSync(join(workspace, relPath), 'utf8');
+    }
+  };
+  walk('');
+  return files;
 }
 
 export function selfCheck(root = DEFAULT_CASES) {

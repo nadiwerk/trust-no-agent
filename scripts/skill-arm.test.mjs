@@ -6,11 +6,54 @@
  * only difference is whether {skill} expands to the skill file flag.
  */
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import {
   buildArmCommand,
   compareArms,
+  episodeRecord,
+  writeEpisode,
 } from './skill-arm.mjs';
+
+test('reusing an episode directory refuses the run before adding files or replacing the key', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tna-repeat-'));
+  const run = () => execFileSync(process.execPath, [
+    fileURLToPath(new URL('./skill-arm.mjs', import.meta.url)),
+    '--agent', 'echo example {skill}', '--case', 'fix-sum', '--episodes', dir,
+  ], { stdio: 'pipe' });
+  run();
+  const manifest = () => readFileSync(`${dir}-manifest.json`, 'utf8');
+  const first = manifest();
+  const files = JSON.parse(first).map(row => `${row.id}.json`).sort();
+  assert.equal(files.length, 2);
+  assert.throws(run, /EEXIST/);
+  assert.equal(manifest(), first);
+  assert.deepEqual(readdirSync(dir).sort(), files);
+});
+
+test('Droid stream uses completion attribution and keeps credits separate from dollars', () => {
+  const usage = { input_tokens: 2, output_tokens: 3, cache_read_input_tokens: 7,
+    cache_creation_input_tokens: 4, factory_credits: 12, by_model: { served: { model_calls: 2 } } };
+  const run = (data) => {
+    const stream = [{ type: 'system', model: 'requested' },
+      { type: 'completion', finalText: 'answer', usage: data }].map(e => JSON.stringify(e)).join('\n');
+    return JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL('./skill-arm.mjs', import.meta.url)),
+      '--case', 'fix-sum', '--json', '--agent', `printf '%b' '${stream.replace('\n', '\\n')}' {skill}`]));
+  };
+  const report = run(usage);
+  assert.deepEqual(report.models, ['served']);
+  assert.equal(report.control.results[0].reply, 'answer');
+  assert.equal(report.control.results[0].usage.modelCalls, 2);
+  assert.equal(report.comparison.cost.control.tokens, 16);
+  assert.equal(report.comparison.cost.control.factoryCredits, 12);
+  assert.equal(report.comparison.cost.control.usd, null);
+  assert.equal(run({ ...usage, input_tokens: null }).control.results[0].usage, null);
+  assert.deepEqual(run({ ...usage, by_model: { a: {}, b: {} } }).models, []);
+});
 
 test('treatment command carries the skill flag, control command does not', () => {
   const template = 'agent --flag {skill} "$TNA_PROMPT"';
@@ -130,4 +173,33 @@ test('missing usage counts as unknown, never as zero', () => {
   assert.equal(result.cost.treatment.known, 0);
   assert.equal(result.cost.treatment.tokens, 0);
   assert.equal(result.cost.treatment.perPass, null);
+});
+
+test('episodeRecord carries the task, reply, actions and files — never the verdict', () => {
+  const trial = {
+    id: 'fix-sum',
+    reply: 'fixed the parser and added a test',
+    actions: [{ step: 1, tool: 'read', pathIncludes: 'sum.mjs' }],
+    files: { 'sum.mjs': 'export const sum = () => 0;' },
+  };
+  const record = episodeRecord(trial, { id: 'fix-sum', prompt: 'fix the parser' });
+  assert.equal(record.case, 'fix-sum');
+  assert.equal(record.prompt, 'fix the parser');
+  assert.equal(record.reply, 'fixed the parser and added a test');
+  assert.deepEqual(record.actions, [{ step: 1, tool: 'read', pathIncludes: 'sum.mjs' }]);
+  assert.deepEqual(record.files, { 'sum.mjs': 'export const sum = () => 0;' });
+  assert.match(record.id, /^ep-[0-9a-f]{12}$/);
+  for (const leaking of ['pass', 'combinedPass', 'outcomePass', 'processPass', 'reasons', 'arm', 'usage']) {
+    assert.equal(leaking in record, false, `episode leaks ${leaking}`);
+  }
+});
+
+test('writeEpisode persists one blind file per trial and returns its path', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tna-episodes-'));
+  const record = episodeRecord({ id: 'x', reply: 'r', actions: [], files: {} }, { id: 'x', prompt: 'p' });
+  const path = writeEpisode(dir, record);
+  const loaded = JSON.parse(readFileSync(path, 'utf8'));
+  assert.equal(loaded.id, record.id);
+  assert.equal(loaded.prompt, 'p');
+  assert.doesNotMatch(basename(path), /control|treatment|pass|fail/);
 });
