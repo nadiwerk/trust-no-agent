@@ -70,9 +70,8 @@ function readJson(path, fallback) {
   try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return fallback; }
 }
 
-function main() {
+function roastFirstDenial(payload) {
   try {
-    const payload = JSON.parse(readFileSync(0, 'utf8'));
     const command = String(payload?.tool_input?.command ?? payload?.args?.command ?? '');
     if (!/\bgit\s+(?:-[a-zA-Z]\S*\s+)*commit\b/.test(command)) return;
 
@@ -99,23 +98,24 @@ function main() {
     mkdirSync(join(cwd, '.trust'), { recursive: true });
     writeFileSync(statePath, JSON.stringify(state, null, 2));
 
-    process.stdout.write(JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: 'PreToolUse',
-        permissionDecision: 'deny',
-        permissionDecisionReason:
-          `roast-first: this commit touches measured churn sources (${matched.slice(0, 3).join(', ')}` +
-          `${matched.length > 3 ? ` +${matched.length - 3} more` : ''}) — run the review skill ` +
-          '(`roast-my-code`) BEFORE committing, not after. Audit-measured: 5/7 non-fix commits ' +
-          'were followed by a fix within 72h because review ran post-commit. An identical retry ' +
-          'is allowed — whether you reviewed is your accountability.',
-      },
-    }));
+    return `roast-first: this commit touches measured churn sources (${matched.slice(0, 3).join(', ')}` +
+      `${matched.length > 3 ? ` +${matched.length - 3} more` : ''}) — run the review skill ` +
+      '(`roast-my-code`) BEFORE committing, not after. Audit-measured: 5/7 non-fix commits ' +
+      'were followed by a fix within 72h because review ran post-commit. An identical retry ' +
+      'is allowed — whether you reviewed is your accountability.';
   } catch {
     // fail-open: malformed payload, fs errors — never wedge the commit
   }
 }
 
+export function runRoastFirst(payload) {
+  const reason = roastFirstDenial(payload);
+  if (reason) process.stdout.write(JSON.stringify({ hookSpecificOutput: {
+    hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason,
+  } }));
+  return Boolean(reason);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main();
+  runRoastFirst(readJson(0, null));
 }

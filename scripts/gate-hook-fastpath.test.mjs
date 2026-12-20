@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { IRREVERSIBLE_PATTERNS, matchesAnyCommand } from './action-gate.mjs';
 import { mayGatePreTool } from './gate-fastpath.mjs';
@@ -28,6 +28,15 @@ import { TAXONOMY_CORPUS, TAXONOMY_TOOL_CASES } from './test-fixtures/action-cor
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HOOK = join(HERE, 'gate-hook.mjs');
+
+test('Droid reads use two processes without dropping either gate', () => {
+  const manifest = JSON.parse(readFileSync(join(HERE, '../plugin/hooks/droid.hooks.json'), 'utf8'));
+  const commands = (event) => manifest[event].filter(rule => new RegExp(rule.matcher ?? '').test('Read'))
+    .flatMap(rule => rule.hooks.map(h => h.command));
+  assert.equal(commands('PreToolUse').length + commands('PostToolUse').length, 2);
+  assert.match(commands('PreToolUse')[0], /gate-hook\.mjs" --roast-first$/);
+  assert.match(commands('PostToolUse')[0], /gate-hook\.mjs/);
+});
 
 const pre = (toolInput, tool = 'exec') => mayGatePreTool({
   hook_event_name: 'PreToolUse',

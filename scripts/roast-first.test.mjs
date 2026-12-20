@@ -82,6 +82,17 @@ check('B2 different filesets differ', fingerprint(['a.ts']) !== fingerprint(['b.
     outerStaged.stdout.slice(0, 200));
   check('D0b fixture git commands use the fixture index', existsSync(join(dir, '.git', 'index')));
 
+  const combined = () => spawnSync(process.execPath, [join(process.cwd(), 'plugin/scripts/gate-hook.mjs'), '--roast-first'], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Execute',
+      cwd: dir, tool_input: { command: 'git commit -m x' } }),
+    env: hookEnv, encoding: 'utf8',
+  });
+  const first = JSON.parse(combined().stdout || '{}').hookSpecificOutput;
+  check('Droid keeps the review denial', first?.permissionDecision === 'deny' && /roast-first: this commit touches measured churn sources/.test(first.permissionDecisionReason));
+  const retry = JSON.parse(combined().stdout || '{}').hookSpecificOutput;
+  check('Droid still requires approval on retry', retry?.permissionDecision === 'deny' && /sign-off/.test(retry.permissionDecisionReason));
+  writeFileSync(join(dir, '.trust', 'roast-first-state.json'), '{}');
+
   const run = () => spawnSync('node', [join(process.cwd(), 'scripts', 'roast-first.mjs')], {
     input: JSON.stringify({ hookEventName: 'PreToolUse', tool_name: 'exec',
       cwd: dir, tool_input: { command: 'git commit -m x' } }),

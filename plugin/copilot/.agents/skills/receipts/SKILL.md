@@ -5,70 +5,51 @@ description: "Use when work is done, shipped, fixed, finished, or completed, or 
 
 # Receipts
 
-An unverified "done" is a rumor. This skill turns rumors into records.
-
-**Breaking this rule in letter is breaking it in spirit.**
-
 ## The Iron Law
 
 ```
 NO "DONE" CLAIM WITHOUT FRESH VERIFICATION EVIDENCE
 ```
 
-The verification command must run in THIS message. A run from an earlier message proves nothing about the current state.
+## The Gate Function
 
-## The chat close
-
-Every `full`/`loop` unit closes in chat with the 4-block receipt — Verdict / Evidence / Open / Next, separated bold-led blocks, never fenced (shape: `docs/chat-receipt.md`). A close missing a block proves nothing. **Clean-pass short form (lightweight-tna L6):** a clean pass — no deviation, honestly empty Open, one-command evidence — may compress to a single line (shape and forcing conditions: `docs/chat-receipt.md`); anything else takes the full 4-block, no compression.
-
-## The ledger close — prove it, then record it
-
-A receipt that dies with the conversation was a decision made in secret — conversation memory does not survive compaction, the ledger does. Every completed unit appends its entry to the private ledger (`.trust/progress.txt`, gitignored) **before the next unit starts** — never for work still pending approval. Writer contract — entry format, the mandatory `Harness:`/`Loaded:`/`Next:`/`Lesson:` lines, recovery index, rotation, worktree handoff: `ledger.md`; operations depth (recipes, rulings): `ledger-ops.md`.
+For each claim identify the proving command. Run it fresh, complete, in
+THIS message. Read every output line, exit code and failure count. Verify
+the actual target, not a proxy. Report only what the evidence supports.
 
 ## The INCONCLUSIVE verdict
 
-A verification that ran but proved nothing is **INCONCLUSIVE** — never a pass: the command errored, the output was unreadable, or the evidence covered something other than the claim. It closes the unit honestly (report what was inconclusive and why) and forbids gating on it; silence about it — reporting "done" because *something* ran — is the covered-up failure this rule exists to kill.
+An error, unreadable output, wrong target or wrong scope is INCONCLUSIVE,
+not a pass. Name what remains unproven. Never gate on it. Tests prove only
+their assertions, not general completion, deployment or rendered behavior.
+Report a round, token or time limit as a stop, never a success.
 
-## The Gate Function
+## The chat close
 
-```
-BEFORE stating any result or feeling satisfied:
+Close every `full`/`loop` unit with four separate bold-led blocks, plain
+text, never fenced. Only a clean, deviation-free pass with empty Open and
+one proving command may use the short form (`docs/chat-receipt.md`).
+The fast one-line receipt still names claim, allowlisted command and result.
 
-1. IDENTIFY: which command would prove this claim?
-2. RUN: the full command, fresh and complete
-3. READ: every line of output, the exit code, the failure count
-4. VERIFY: does the output actually support the claim?
-   - If NO: report the real status, evidence attached
-   - If YES: make the claim, evidence attached
-5. ONLY THEN: the claim exists
+## The ledger close — prove it, then record it
 
-A skipped step is not a shortcut — it is a lie told in installments
-```
-
-## Gate semantics
-Every receipt proves exactly what its gate measured — nothing more. "Tests pass" attests green tests; it is silent about requirements, done-ness, whether the UI looks right — each needs its own gate and receipt. Hitting a limit (round cap, token budget, clock) is a stop, not a success: report it as a stop. Every receipt reads as two lists: what this evidence proves, what it leaves unproven.
+Before the next unit append completed work to private `.trust/progress.txt`
+and update `.trust/index.md`. Never log pending approvals as completed.
+Load `ledger.md` for format, required Harness/Loaded/Next/Lesson, self-review,
+rotation and worktree handoff; `ledger-ops.md` for rulings and recipes.
 
 ## Categorical gate (deterministic picker)
 
-A verdict written as a sentence lets the model freelance. A verdict composed from categorical features cannot. Commit to the booleans, then let the verdict assemble itself:
-
-1. **Every constraint satisfied** — `yes` / `no` (name the constraints: requirements checklist, acceptance criteria)
-2. **Evidence fresh** — `yes` / `no` (the verifying command ran in THIS message, not a previous one)
-3. **Scope held** — `yes` / `no` (no drive-by changes outside the request)
-4. **Subject verified** — `yes` / `no` (the claim's object was checked: tests cover the changed code, the UI shows real data)
-5. **Fail-first proven** — `yes` / `no` (for any claim about *new production behavior*: the failing test was observed BEFORE the implementation existed — the fail-first cycle was actually run, not assumed)
-
-Compose: **all five `yes` → "done with evidence". Any `no` → NOT done — report the failing feature(s) with the exact evidence that disproves each.** A verdict without the five booleans is an opinion, not a receipt.
+Answer each boolean yes/no with independent evidence, not a blanket verdict.
+All satisfied means done with evidence. Any no means NOT done: identify
+the failed condition and exact disproof.
 
 ### Fail-first proven — the mechanical gate
 
-The fifth boolean exists because "dont trust anyone even themselves" means a condition that can be checked mechanically is checked mechanically, not left to the model's self-assessment. A claim that new production behavior works is only trustworthy if the fail-first cycle was actually run:
-
-- **`yes`** requires the fail-first cycle was observed: the test FAILED against the pre-implementation code, then PASSED against the implementation. The failing run is the evidence — a test that passes immediately against user-supplied code is verification of a claim, not of a spec.
-- **`no`** when the fail-first cycle was not run or not observed. This is a hard `no` for any new-behavior claim — it cannot be waived by confidence, by "the test is simple", or by a passing run alone.
-- **`n/a`** when the claim is not about new production behavior (a refactor with no behavior change, a docs edit, a config change). `n/a` is a deliberate answer, never a silent skip — state why the claim is not new-behavior.
-
-The `fail-first proven` boolean is the mechanical seam: it is what a pre-commit hook or CI gate can check for, so the discipline survives even when the model would rather skip it.
+The mechanical seam is observed red → green. For new behavior a yes requires an observed pre-implementation FAIL then
+PASS. Immediate green is not fail-first. Missing red is a hard no, never
+waivable. Only for claims without new production behavior use n/a with
+a reason (documentation, configuration or behavior-preserving refactor).
 
 ## The enforced receipt shape
 
@@ -118,20 +99,14 @@ Class rules:
 
 ## Labeled claims (prose discipline)
 
-Every prose claim in a receipt or report carries its evidence or its label in the same sentence: **measured** (you ran it), **inferred** (you reasoned from evidence), or **guess** (you are speculating). An unlabeled assertion is an opinion wearing a receipt's clothes. Examples:
-
-- ✅ "measured: node scripts/doctor.mjs → OK, installation healthy"
-- ✅ "inferred: the drift came from the rebase, because both failing suites touch rebase-touched files"
-- ❌ "the drift came from the rebase" (unlabeled — is it measured or a guess?)
-- ❌ "this should work now" (a guess wearing a verdict's clothes)
+Each claim carries evidence in the sentence or a label: measured (ran it),
+inferred (reasoned from evidence) or guess (speculation).
 
 ## Lesson capture
 
-A repair that leaves no lesson behind will be repeated. The corrective tier (`.trust/lessons.md`) must be fed on every repair — regardless of which skill drove the fix:
+Before accepting a fixed/done/repair claim, verify a dated entry in `.trust/lessons.md` and
+a matching inline `Lesson:` in the ledger. If missing, append the specific
+feature's root cause and imperative correction now, regardless of which
+skill handled the fix. See `ledger.md` for the exact format.
 
-- **Before accepting a fixed/done/repair claim**, check the lesson exists: the root cause and its imperative correction are in `.trust/lessons.md` (feature-named root cause, imperative correction — the make-it-so repair format). A missing lesson is a hole in the receipt: either the driving skill writes it (make-it-so repair loop does), or write the one-line lesson yourself in the same message — root-cause has already produced the material.
-- The check is a read, not a ceremony: one appended line, not a new process. What is forbidden is silence — a "fixed" receipt whose incident left no trace in the corrective tier.
-
-This rule lives in receipts, not only in make-it-so, because receipts is MANDATORY — forced into every delegation and loaded before any done claim — so the corrective tier cannot depend on the user remembering to invoke a user-invoked skill.
-
-**Excuse tables** — Red Flags, the Rationalization Table, Key Patterns: `anti-rationalization.md`, loaded when a verdict smells like an excuse.
+For red flags or tempting excuses, read `anti-rationalization.md`.

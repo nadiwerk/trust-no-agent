@@ -21,6 +21,22 @@ const check = (label, cond, detail = '') => {
   const direct = await import('./skill-matcher.mjs');
   const mod = await import('./mandatory-gate.mjs');
   const match = mod.matchSkillTriggers;
+  const { recommendSkillsForPrompt } = await import('./skill-recommendation.mjs');
+  const setup = (prompt) => recommendSkillsForPrompt(prompt, { roots: ['skills/meta'] }).hits.some(h => h.name === 'setup-tna');
+  for (const prompt of ['trust no agent', 'audit plugin trust-no-agent', 'evaluasi trust no agent', 'jangan install trust no agent',
+    'install node, then audit trust no agent', 'audit trust no agent; install Python', 'pasang node, evaluasi trust no agent',
+    'audit trust-no-agent installation', 'review trust-no-agent setup', 'audit instalasi trust no agent',
+    'install node and audit trust no agent', 'pasang Node dan evaluasi trust-no-agent',
+    'audit the trust-no-agent setup', 'review setup for trust-no-agent', 'install Node for trust-no-agent']) {
+    check(`no onboarding for ${prompt}`, !setup(prompt));
+  }
+  for (const prompt of ['/setup-tna', 'install trust no agent', 'pasang trust-no-agent', 'onboard trust-no-agent here',
+    'fresh-install signature', 'audit Node, then install trust-no-agent', 'install the trust-no-agent plugin',
+    'tolong pasangkan plugin trust no agent', 'setup trust-no-agent', 'set up trust no agent',
+    'audit Node and install trust-no-agent', 'tolong lakukan instalasi trust-no-agent',
+    'install and configure trust-no-agent', 'pasang dan konfigurasi trust no agent']) {
+    check(`preserve onboarding for ${prompt}`, setup(prompt));
+  }
   check('R0 matchSkillTriggers is exported as a function', typeof match === 'function');
   check('R0b mandatory-gate re-exports the skill-matcher seam', match === direct.matchSkillTriggers);
 

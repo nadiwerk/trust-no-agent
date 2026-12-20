@@ -1,9 +1,9 @@
 {
   "limits": {
-    "routerChars": 15319,
+    "routerChars": 9894,
     "skillChars": 1790,
     "floorChars": 1564,
-    "totalChars": 18673
+    "totalChars": 13248
   },
-  "updated": "2026-12-19"
+  "updated": "2026-12-20"
 }

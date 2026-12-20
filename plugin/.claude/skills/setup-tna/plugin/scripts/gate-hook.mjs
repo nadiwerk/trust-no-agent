@@ -1,63 +1,13 @@
 #!/usr/bin/env node
 /**
- * trust-no-agent — Claude Code hook: the router's mechanical boundary.
+ * SessionStart reloads the live router on startup, resume and compaction.
+ * UserPromptSubmit keyword matches are reminders, never proof or vetoes.
+ * Unknown input fails open; a classified PreToolUse denial is emitted as
+ * JSON on stdout at exit 0. PostToolUse records command evidence.
  *
- * Two jobs, both driven by the event Claude Code puts on stdin:
- *
- *   SessionStart → inject the discipline floor (Iron Laws +
- *     the MANDATORY section, derived from the live AGENTS.md so the injected
- *     block cannot drift from the rules it re-injects — the same invariant as
- *     scripts/reinject.mjs in the framework repo). This single event covers
- *     startup, resume, and compaction: both harnesses re-fire SessionStart with
- *     `source: "compact"` after a compaction, and PostCompact cannot carry the
- *     context (see the handler for the measurements).
- *
- *   UserPromptSubmit → classify the prompt against the three MANDATORY domains
- *     with the framework's own classifier (mandatory-gate.mjs) and inject a
- *     LOAD directive when a domain is touched.
- *
- * Contract notes (deliberate, each one load-bearing):
- *
- *   - FAIL-OPEN, ALWAYS. Any error — missing router, missing classifier,
- *     unparsable stdin — exits 0 with no output. A discipline layer that can
- *     break the user's session is worse than no discipline layer, and a hook
- *     that fails loudly on a correct install teaches the user to ignore it.
- *
- *   - A KEYWORD SIGNAL IS NOT PROOF. The classifier is a binary matcher; its
- *     findings are "check whether this rule applies", never "you violated it".
- *     The injected text says so, and nothing here blocks a tool call — an
- *     uncalibrated keyword gate that hard-fails on the word "done" would fire
- *     on "I'm done explaining" (spec §Constraints, and the v0.1.15 lesson).
- *
- *   - THE FLOOR TEXT IS LOADED FROM THE ROUTER, NOT COPIED. If AGENTS.md is
- *     missing, the hook says nothing rather than injecting a stale copy.
- *
- *   - PRETOOL DENY IS THE ONE LOUD ANSWER. PreToolUse on a classified
- *     irreversible action without sign-off + fresh evidence returns a deny
- *     decision on stdout (exit 0) — see denyPreTool for the shape and the live probes
- *     behind it. Everything else about this hook stays fail-open: unparseable
- *     input, unknown shapes, and allowed calls all exit 0 silent. A veto that
- *     fires on hook confusion would teach the user to uninstall it.
- *
- * Usage (this is a hook, not a CLI):
- *   echo '{"hook_event_name":"UserPromptSubmit","prompt":"fix the crash"}' \
- *     | node gate-hook.mjs
- */
-
-/**
- * Imports are DYNAMIC so a broken install is loud instead of silent.
- *
- * Origin 2026-11-03 (audit P0). These were static imports. A missing or broken
- * sibling module — a partial payload, a deleted file, a syntax error next door
- * — made Node exit 1 BEFORE main() ran and printed nothing on stdout, and
- * main()'s own try/catch cannot catch a module-load throw (measured: a copy of
- * this file without its siblings exited 1 with ERR_MODULE_NOT_FOUND). On Claude
- * Code, "exit 1 without valid JSON" is a NON-BLOCKING hook error, so the floor
- * and the veto vanished for the whole session while the session looked normal;
- * `--self-check` lives in this same module and could not report it either.
- * Codex's handling of exit 1 is unverified, which is reason enough not to rely
- * on it. A load failure is now the documented warn-but-allow answer: exit 0
- * with a user-visible `systemMessage` that names the gate as inactive.
+ * Dynamic imports let us warn about incomplete installations: a missing
+ * static dependency would exit before main or --self-check could report
+ * the inactive gate, a non-blocking hook error on Claude Code.
  */
 let readFileSync, existsSync, writeSync, writeFileSync, mkdirSync;
 let dirname, join;
@@ -251,6 +201,16 @@ async function main() {  // Opt-in reporting path: the harness never passes --se
       writeEnforcementBeacon(cwdFor(payload), event, payload);
       if (!consent || consent.components.floor !== false) emit(event, buildSessionStartContext());
     } else if (event === 'PreToolUse') {
+      // Droid shares one process. A review denial must not spend approval;
+      // a broken optional helper must not skip the main gate.
+      if (process.argv.includes('--roast-first') && (payload.tool_input?.command ?? payload.args?.command)) {
+        try {
+          const { runRoastFirst } = await import('./roast-first.mjs');
+          if (runRoastFirst(payload)) return;
+        } catch (error) {
+          process.stderr.write(`[tna] roast-first unavailable: ${error.message}\n`);
+        }
+      }
       // Fast path: mayGatePreTool is a strict superset of the gated-action
       // space, so false proves both verdicts below would be null — skipping
       // the load is the same silent allow, not a shortcut around the gate.

@@ -25,6 +25,13 @@ const check = (label, cond, detail = '') => {
   else { failures++; console.log(`FAIL - ${label}${detail ? ` :: ${detail}` : ''}`); }
 };
 
+const repo = fileURLToPath(new URL('../', import.meta.url));
+const standing = measureContextBudget(repo);
+check('always-on budget <= 3600 estimated tokens', standing.totalChars <= 14400, String(standing.totalChars));
+const mandatory = ['discipline/receipts', 'engineering/root-cause', 'engineering/expect-fail'];
+const chars = mandatory.reduce((n, skill) => n + readFileSync(join(repo, 'skills', skill, 'SKILL.md'), 'utf8').length, 0);
+check('mandatory cores <= 4000 estimated tokens', chars <= 16000, String(chars));
+
 const dir = mkdtempSync(join(tmpdir(), 'tna-context-'));
 try {
   writeFileSync(join(dir, 'AGENTS.md'), '# Router\n\nrouter text here\n');

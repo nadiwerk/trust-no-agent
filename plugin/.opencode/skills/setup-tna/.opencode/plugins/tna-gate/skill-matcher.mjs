@@ -151,12 +151,8 @@ function stemMatchToken(raw) {
 
 function conceptMatchToken(raw) {
   const x = String(raw ?? '').toLowerCase();
-  // Raw form first: the English plural-stripping heuristic cannot tell a
-  // plural from an Indonesian base word that happens to end in 's' — 'tulis'
-  // (write) stemmed to 'tuli' (deaf) and the synonym lookup missed the most
-  // canonical Indonesian phrasing of its own domain. A raw-form hit in the
-  // synonym table is exact knowledge; stemming is the fallback, never the
-  // other way around.
+  // Prefer exact synonyms: English plural stripping turns “tulis” (write)
+  // into “tuli” (deaf) in Indonesian.
   if (MATCH_SYNONYMS.has(x)) return MATCH_SYNONYMS.get(x);
   const stem = stemMatchToken(x);
   return MATCH_SYNONYMS.get(stem) ?? stem;
@@ -310,6 +306,14 @@ export function matchSkillTriggers(text, skills, { cap = 3 } = {}) {
     }
 
     for (const trigger of skill.triggers) {
+      // Brand coverage alone cannot distinguish an installation request from an audit.
+      if (skill.name === 'setup-tna' && /onboard trust-no-agent/i.test(trigger.original) &&
+          !clauseSpans(lower).some(([start, end]) => lower.slice(start, end)
+            .split(/\b(?:and|then|dan|lalu|kemudian)\b(?!\s+(?:configure|konfigurasi)\b)/)
+            .some(part => /\btrust[-\s]+no[-\s]+agent\b/.test(part) &&
+              /\b(?:install(?:ing|ation)?|setup|set up|onboard(?:ing)?|pasang(?:kan)?|memasang|instal(?:asi)?)\b/.test(part) &&
+              !/\b(?:audit|review|inspect|evaluate|evaluasi|tinjau|periksa|cek|check)\b/.test(part) &&
+              !/\b(?:install|pasang|instal)\s+\S+\s+(?:for|untuk)\s+trust\b/.test(part)))) continue;
       let best = null;
       const triggerSlash = [...trigger.slashes].find((slash) => promptSlashes.has(slash));
       if (triggerSlash && !slashIsNegated(lower, triggerSlash)) best = { score: 12, matchedConcepts: [] };

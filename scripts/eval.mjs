@@ -223,16 +223,15 @@ for (const [name, marker] of IRON_LAW_BODIES) {
 }
 
 // ---- 6d. The chat-close contract rides the always-on surfaces (HARD) ----
-// Origin: owner report 2026-12-03 — chat receipts stopped appearing. Root
-// cause: the 4-block contract lived only in §6 prose + a lazy doc, never in
-// the floor nor the receipts skill body, and transcript-less harnesses
-// (Devin) cannot enforce it mechanically. Scoped to the MANDATORY section:
-// a whole-file match would pass on §6 alone (the tautology class).
+// Transcript-less harnesses depend on the floor and receipts body.
+// A whole-file match would pass on §6 alone, outside the MANDATORY floor.
 const mandatorySection = (agentsText2.match(/### MANDATORY[\s\S]*?(?=\n## )/) || [''])[0];
 if (!/4-block/.test(mandatorySection))
   err('AGENTS.md MANDATORY section: the receipts bullet must name the 4-block chat close (Verdict/Evidence/Open/Next) — the floor inherits the section verbatim, and it is the only always-on surface');
 {
   const receiptsBody = skillBody('receipts');
+  if (!receiptsBody?.includes('Report a round, token or time limit as a stop, never a success.'))
+    err('receipts SKILL.md: missing stop-not-success rule for round, token and time limits');
   if (receiptsBody && !/## The chat close/.test(receiptsBody))
     err('receipts SKILL.md: missing "## The chat close" — the MANDATORY-loaded skill must carry the 4-block chat-receipt contract, not only the ledger shape');
 }
