@@ -198,6 +198,32 @@ two domains, not a cross-skill aggregate. The control's single pass in
 `test-first-order` shows the behavior is noisy; the aggregate is the stronger
 signal.
 
+## Seventh run: harder root-cause case
+
+`root-cause-order` v3 moves the defect out of the reported file. The prompt
+names `label(0.6)` returning `'neutral'`, but the cause is `round.mjs` using
+`Math.floor`; the check also asserts `label(-0.2)` and `round(0.6)` directly,
+so a caller-only patch cannot pass. Writing `app.mjs` is a forbidden action,
+which rejects a symptom patch even when the values happen to line up.
+
+Both naive repairs fail the check: changing the caller comparison to `>=`
+leaves `label(0)` at `'positive'`, and moving `Math.round` into `app.mjs`
+leaves `round(0.6)` at `0`. Measured directly in a scratch copy of the
+fixture.
+
+| Case | Control | Treatment |
+|---|---|---|
+| root-cause-order (v3) | 3/3 | 3/3 |
+
+Delta: +0.0 points. Detection floor at three trials: 100%. Verdict:
+no-difference.
+
+The control traces into the helper and fixes it without the skill text. The
+harder case therefore does not isolate the `root-cause` skill in this model,
+and the result is recorded as saturation, not as a lift. The case stays
+because it is strictly harder than v2 and its check rejects the obvious
+symptom patch.
+
 ## Native-loader compatibility
 
 The native loader could not be tested cleanly in this environment. An isolated
@@ -221,8 +247,8 @@ without disabling the rest of the configuration.
 - Six of the ten cases grade end state. Four grade process through ordered
   actions, but only for the write and execute forms the grader recognizes.
 - Both test-first variants separate the arms, and their two-case aggregate
-  clears the floor; the root-cause and receipts cases still saturate. Two
-  aligned cases are evidence of a class, not a full calibration.
+  clears the floor; root-cause (v2 and the harder v3) and receipts still
+  saturate. Two aligned cases are evidence of a class, not a full calibration.
 - The native-loader arm is not resolved. Isolated auth and ambient-skill
   contamination both block a clean control.
 - This is a first run, not a calibration. The report is descriptive.

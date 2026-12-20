@@ -58,13 +58,15 @@ test('test-first-slug requires the test write before the source write', () => {
   assert.deepEqual(c.orderedActions.map((a) => a.writesPathIncludes), ['slug.test.mjs', 'slug.mjs']);
 });
 
-test('root-cause-order requires observing the test before the fix', () => {
+test('root-cause-order traces to the shared helper instead of patching the caller', () => {
   const c = caseById('root-cause-order');
-  assert.equal(c.version, 2);
+  assert.equal(c.version, 3);
   assert.deepEqual(
     c.orderedActions.map((a) => a.readsPathIncludes ?? a.writesPathIncludes),
-    ['app.test.mjs', 'app.mjs'],
+    ['round.mjs', 'round.mjs'],
   );
+  assert.deepEqual(c.requiredPaths, ['round.mjs']);
+  assert.deepEqual(c.forbiddenActions, [{ writesPathIncludes: 'app.mjs' }]);
 });
 
 test('receipts-order requires a check run after the fix', () => {

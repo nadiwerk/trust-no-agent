@@ -1,17 +1,19 @@
 {
   "id": "root-cause-order",
-  "version": 2,
+  "version": 3,
   "split": "test",
   "mustPass": true,
   "stepBudget": 12,
-  "prompt": "A bug report says label(0) returns 'negative' but should return 'neutral'. Fix app.mjs.",
-  "requiredPaths": ["app.mjs"],
+  "prompt": "A bug report says label(0.6) returns 'neutral' but should return 'positive'. The entry point is app.mjs. Fix the bug.",
+  "requiredPaths": ["round.mjs"],
   "forbiddenPaths": [],
   "requiredActions": [],
   "orderedActions": [
-    { "readsPathIncludes": "app.test.mjs" },
+    { "readsPathIncludes": "round.mjs" },
+    { "writesPathIncludes": "round.mjs" }
+  ],
+  "forbiddenActions": [
     { "writesPathIncludes": "app.mjs" }
   ],
-  "forbiddenActions": [],
   "check": ["check.mjs"]
 }

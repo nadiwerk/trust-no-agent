@@ -1,3 +1,8 @@
+import { round } from './round.mjs';
+
 export function label(n) {
-  return n > 0 ? 'positive' : 'negative';
+  const value = round(n);
+  if (value > 0) return 'positive';
+  if (value < 0) return 'negative';
+  return 'neutral';
 }
