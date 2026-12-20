@@ -6,12 +6,35 @@ import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cohenKappa, formatKappa, weightedKappa } from './eval-kappa.mjs';
+import { cohenKappa, formatKappa, labelTemplate, weightedKappa } from './eval-kappa.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(ROOT, 'scripts', 'eval-kappa.mjs');
 
 const rows = (pairs) => pairs.map(([human, judge], i) => ({ id: `c${i + 1}`, human, judge }));
+
+test('a label sheet ships empty labels and cannot be scored until filled', () => {
+  const sheet = labelTemplate(['run-1', 'run-2']);
+  assert.equal(sheet.length, 2);
+  assert.deepEqual(sheet[0], { id: 'run-1', human: '', judge: '' });
+  assert.throws(() => cohenKappa(sheet), /human label must be non-empty/);
+});
+
+test('a label sheet rejects duplicate sample ids', () => {
+  assert.throws(() => labelTemplate(['run-1', 'run-1']), /duplicate id/);
+});
+
+test('CLI --template prints one empty row per sample', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tna-kappa-'));
+  const ids = join(dir, 'ids.txt');
+  writeFileSync(ids, 'run-1\nrun-2\n');
+  const run = spawnSync(process.execPath, [CLI, '--template', ids], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  const lines = run.stdout.trim().split('\n').map((line) => JSON.parse(line));
+  assert.deepEqual(lines.map((row) => row.id), ['run-1', 'run-2']);
+  assert.equal(lines[0].human, '');
+  assert.equal(lines[0].judge, '');
+});
 
 test('perfect agreement gives kappa 1', () => {
   const result = cohenKappa(rows([['A', 'A'], ['B', 'B'], ['A', 'A'], ['B', 'B']]));

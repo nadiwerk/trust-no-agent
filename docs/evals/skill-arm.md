@@ -21,6 +21,15 @@ The `{skill}` placeholder is the arm seam:
 - control expands it to nothing;
 - treatment expands it to `--append-system-prompt-file <skill>`.
 
+A run is evidence only after it is recorded against the case versions it
+measured; `--check` refuses stale records and two consecutive losses:
+
+```text
+node scripts/skill-arm.mjs ... --json > arm.json
+node scripts/eval-gate.mjs --record arm.json --agent 'claude -p --bare'
+node scripts/eval-gate.mjs --check
+```
+
 A template without `{skill}` is rejected, so a run cannot silently compare the
 skill against itself.
 

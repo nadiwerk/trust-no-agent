@@ -13,10 +13,10 @@ repo; `harness` = measured or documented only, because the harness owns it.
 | Finding | Target check | Stage | Status |
 |---|---|---|---|
 | Every eval needs input, gold, run, grade, and a number with spread | `evals/agentic/cases/` + runner | Run & Grade | P1 v1 |
-| The grader is itself under test; report agreement with human labels | `scripts/eval-kappa.mjs` (Cohen's kappa) | Run & Grade | P3 v1 |
+| The grader is itself under test; report agreement with human labels | `scripts/eval-kappa.mjs` (Cohen's kappa) | Run & Grade | P3 v1 (declared labels; human panel open) |
 | Dev/test split; never report a tuned case | `evals/*/dev` + `evals/*/test` directories | Run & Grade | existing |
-| Detection floor: know the smallest delta the eval can trust | interval + power report in the runner | Run & Grade | P1 v1 |
-| CI cadence: cheap every commit, judge on change, full at release | CI tiers | Gate | P3 |
+| Detection floor: know the smallest delta the eval can trust | interval + power report in the runner | Run & Grade | existing |
+| CI cadence: cheap every commit, judge on change, full at release | CI tiers | Gate | P3 (one gate step live) |
 | Online monitoring after ship, reference-free where possible | `docs/evals/live-results.md` intake without PII | Learn | P2 |
 | Grade end state, not the reply | state + artifact graders | Run & Grade | P1 v1 |
 | Required and forbidden actions are graded separately | action-log required/forbidden entries | Run & Grade | P1 v1 |
@@ -31,14 +31,14 @@ repo; `harness` = measured or documented only, because the harness owns it.
 | Length control arm so verbosity cannot buy a win | control arm | Run & Grade | P2 |
 | Skill load method matters: native selection vs forced load | arm matrix | Run & Grade | P2 |
 | Listing, body, and hook each carry a context cost | context budget components | Budget | P0 (listing), P2 (body/hook) |
-| Skills do not transfer across models/setups; rerun and expire | matrix + expiry | Learn | P2 |
+| Skills do not transfer across models/setups; rerun and expire | `scripts/eval-gate.mjs` expiry window | Learn | existing (expiry); matrix open |
 | Repeated runs; multiple valid outputs need equivalence classes | case schema `equivalence` | Run & Grade | P1 |
-| Honest test set from real failures; hidden slice not used for tuning | `evals/agentic/test` + hidden slice | Run & Grade | P1 |
+| Honest test set from real failures; hidden slice not used for tuning | `evals/agentic/hidden` + intake `--hidden` | Run & Grade | existing |
 | Guards for old behavior, not only the new case | regression cases | Gate | P2 |
 | Code graders first; judge only for meaning | `local-judge` ordering | Run & Grade | existing |
 | Bias controls: shuffle labels, control length, known-bad judge set | calibration harness | Run & Grade | P3 |
 | Gate outcome when the path is free; gate steps when the path is required | case `mode` field | Gate | P1 |
-| Must-pass cases; gate only after two consecutive clear losses | must-pass tag + gate rule | Gate | P1 |
+| Must-pass cases; gate only after two consecutive clear losses | `scripts/eval-gate.mjs` | Gate | existing |
 | One score is a range; report cost and latency beside it | Wilson interval + duration per pass | Run & Grade | P1 v1 |
 | Name the eval level before choosing a framework | this register | Budget | existing |
 | Version datasets and experiments | case `version` + result header | Learn | P1 v1 |
@@ -92,11 +92,27 @@ without improving the discipline this framework measures.
   duration per pass.
 - Still open in P1: equivalence classes and a real-harness run.
 
+## Gate v1 exit criteria
+
+- Results are JSONL records that name the case version they measured
+  (`evals/agentic/results.jsonl`).
+- A record against an older case version, or older than 90 days, is stale and
+  cannot gate.
+- Two consecutive clear losses for the same skill and case block; a verdict
+  that contradicts its own counts is rejected.
+- A must-pass case with no current evidence fails instead of passing quietly.
+- CI runs `node scripts/eval-gate.mjs --check`.
+
+Still open in Gate: CI tiers (cheap every commit, full at release) and a
+blocking merge policy beyond the local run.
+
 ## P2 v1 exit criteria
 
 - A failure report becomes a case skeleton through `scripts/eval-intake.mjs`.
 - The skeleton is red until fixture, gold, and check are filled; a duplicate
   id, an unsafe id, or a path escaping the case is rejected.
+- `--hidden` lands the case in `evals/agentic/hidden`, which the runner loads
+  only when asked, so the reported suite is never tuned against it.
 - A skill on/off arm runs the same cases with and without the skill text and
   reports the delta against the detection floor (`scripts/skill-arm.mjs`).
 - Still open in P2: load-method matrix, length control, cross-model expiry,
@@ -109,5 +125,10 @@ without improving the discipline this framework measures.
   from closed-set labels.
 - Undefined kappa is reported as null, not guessed; duplicate ids and unknown
   classes are rejected.
+- `node scripts/eval-kappa.mjs --template sample-ids.txt` emits the empty
+  label sheet; the same rows are refused for scoring until the owner fills
+  both labels.
+- The first declared calibration run covers ten probes with observed
+  agreement 1.0 and kappa 1.0 (n 10); it is not an independent human panel.
 - Still open in P3: actual human labels, bias controls, and cross-model judge
   calibration.

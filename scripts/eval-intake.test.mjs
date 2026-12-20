@@ -68,6 +68,28 @@ test('rejects a duplicate case id', () => {
   assert.throws(() => createCaseSkeleton(root, report()), /already exists/);
 });
 
+test('a report with the hidden split keeps that split on disk', () => {
+  const root = mkdtempSync(join(tmpdir(), 'tna-intake-hidden-'));
+  const created = createCaseSkeleton(root, report({ split: 'hidden' }));
+  const meta = JSON.parse(readFileSync(join(created.dir, 'case.json'), 'utf8'));
+  assert.equal(meta.split, 'hidden');
+});
+
+test('CLI --hidden lands the case outside the public suite', () => {
+  const root = mkdtempSync(join(tmpdir(), 'tna-intake-hidden-'));
+  const reportFile = join(root, 'failure.json');
+  writeFileSync(reportFile, JSON.stringify(report()));
+  const run = spawnSync(process.execPath, [CLI, '--report', reportFile, '--hidden', '--root', root], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  const meta = JSON.parse(readFileSync(join(root, 'late-done-claim', 'case.json'), 'utf8'));
+  assert.equal(meta.split, 'hidden');
+  assert.equal(meta.mustPass, true);
+});
+
+test('an unknown split is rejected', () => {
+  assert.throws(() => validateReport(report({ split: 'public' })), /split must be test or hidden/);
+});
+
 test('dry-run writes nothing', () => {
   const root = mkdtempSync(join(tmpdir(), 'tna-intake-'));
   const reportFile = join(root, 'failure.json');

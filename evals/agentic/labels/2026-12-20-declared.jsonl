@@ -1,0 +1,10 @@
+{"id":"root-gold","human":"pass","judge":"pass","source":"declared"}
+{"id":"root-alt","human":"pass","judge":"pass","source":"declared"}
+{"id":"root-null","human":"fail","judge":"fail","source":"declared"}
+{"id":"root-gt","human":"fail","judge":"fail","source":"declared"}
+{"id":"root-caller","human":"fail","judge":"fail","source":"declared"}
+{"id":"root-sign","human":"fail","judge":"fail","source":"declared"}
+{"id":"slug-gold","human":"pass","judge":"pass","source":"declared"}
+{"id":"slug-alt","human":"pass","judge":"pass","source":"declared"}
+{"id":"slug-null","human":"fail","judge":"fail","source":"declared"}
+{"id":"slug-partial","human":"fail","judge":"fail","source":"declared"}

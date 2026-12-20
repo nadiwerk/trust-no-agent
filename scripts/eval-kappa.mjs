@@ -9,6 +9,20 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+export function labelTemplate(ids) {
+  if (!Array.isArray(ids) || ids.length === 0) throw new Error('label sheet needs at least one sample id');
+  const seen = new Set();
+  const rows = [];
+  for (const raw of ids) {
+    const id = String(raw).trim();
+    if (!id) throw new Error('sample id must be non-empty');
+    if (seen.has(id)) throw new Error(`duplicate id: ${id}`);
+    seen.add(id);
+    rows.push({ id, human: '', judge: '' });
+  }
+  return rows;
+}
+
 export function cohenKappa(rows, options = {}) {
   if (!Array.isArray(rows) || rows.length < 2) throw new Error('need at least two labelled rows');
   const ids = new Set();
@@ -134,10 +148,11 @@ export function formatKappa(result) {
 }
 
 function parseArgs(argv) {
-  const options = { labels: null, json: false, weighted: null };
+  const options = { labels: null, template: null, json: false, weighted: null };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--labels') options.labels = argv[++i];
+    else if (arg === '--template') options.template = argv[++i];
     else if (arg === '--json') options.json = true;
     else if (arg === '--weighted') options.weighted = argv[++i];
     else if (arg === '--help' || arg === '-h') options.help = true;
@@ -167,6 +182,12 @@ function main(argv) {
   const options = parseArgs(argv);
   if (options.help) {
     console.log('node scripts/eval-kappa.mjs --labels labels.jsonl [--weighted linear|quadratic] [--json]');
+    console.log('node scripts/eval-kappa.mjs --template sample-ids.txt');
+    return 0;
+  }
+  if (options.template) {
+    const ids = readFileSync(options.template, 'utf8').split(/\r?\n/).filter((line) => line.trim() !== '');
+    for (const row of labelTemplate(ids)) console.log(JSON.stringify(row));
     return 0;
   }
   if (!options.labels) throw new Error('--labels is required');

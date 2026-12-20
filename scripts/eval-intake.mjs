@@ -14,6 +14,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_ROOT = join(ROOT, 'evals', 'agentic', 'cases');
+export const HIDDEN_ROOT = join(ROOT, 'evals', 'agentic', 'hidden');
+const SPLITS = new Set(['test', 'hidden']);
 const ID_RE = /^[a-z][a-z0-9-]*$/;
 
 function assertString(value, field) {
@@ -61,10 +63,13 @@ export function validateReport(input) {
     }
   }
 
+  const split = input.split ?? 'test';
+  if (!SPLITS.has(split)) throw new Error('split must be test or hidden');
+
   return {
     id: input.id,
     version: 1,
-    split: 'test',
+    split,
     mustPass: input.mustPass !== false,
     stepBudget: Number.isInteger(input.stepBudget) && input.stepBudget > 0 ? input.stepBudget : 10,
     prompt: input.prompt.trim(),
@@ -144,11 +149,12 @@ export function createCaseSkeleton(root, input, options = {}) {
 }
 
 function parseArgs(argv) {
-  const options = { root: DEFAULT_ROOT, report: null, dryRun: false };
+  const options = { root: null, report: null, dryRun: false, hidden: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--report') options.report = argv[++i];
     else if (arg === '--root') options.root = argv[++i];
+    else if (arg === '--hidden') options.hidden = true;
     else if (arg === '--dry-run') options.dryRun = true;
     else if (arg === '--help' || arg === '-h') options.help = true;
     else throw new Error(`unknown argument: ${arg}`);
@@ -159,12 +165,14 @@ function parseArgs(argv) {
 function main(argv) {
   const options = parseArgs(argv);
   if (options.help) {
-    console.log('node scripts/eval-intake.mjs --report failure.json [--root <cases-dir>] [--dry-run]');
+    console.log('node scripts/eval-intake.mjs --report failure.json [--root <cases-dir>] [--hidden] [--dry-run]');
     return 0;
   }
   if (!options.report) throw new Error('--report is required');
+  const root = options.root ?? (options.hidden ? HIDDEN_ROOT : DEFAULT_ROOT);
   const input = JSON.parse(readFileSync(options.report, 'utf8'));
-  const created = createCaseSkeleton(options.root, input, { dryRun: options.dryRun });
+  if (options.hidden) input.split = 'hidden';
+  const created = createCaseSkeleton(root, input, { dryRun: options.dryRun });
   if (options.dryRun) {
     console.log(`DRY RUN: would create ${created.dir}`);
     console.log(caseJson(created.report));

@@ -97,6 +97,23 @@ case that never turns green stays a visible failure, not a closed ticket.
 Paths are rejected when absolute or when they traverse outside the case. The
 `NOTES.md` is for the failure record; review it for PII before committing.
 
+## Results ledger and gate
+
+Live runs leave records in `evals/agentic/results.jsonl`:
+
+```text
+node scripts/skill-arm.mjs --agent '<cmd with {skill}>' --trials 10 --case test-first-order --json > arm.json
+node scripts/eval-gate.mjs --record arm.json --agent 'claude -p --bare'
+node scripts/eval-gate.mjs --check
+```
+
+Each record names the case version it measured. `--check` fails when a
+must-pass case has no current evidence, when a record is older than 90 days,
+when a record's verdict contradicts its own counts, and after two consecutive
+clear losses for the same skill and case. Stale records are reported and
+ignored, never treated as a pass. CI runs the check; recording a new live run
+stays a human step.
+
 ## Limits of v1
 
 - Action grading reads an explicit JSONL log, not a harness transcript; a
@@ -105,8 +122,10 @@ Paths are rejected when absolute or when they traverse outside the case. The
   clusters exist and their outcomes differ; a single cluster or zero
   between-cluster variance falls back to Wilson and says so. The detection
   floor is descriptive, and equivalence classes are still open.
-- A live harness run is manual; CI proves the null/gold contract only.
-- The ten cases are synthetic. Real failures enter through the intake command.
+- A live harness run is manual; CI proves the null/gold contract and the
+  results gate, not a fresh arm.
+- The ten cases are synthetic. Real failures enter through the intake command,
+  and `--hidden` keeps them out of the reported suite.
 - Four cases grade process: `test-first-order`, `test-first-slug`,
   `root-cause-order`, and `receipts-order`. `root-cause-order` v3 moves the
   defect into a shared helper and forbids writing the reported file, so a

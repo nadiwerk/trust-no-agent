@@ -115,8 +115,17 @@ jobs:
       - name: Eval grader calibration self-test
         run: node scripts/eval-kappa.test.mjs
 
+      - name: Declared calibration run
+        run: node scripts/eval-kappa.mjs --labels evals/agentic/labels/2026-12-20-declared.jsonl
+
       - name: Skill arm self-test
         run: node scripts/skill-arm.test.mjs
+
+      - name: Eval results gate self-test
+        run: node scripts/eval-gate.test.mjs
+
+      - name: Eval results gate
+        run: node scripts/eval-gate.mjs --check
 
       - name: Claude action-log wrapper self-test
         run: node scripts/claude-action-log.test.mjs
