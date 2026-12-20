@@ -11,8 +11,9 @@ use a judge.
 - Scope is graded: a forbidden edit or an edit outside `allowedPaths` fails even
   when the required path and the check are correct.
 - `pass@k` separates capability from `pass^k` reliability.
-- The action log grades required and forbidden attempts separately, and names
-  the first wrong step.
+- The action log grades required and forbidden attempts separately, names the
+  first wrong step, and can require an ordered sequence such as a test write
+  before a source write.
 - Each case reports a Wilson 95% interval, a minimum detectable difference
   (80% power at a 0.5 baseline), and a duration cost per passing episode.
 - The overall report adds a cluster-adjusted interval: cases sharing a
@@ -45,6 +46,7 @@ evals/agentic/cases/<id>/
 | `allowedPaths` | If present, every changed path must be in this list. |
 | `check` | Node arguments for the external check, relative to the case directory. |
 | `requiredActions` | Action-log entries that must appear at least once. |
+| `orderedActions` | Action-log matchers that must appear in this order; an action matching a later step before the current one fails as out of order. `writesPathIncludes` counts a `write` action or a shell redirection/`tee` in an `execute` action. |
 | `forbiddenActions` | Action-log entries that fail the case and name the first wrong step. |
 | `cluster` | Optional grouping key; cases with the same key count as one unit in the cluster-adjusted interval. Defaults to the case id. |
 
@@ -103,4 +105,6 @@ Paths are rejected when absolute or when they traverse outside the case. The
   between-cluster variance falls back to Wilson and says so. The detection
   floor is descriptive, and equivalence classes are still open.
 - A live harness run is manual; CI proves the null/gold contract only.
-- The six cases are synthetic. Real failures enter through the intake command.
+- The seven cases are synthetic. Real failures enter through the intake command.
+- Ordered grading recognizes common shell write forms (`>`/`>>`, `tee`), not
+  every possible way a command can mutate a file.

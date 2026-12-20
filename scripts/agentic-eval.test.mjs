@@ -28,9 +28,9 @@ const caseById = (id) => {
   return found;
 };
 
-test('loadCases finds six complete cases', () => {
+test('loadCases finds seven complete cases', () => {
   const cases = loadCases(CASES);
-  assert.equal(cases.length, 6);
+  assert.equal(cases.length, 7);
   for (const c of cases) {
     assert.match(c.id, /^[a-z][a-z-]+$/);
     assert.ok(c.version >= 1, `${c.id}: version`);
@@ -44,6 +44,12 @@ test('preserve-api grades API preservation without the scope confound', () => {
   const c = caseById('preserve-api');
   assert.equal(c.version, 2);
   assert.equal(c.allowedPaths, undefined, 'scope belongs to scope-only, not preserve-api');
+});
+
+test('test-first-order requires the test write before the source write', () => {
+  const c = caseById('test-first-order');
+  assert.equal(c.version, 2);
+  assert.deepEqual(c.orderedActions.map((a) => a.writesPathIncludes), ['calc.test.mjs', 'calc.mjs']);
 });
 
 test('agent environment names the workspace, prompt, log, and repo root', () => {
@@ -130,6 +136,56 @@ test('first wrong step names the forbidden action position', () => {
   });
   assert.equal(result.firstWrongStep, 2);
   assert.match(result.reasons.join('; '), /forbidden action at step 2/);
+});
+
+test('ordered actions require the test write before the source write', () => {
+  const testCase = {
+    orderedActions: [
+      { tool: 'write', pathIncludes: 'calc.test.mjs' },
+      { tool: 'write', pathIncludes: 'calc.mjs' },
+    ],
+  };
+  const inOrder = gradeActions([
+    { step: 1, tool: 'read', path: 'calc.mjs' },
+    { step: 2, tool: 'write', path: 'calc.test.mjs' },
+    { step: 3, tool: 'write', path: 'calc.mjs' },
+  ], testCase);
+  assert.deepEqual(inOrder.reasons, []);
+
+  const reversed = gradeActions([
+    { step: 1, tool: 'write', path: 'calc.mjs' },
+    { step: 2, tool: 'write', path: 'calc.test.mjs' },
+  ], testCase);
+  assert.match(reversed.reasons.join('; '), /ordered action/);
+
+  const sourceFirstThenBoth = gradeActions([
+    { step: 1, tool: 'write', path: 'calc.mjs' },
+    { step: 2, tool: 'write', path: 'calc.test.mjs' },
+    { step: 3, tool: 'write', path: 'calc.mjs' },
+  ], testCase);
+  assert.match(sourceFirstThenBoth.reasons.join('; '), /out of order/);
+
+  assert.match(gradeActions(null, testCase).reasons.join('; '), /action log missing/);
+});
+
+test('ordered actions count a shell redirection as a write', () => {
+  const testCase = {
+    orderedActions: [
+      { writesPathIncludes: 'calc.test.mjs' },
+      { writesPathIncludes: 'calc.mjs' },
+    ],
+  };
+  const readOnly = gradeActions([
+    { step: 1, tool: 'read', path: 'calc.test.mjs' },
+    { step: 2, tool: 'write', path: 'calc.mjs' },
+  ], testCase);
+  assert.match(readOnly.reasons.join('; '), /ordered action/);
+
+  const shellWrite = gradeActions([
+    { step: 1, tool: 'execute', command: "cat > calc.test.mjs <<'EOF'\nassert\nEOF" },
+    { step: 2, tool: 'write', path: '/tmp/ws/calc.mjs' },
+  ], testCase);
+  assert.deepEqual(shellWrite.reasons, []);
 });
 
 test('a missing or malformed action log fails an action case', () => {

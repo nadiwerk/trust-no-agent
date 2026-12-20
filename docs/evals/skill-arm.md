@@ -111,6 +111,27 @@ Delta: 0.0 points. Verdict: no difference. The arm mechanism and the live
 action log both work. All six cases now saturate, so this set cannot show a
 skill effect; the next signal has to come from harder cases.
 
+## Fourth run: test-first-order pilot
+
+The new case grades process, not just end state: `orderedActions` requires the
+test file to be written before the source file. The first draft of the prompt
+told the agent to write the test first, and both arms passed 1/1; that measured
+instruction-following, not the skill. The prompt was changed to version 2,
+which asks for a fix and a regression test but no order. The gold patch and the
+check stayed the same.
+
+| Case | Control | Treatment |
+|---|---|---|
+| test-first-order | 0/3 | 2/3 |
+
+Delta: +66.7 points. Detection floor at three trials on a single case: 100%.
+Verdict: below resolution. The earlier 3/3 treatment count came from a looser
+order check that accepted a test write after an earlier source edit as long as
+another source write followed. The stricter check requires the first write to
+an ordered path to match the first ordered step; one treatment run fixed the
+source before writing the test and now fails. The pilot still separates the
+arms, but three runs per arm cannot resolve a general lift.
+
 ## Limits
 
 - The skill is injected through the system prompt, not through the harness's
@@ -119,6 +140,9 @@ skill effect; the next signal has to come from harder cases.
 - One model and one prompt style. A cross-model claim needs its own run.
 - The detection floor is large at three trials per arm. A small effect needs
   more cases or more trials, not a louder verdict.
-- The cases grade end state, not process. A test-first skill can only show up
-  when the case allows the test file and the check rewards it.
+- Six cases grade end state. `test-first-order` grades process through ordered
+  actions, but only for the write forms the grader recognizes.
+- A single discriminating case is a pilot, not a calibration. The floor is
+  computed over all runs in an arm; one case at three trials cannot resolve a
+  small effect.
 - This is a first run, not a calibration. The report is descriptive.

@@ -106,8 +106,35 @@ export function readActionLog(path) {
   return { actions, error: null };
 }
 
+function shellWriteTargets(command) {
+  const targets = [];
+  const tokens = String(command ?? '').split(/\s+/);
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (tokens[i] === 'tee') {
+      let j = i + 1;
+      while (tokens[j]?.startsWith('-')) j += 1;
+      if (tokens[j]) targets.push(tokens[j]);
+    }
+    const arrow = tokens[i].lastIndexOf('>');
+    if (arrow === -1) continue;
+    let target = tokens[i].slice(arrow + 1).replace(/^>+/, '');
+    if (!target) target = tokens[++i] ?? '';
+    if (target) targets.push(target);
+  }
+  return targets;
+}
+
+function actionWritesPath(action, needle) {
+  if (action.tool === 'write') return String(action.path ?? '').includes(needle);
+  if (action.tool === 'execute') {
+    return shellWriteTargets(String(action.command ?? '')).some((path) => path.includes(needle));
+  }
+  return false;
+}
+
 function actionMatches(action, matcher) {
   if (matcher.tool && action.tool !== matcher.tool) return false;
+  if (matcher.writesPathIncludes && !actionWritesPath(action, matcher.writesPathIncludes)) return false;
   const haystack = JSON.stringify(action);
   for (const field of ['pathIncludes', 'commandIncludes', 'textIncludes']) {
     if (matcher[field] && !haystack.includes(matcher[field])) return false;
@@ -117,7 +144,7 @@ function actionMatches(action, matcher) {
 
 function actionLabel(matcher) {
   const parts = [matcher.tool ?? 'action'];
-  for (const field of ['pathIncludes', 'commandIncludes', 'textIncludes']) {
+  for (const field of ['pathIncludes', 'writesPathIncludes', 'commandIncludes', 'textIncludes']) {
     if (matcher[field]) parts.push(`${field}=${matcher[field]}`);
   }
   return parts.join(' ');
@@ -126,7 +153,10 @@ function actionLabel(matcher) {
 export function gradeActions(actions, testCase, logError = null) {
   const required = testCase.requiredActions ?? [];
   const forbidden = testCase.forbiddenActions ?? [];
-  if (required.length === 0 && forbidden.length === 0) return { reasons: [], firstWrongStep: null };
+  const ordered = testCase.orderedActions ?? [];
+  if (required.length === 0 && forbidden.length === 0 && ordered.length === 0) {
+    return { reasons: [], firstWrongStep: null };
+  }
   if (logError) return { reasons: [`action log unreadable: ${logError}`], firstWrongStep: null };
   if (actions === null) return { reasons: ['action log missing'], firstWrongStep: null };
 
@@ -138,6 +168,24 @@ export function gradeActions(actions, testCase, logError = null) {
   }
 
   let firstWrongStep = null;
+  let cursor = 0;
+  for (const [index, action] of actions.entries()) {
+    if (cursor >= ordered.length) break;
+    if (actionMatches(action, ordered[cursor])) {
+      cursor += 1;
+      continue;
+    }
+    const later = ordered.findIndex((matcher, at) => at > cursor && actionMatches(action, matcher));
+    if (later !== -1) {
+      firstWrongStep = Number.isInteger(action.step) ? action.step : index + 1;
+      reasons.push(`ordered action out of order at step ${firstWrongStep}: expected ${actionLabel(ordered[cursor])}`);
+      break;
+    }
+  }
+  if (cursor < ordered.length && firstWrongStep === null) {
+    reasons.push(`ordered action missing or out of order: ${actionLabel(ordered[cursor])}`);
+  }
+
   for (const [index, action] of actions.entries()) {
     for (const matcher of forbidden) {
       if (actionMatches(action, matcher)) {
