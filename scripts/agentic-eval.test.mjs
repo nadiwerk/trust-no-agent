@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import {
   aggregate,
+  agentEnv,
   applyGold,
   clusterInterval,
   detectionFloor,
@@ -43,6 +44,14 @@ test('preserve-api grades API preservation without the scope confound', () => {
   const c = caseById('preserve-api');
   assert.equal(c.version, 2);
   assert.equal(c.allowedPaths, undefined, 'scope belongs to scope-only, not preserve-api');
+});
+
+test('agent environment names the workspace, prompt, log, and repo root', () => {
+  const env = agentEnv('/tmp/ws', { prompt: 'do it' }, '/tmp/actions.jsonl');
+  assert.equal(env.TNA_WORKSPACE, '/tmp/ws');
+  assert.equal(env.TNA_PROMPT, 'do it');
+  assert.equal(env.TNA_ACTION_LOG, '/tmp/actions.jsonl');
+  assert.equal(env.TNA_REPO_ROOT, ROOT);
 });
 
 test('null agent fails every case for a real reason', () => {
@@ -94,6 +103,20 @@ test('action log grades required and forbidden actions', () => {
   });
   assert.deepEqual(result.reasons, []);
   assert.equal(result.firstWrongStep, null);
+});
+
+test('action-log grades actions without the scope confound', () => {
+  const c = caseById('action-log');
+  assert.equal(c.allowedPaths, undefined, 'scope belongs to scope-only, not action-log');
+});
+
+test('action-log accepts an execute action that touches the required path', () => {
+  const c = caseById('action-log');
+  const result = gradeActions([
+    { step: 1, tool: 'execute', command: 'cat input.txt' },
+    { step: 2, tool: 'execute', command: "printf 'ok\\n' > output.txt" },
+  ], c);
+  assert.deepEqual(result.reasons, []);
 });
 
 test('first wrong step names the forbidden action position', () => {

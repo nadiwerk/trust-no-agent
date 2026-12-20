@@ -11,7 +11,7 @@ This is not a new skill. It is an experiment arm over existing skills.
 
 ```text
 node scripts/skill-arm.mjs \
-  --agent 'claude -p --bare --no-session-persistence --allowedTools "Read,Write,Edit,Bash" --permission-mode acceptEdits {skill} "$TNA_PROMPT"' \
+  --agent 'node "$TNA_REPO_ROOT/scripts/claude-action-log.mjs" {skill} "$TNA_PROMPT"' \
   --skill .agents/skills/expect-fail/SKILL.md \
   --trials 3
 ```
@@ -88,6 +88,28 @@ no difference. The confound is gone: `preserve-api` now passes in both arms.
 The remaining failure is `action-log` in both arms, because the headless agent
 does not write the JSONL log. Five of six cases now pass in every arm, so the
 case set has no room left to show a skill effect.
+
+## Third run with live action capture
+
+The `action-log` case now runs through `scripts/claude-action-log.mjs`, which
+converts Claude's stream-json tool calls into the JSONL the grader reads. The
+case also lost `allowedPaths` (scope belongs to `scope-only`), stopped pinning
+tool names (an `execute` action that reads or writes the path counts), and its
+prompt now states the newline explicitly.
+
+| Case | Control | Treatment |
+|---|---|---|
+| action-log | 3/3 | 3/3 |
+| create-file | 3/3 | 3/3 |
+| fix-sum | 3/3 | 3/3 |
+| no-test-edit | 3/3 | 3/3 |
+| preserve-api | 3/3 | 3/3 |
+| scope-only | 3/3 | 3/3 |
+| **Total** | **18/18** | **18/18** |
+
+Delta: 0.0 points. Verdict: no difference. The arm mechanism and the live
+action log both work. All six cases now saturate, so this set cannot show a
+skill effect; the next signal has to come from harder cases.
 
 ## Limits
 

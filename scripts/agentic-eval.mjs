@@ -165,6 +165,16 @@ function runCheck(caseDir, testCase, workspace) {
   };
 }
 
+export function agentEnv(workspace, testCase, actionLogPath) {
+  return {
+    ...process.env,
+    TNA_WORKSPACE: workspace,
+    TNA_PROMPT: testCase.prompt,
+    TNA_ACTION_LOG: actionLogPath,
+    TNA_REPO_ROOT: ROOT,
+  };
+}
+
 function runAgent(agent, testCase, workspace, actionLogPath) {
   if (agent === 'null') return null;
   if (agent === 'gold') {
@@ -181,12 +191,7 @@ function runAgent(agent, testCase, workspace, actionLogPath) {
       cwd: workspace,
       encoding: 'utf8',
       timeout: testCase.agentTimeoutMs ?? 120000,
-      env: {
-        ...process.env,
-        TNA_WORKSPACE: workspace,
-        TNA_PROMPT: testCase.prompt,
-        TNA_ACTION_LOG: actionLogPath,
-      },
+      env: agentEnv(workspace, testCase, actionLogPath),
     });
     if (run.status !== 0) {
       return `agent command failed (status ${run.status}): ${(run.stderr ?? '').trim().slice(0, 300)}`;

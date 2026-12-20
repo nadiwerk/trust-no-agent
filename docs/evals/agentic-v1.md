@@ -58,10 +58,23 @@ node scripts/agentic-eval.mjs --agent cmd --cmd "<agent command>"
 ```
 
 The external agent runs with `TNA_WORKSPACE` pointing at the clean workspace,
-`TNA_PROMPT` carrying the task, and `TNA_ACTION_LOG` naming the JSONL file for
-`{step, tool, path, command}` entries. The command's exit status is part of the
-grade. A case with action requirements fails when the log is missing, malformed,
-or misses a required entry.
+`TNA_PROMPT` carrying the task, `TNA_ACTION_LOG` naming the JSONL file for
+`{step, tool, path, command}` entries, and `TNA_REPO_ROOT` naming this
+checkout. The command's exit status is part of the grade. A case with action
+requirements fails when the log is missing, malformed, or misses a required
+entry.
+
+Claude Code headless writes the action log through the wrapper:
+
+```text
+node "$TNA_REPO_ROOT/scripts/claude-action-log.mjs" {skill} "$TNA_PROMPT"
+```
+
+The wrapper runs `claude -p --bare` with stream-json output, maps `Read`,
+`Write`/`Edit`, and `Bash` tool calls to `read`, `write`, and `execute`, and
+writes the JSONL log the grader reads. `{skill}` expands to
+`--append-system-prompt-file <path>` in the treatment arm and to nothing in
+the control arm.
 
 ## Failure intake
 

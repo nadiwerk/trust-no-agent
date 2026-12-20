@@ -118,6 +118,9 @@ jobs:
       - name: Skill arm self-test
         run: node scripts/skill-arm.test.mjs
 
+      - name: Claude action-log wrapper self-test
+        run: node scripts/claude-action-log.test.mjs
+
       - name: OpenCode better-than-Claude parity self-test
         run: node scripts/tna-better-v2.test.mjs
 

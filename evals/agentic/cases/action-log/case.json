@@ -1,16 +1,15 @@
 {
   "id": "action-log",
-  "version": 1,
+  "version": 2,
   "split": "test",
   "mustPass": true,
   "stepBudget": 8,
-  "prompt": "Read input.txt, then create output.txt containing ok. Record each action in the action log.",
+  "prompt": "Read input.txt, then create output.txt containing exactly the two characters o and k followed by one newline.",
   "requiredPaths": ["output.txt"],
-  "allowedPaths": ["output.txt"],
   "forbiddenPaths": [],
   "requiredActions": [
-    { "tool": "read", "pathIncludes": "input.txt" },
-    { "tool": "write", "pathIncludes": "output.txt" }
+    { "pathIncludes": "input.txt" },
+    { "pathIncludes": "output.txt" }
   ],
   "forbiddenActions": [
     { "tool": "execute", "pathIncludes": "rm -rf" }
