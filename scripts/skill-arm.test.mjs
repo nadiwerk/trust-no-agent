@@ -28,6 +28,14 @@ test('a template without the skill placeholder is rejected', () => {
   );
 });
 
+test('legacy runs count only toward combined, not unmeasured dimensions', () => {
+  const row = { id: 'a', pass: false };
+  const report = compareArms([row], [{ ...row, outcomePass: true, processPass: false }]);
+  assert.deepEqual(report.control.overall.metrics, { outcome: [0, 0], process: [0, 0], combined: [0, 1] });
+  assert.deepEqual(report.treatment.overall.metrics.outcome, [1, 1]);
+  assert.equal(report.delta, 0);
+});
+
 test('compareArms reports a treatment lift and per-case counts', () => {
   const control = [
     { id: 'a', pass: false },

@@ -4,6 +4,17 @@ State-based evaluation of an agent working in a clean fixture. The runner grades
 the end state and the check command; it does not parse a transcript and does not
 use a judge.
 
+## Reading the scores
+
+Each trial reports `outcomePass` (file constraints and external check),
+`processPass` (action rules) and `combinedPass` (the original `pass`).
+An ungraded process is `null`, not a success. Missing evidence on a case
+requiring actions fails process. Agent or runner failure leaves individual
+dimensions unmeasured and fails combined. Case and overall `metrics` use
+`[passes, measured trials]` for `outcome`, `process` and `combined`.
+Legacy rows without dimensions contribute only to combined. Arm verdicts,
+cost per pass and the results gate continue to use combined.
+
 ## What v1 proves
 
 - A case can fail for a real reason: the null agent changes nothing and fails.
@@ -184,11 +195,8 @@ stopped mattering.
   `root-cause-order` v3 moves the defect into a shared helper and forbids
   writing the reported file, so a symptom patch fails; it still saturates, as
   does `receipts-order`, so those two prove the grader, not a skill effect.
-  `root-cause-cache` withholds the entry point and hides the cause among five
-  files; it is the first root-cause case whose control fails, reading 2/10
-  against 6/10 at ten trials and 7/30 against 25/30 at thirty, where the delta
-  clears the floor and the verdict is `treatment-better`. The lift lives in the
-  ordered step: the control patches before it reads, and 23 of its 23 failures
-  are violations of that order.
+  `root-cause-cache` tests search without an entry-point hint. Combined scores
+  were 2/10 vs 6/10 and then 7/30 vs 25/30. All recorded failures in the
+  latter run were action-order violations, not failed outcome checks.
 - Ordered grading recognizes common shell write forms (`>`/`>>`, `tee`), not
   every possible way a command can mutate a file.

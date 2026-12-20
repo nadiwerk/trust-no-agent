@@ -242,7 +242,7 @@ export function validateBrief(brief = {}) {
   };
   for (const [label, why] of CONTRACT_FIELDS) {
     const value = lineValue(prompt, label);
-    if (value === null || value.trim() === '' || /^\(/.test(value.trim())) {
+    if (value === null || value.trim() === '' || /^\([^()]*\)$/.test(value.trim())) {
       findings.push(finding(missingCode[label], 'error',
         `${label}: required — ${why}`));
     }

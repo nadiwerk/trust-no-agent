@@ -3,7 +3,7 @@
  * Agentic eval v1: state-based cases with null and gold proving agents.
  *
  * The runner is harness-agnostic. An external agent receives the workspace in
- * TNA_WORKSPACE and the task in TNA_PROMPT; grading reads only the end state.
+ * TNA_WORKSPACE and the task in TNA_PROMPT; cases may also grade an action log.
  * No judge, no API key, no transcript parsing.
  *
  * CLI:
@@ -26,6 +26,9 @@ import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+
+import { aggregate, formatMetrics } from './agentic-eval-stats.mjs';
+export { aggregate, formatMetrics, wilsonInterval, detectionFloor, clusterInterval } from './agentic-eval-stats.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_CASES = join(ROOT, 'evals', 'agentic', 'cases');
@@ -170,7 +173,7 @@ export function gradeActions(actions, testCase, logError = null) {
   const forbidden = testCase.forbiddenActions ?? [];
   const ordered = testCase.orderedActions ?? [];
   if (required.length === 0 && forbidden.length === 0 && ordered.length === 0) {
-    return { reasons: [], firstWrongStep: null };
+    return { reasons: [], firstWrongStep: null, applicable: false };
   }
   if (logError) return { reasons: [`action log unreadable: ${logError}`], firstWrongStep: null };
   if (actions === null) return { reasons: ['action log missing'], firstWrongStep: null };
@@ -352,6 +355,9 @@ export function runCase(caseDir, agent = 'null', options = {}) {
     return {
       id: testCase.id,
       pass: reasons.length === 0,
+      combinedPass: reasons.length === 0,
+      outcomePass: agentFailure ? null : graded.pass,
+      processPass: agentFailure || actionGrade.applicable === false ? null : actionGrade.reasons.length === 0,
       reasons,
       changedPaths: graded.changed,
       actions: actionLog.actions,
@@ -365,6 +371,9 @@ export function runCase(caseDir, agent = 'null', options = {}) {
     return {
       id: testCase.id,
       pass: false,
+      combinedPass: false,
+      outcomePass: null,
+      processPass: null,
       reasons: [`runner error: ${error.message}`],
       changedPaths: [],
       actions: null,
@@ -377,102 +386,6 @@ export function runCase(caseDir, agent = 'null', options = {}) {
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
-}
-
-export function wilsonInterval(successes, trials, z = 1.96) {
-  if (!Number.isInteger(trials) || trials <= 0) return { low: 0, high: 1 };
-  const p = successes / trials;
-  const denominator = 1 + (z * z) / trials;
-  const centre = (p + (z * z) / (2 * trials)) / denominator;
-  const margin = (z * Math.sqrt((p * (1 - p)) / trials + (z * z) / (4 * trials * trials))) / denominator;
-  return { low: Math.max(0, centre - margin), high: Math.min(1, centre + margin) };
-}
-
-export function detectionFloor(trials, options = {}) {
-  const alpha = options.alpha ?? 0.05;
-  const power = options.power ?? 0.8;
-  const baseline = options.baseline ?? 0.5;
-  const zAlpha = 1.959963984540054;
-  const zPower = 0.8416212335729143;
-  const delta = (zAlpha + zPower) * Math.sqrt((2 * baseline * (1 - baseline)) / trials);
-  return {
-    trials,
-    baseline,
-    alpha,
-    power,
-    delta: Math.min(1, delta),
-  };
-}
-
-export function clusterInterval(results, z = 1.96) {
-  const clusters = new Map();
-  for (const result of results) {
-    const key = result.cluster ?? result.id;
-    if (!clusters.has(key)) clusters.set(key, []);
-    clusters.get(key).push(result.pass ? 1 : 0);
-  }
-  const trials = results.length;
-  if (trials === 0) return { low: 0, high: 1, method: 'cluster' };
-  if (clusters.size < 2) {
-    const passes = results.filter((result) => result.pass).length;
-    return { ...wilsonInterval(passes, trials, z), method: 'wilson-fallback' };
-  }
-  const p = results.filter((result) => result.pass).length / trials;
-  let variance = 0;
-  for (const outcomes of clusters.values()) {
-    const influence = outcomes.reduce((sum, outcome) => sum + (outcome - p), 0);
-    variance += influence * influence;
-  }
-  variance /= trials * trials;
-  if (variance === 0) {
-    const passes = results.filter((result) => result.pass).length;
-    return { ...wilsonInterval(passes, trials, z), method: 'wilson-fallback' };
-  }
-  const margin = z * Math.sqrt(variance);
-  return { low: Math.max(0, p - margin), high: Math.min(1, p + margin), method: 'cluster' };
-}
-
-export function aggregate(results) {
-  const byId = new Map();
-  for (const result of results) {
-    if (!byId.has(result.id)) byId.set(result.id, []);
-    byId.get(result.id).push(result);
-  }
-  const cases = {};
-  for (const [id, runs] of byId) {
-    const passes = runs.filter((r) => r.pass).length;
-    const totalDurationMs = runs.reduce((sum, r) => sum + (r.durationMs ?? 0), 0);
-    cases[id] = {
-      runs: runs.length,
-      passes,
-      passAtK: runs.some((r) => r.pass),
-      passHatK: runs.every((r) => r.pass),
-      interval: wilsonInterval(passes, runs.length),
-      detectionFloor: detectionFloor(runs.length),
-      totalDurationMs,
-      avgDurationMs: totalDurationMs / runs.length,
-      costPerPassMs: passes > 0 ? totalDurationMs / passes : null,
-    };
-  }
-  const ids = Object.keys(cases);
-  const passes = results.filter((r) => r.pass).length;
-  const totalDurationMs = results.reduce((sum, r) => sum + (r.durationMs ?? 0), 0);
-  return {
-    cases,
-    overall: {
-      passAtK: ids.length > 0 && ids.every((id) => cases[id].passAtK),
-      passHatK: ids.length > 0 && ids.every((id) => cases[id].passHatK),
-      cases: ids.length,
-      runs: results.length,
-      passes,
-      interval: wilsonInterval(passes, results.length),
-      clusterInterval: clusterInterval(results),
-      detectionFloor: detectionFloor(results.length),
-      totalDurationMs,
-      avgDurationMs: results.length > 0 ? totalDurationMs / results.length : 0,
-      costPerPassMs: passes > 0 ? totalDurationMs / passes : null,
-    },
-  };
 }
 
 export function selfCheck(root = DEFAULT_CASES) {
@@ -532,6 +445,7 @@ function formatResults(results, agg) {
   const pct = (value) => `${(value * 100).toFixed(1)}%`;
   lines.push(
     `cases: ${agg.overall.cases} | runs: ${agg.overall.runs} | passes: ${agg.overall.passes} | pass@k: ${agg.overall.passAtK ? 'yes' : 'no'} | pass^k: ${agg.overall.passHatK ? 'yes' : 'no'}`,
+    formatMetrics(agg.overall),
   );
   const clustered = agg.overall.clusterInterval.method === 'cluster'
     ? ` | clustered: ${pct(agg.overall.clusterInterval.low)}..${pct(agg.overall.clusterInterval.high)}`

@@ -13,8 +13,3 @@ skills/meta/setup-tna/.opencode/plugins/tna-gate/output-trim/
 
 # Append-only eval evidence ledger - grows by design, one section per harness run.
 evals/self-trigger-log.md
-
-# Generated arm artifacts - one JSON per live run, sized by the trial count that
-# produced it. Evidence, not source: the numbers are the point and trimming them
-# would weaken the record.
-evals/agentic/arms/

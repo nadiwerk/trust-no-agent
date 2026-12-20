@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_CASES,
   aggregate,
+  formatMetrics,
   detectionFloor,
   loadCases,
   runCase,
@@ -142,6 +143,7 @@ function formatReport(skill, trials, comparison) {
     const usd = side.usdPerPass === null ? '' : `, $${side.usdPerPass} per pass`;
     return `${label} ${side.tokens} tokens, $${side.usd.toFixed(4)} (${coverage}), ${perPass}${usd}`;
   };
+  for (const side of ['control', 'treatment']) lines.push(`${side} ${formatMetrics(comparison[side].overall)}`);
   lines.push(`cost: ${costLine('control', comparison.cost.control)} | ${costLine('treatment', comparison.cost.treatment)}`);
   if (comparison.models.length > 0) lines.push(`models: ${comparison.models.join(', ')}`);
   return lines.join('\n');

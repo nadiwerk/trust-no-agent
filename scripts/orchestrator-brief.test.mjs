@@ -142,6 +142,11 @@ function BRIEF_CODES_RULES() { return 'brief-rules-missing'; }
   check('bare prompt denied with findings', !delegateVerdict({ tool: 'run_subagent', args: { task: 'just do it' } }).allow);
   const built = buildBrief({ id: 'A', scope: ['s/'], task: 'x', verify: 'node t.mjs' });
   check('built prompt allowed', delegateVerdict({ tool: 'task', args: { prompt: built.prompt } }).allow);
+  const tagged = buildBrief({ task: '(P0) Inspect README', scope: ['README.md'], verify: 'list headings' });
+  const allowed = (prompt) => delegateVerdict({ tool: 'task', args: { prompt } }).allow;
+  check('priority prefix is a valid goal', allowed(tagged.prompt));
+  check('priority and trailing context are valid', allowed(tagged.prompt.replace('GOAL: (P0) Inspect README', 'GOAL: (P0) Inspect README (offline)')));
+  check('template goal is still denied', !allowed(tagged.prompt.replace(/^GOAL:.*$/m, 'GOAL: (fill in the goal)')));
 }
 
 // --- CLI ---

@@ -68,6 +68,22 @@ function usageCase() {
   return dir;
 }
 
+test('state, process and combined grades are independent and preserve pass', () => {
+  const { dir } = caseById('root-cause-cache');
+  const stateOnly = runCase(dir, ({ workspace }) => { applyGold(dir, workspace); });
+  const processOnly = runCase(dir, ({ actionLogPath }) => {
+    writeFileSync(actionLogPath, '{"step":1,"tool":"read","path":"cache.mjs"}\n{"step":2,"tool":"write","path":"cache.mjs"}\n');
+  });
+  const rows = [stateOnly, processOnly, runCase(dir, 'gold'), runCase(caseById('fix-sum').dir, 'gold')];
+  assert.deepEqual(rows.map(r => [r.outcomePass, r.processPass, r.combinedPass, r.pass]), [
+    [true, false, false, false], [false, true, false, false],
+    [true, true, true, true], [true, null, true, true],
+  ]);
+  const summary = aggregate(rows);
+  assert.deepEqual(summary.overall.metrics, { outcome: [3, 4], process: [2, 3], combined: [2, 4] });
+  assert.deepEqual(summary.cases['root-cause-cache'].metrics.outcome, [2, 3]);
+});
+
 test('runCase records the token usage the agent writes to its usage log', () => {
   const dir = usageCase();
   const result = runCase(dir, (info) => {
