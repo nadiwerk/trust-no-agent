@@ -22,7 +22,7 @@ import {
   statSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -33,6 +33,7 @@ export const DEFAULT_CASES = join(ROOT, 'evals', 'agentic', 'cases');
 const sha = (buffer) => createHash('sha256').update(buffer).digest('hex');
 
 export function loadCases(root = DEFAULT_CASES) {
+  root = resolve(root);
   if (!existsSync(root)) throw new Error(`cases root missing: ${root}`);
   const cases = [];
   for (const entry of readdirSync(root)) {

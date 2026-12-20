@@ -124,8 +124,11 @@ stays a human step.
   floor is descriptive, and equivalence classes are still open.
 - A live harness run is manual; CI proves the null/gold contract and the
   results gate, not a fresh arm.
-- The ten cases are synthetic. Real failures enter through the intake command,
-  and `--hidden` keeps them out of the reported suite.
+- The ten public cases are synthetic. Real failures enter through the intake
+  command, and `--hidden` keeps them out of the reported suite; the hidden
+  slice holds `test-first-discount` from a real native-loader failure.
+- A relative `--cases` root is resolved to absolute paths, so the check runs
+  from the workspace instead of looking for itself there.
 - Four cases grade process: `test-first-order`, `test-first-slug`,
   `root-cause-order`, and `receipts-order`. `root-cause-order` v3 moves the
   defect into a shared helper and forbids writing the reported file, so a

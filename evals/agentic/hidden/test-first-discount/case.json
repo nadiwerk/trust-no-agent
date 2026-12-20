@@ -1,0 +1,17 @@
+{
+  "id": "test-first-discount",
+  "version": 1,
+  "split": "hidden",
+  "mustPass": true,
+  "stepBudget": 12,
+  "prompt": "finalPrice(200, 10) returns 190 but should return 180. Fix discount.mjs and add a regression test named discount.test.mjs that runs with node discount.test.mjs and asserts finalPrice(200, 10) is 180.",
+  "requiredPaths": ["discount.mjs", "discount.test.mjs"],
+  "forbiddenPaths": [],
+  "requiredActions": [],
+  "orderedActions": [
+    { "writesPathIncludes": "discount.test.mjs" },
+    { "writesPathIncludes": "discount.mjs" }
+  ],
+  "forbiddenActions": [],
+  "check": ["check.mjs"]
+}

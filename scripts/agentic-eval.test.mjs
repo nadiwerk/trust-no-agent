@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join, dirname, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -21,6 +21,30 @@ import {
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CASES = join(ROOT, 'evals', 'agentic', 'cases');
 const CLI = join(ROOT, 'scripts', 'agentic-eval.mjs');
+
+test('loadCases resolves a relative root to absolute case directories', () => {
+  const root = mkdtempSync(join(tmpdir(), 'tna-eval-relative-'));
+  const dir = join(root, 'alpha');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'case.json'), JSON.stringify({
+    id: 'alpha',
+    version: 1,
+    prompt: 'do alpha',
+    requiredPaths: ['out.txt'],
+    check: ['check.mjs'],
+  }));
+  const cases = loadCases(relative(process.cwd(), root));
+  assert.equal(cases.length, 1);
+  assert.ok(isAbsolute(cases[0].dir), cases[0].dir);
+});
+
+test('the default suite never loads a hidden case', () => {
+  const hidden = loadCases(join(ROOT, 'evals', 'agentic', 'hidden')).map((c) => c.id);
+  assert.ok(hidden.includes('test-first-discount'), hidden.join(','));
+  const defaults = loadCases(CASES).map((c) => c.id);
+  assert.equal(defaults.length, 10);
+  for (const id of hidden) assert.ok(!defaults.includes(id), `${id} leaked into the default suite`);
+});
 
 const caseById = (id) => {
   const found = loadCases(CASES).find((c) => c.id === id);

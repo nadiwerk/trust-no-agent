@@ -16,3 +16,8 @@ node scripts/eval-intake.mjs --report failure.json --hidden
 
 The case lands with `split: "hidden"` and `mustPass: true`. It stays red until
 fixture/, gold/, and check.mjs are filled.
+
+`test-first-discount` is the first seeded case. It comes from a real
+native-loader run that edited the source before writing the regression test.
+Its check rejects a source-first episode through `orderedActions`, and the
+default suite never loads it.

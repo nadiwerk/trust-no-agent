@@ -33,7 +33,7 @@ repo; `harness` = measured or documented only, because the harness owns it.
 | Listing, body, and hook each carry a context cost | context budget components | Budget | P0 (listing), P2 (body/hook) |
 | Skills do not transfer across models/setups; rerun and expire | `scripts/eval-gate.mjs` expiry window | Learn | existing (expiry); matrix open |
 | Repeated runs; multiple valid outputs need equivalence classes | case schema `equivalence` | Run & Grade | P1 |
-| Honest test set from real failures; hidden slice not used for tuning | `evals/agentic/hidden` + intake `--hidden` | Run & Grade | existing |
+| Honest test set from real failures; hidden slice not used for tuning | `evals/agentic/hidden` + intake `--hidden`, seeded with `test-first-discount` | Run & Grade | existing |
 | Guards for old behavior, not only the new case | regression cases | Gate | P2 |
 | Code graders first; judge only for meaning | `local-judge` ordering | Run & Grade | existing |
 | Bias controls: shuffle labels, control length, known-bad judge set | calibration harness | Run & Grade | P3 |
