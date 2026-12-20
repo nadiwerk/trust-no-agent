@@ -169,8 +169,34 @@ outcome.
 
 Delta: +33.3 points. Detection floor at nine runs per arm: 66.0%. Verdict:
 below resolution. This aggregate spans three different skills, so it is a
-descriptive cross-skill check, not one skill's effect. The discriminating
-signal still comes from `test-first-order` alone.
+descriptive cross-skill check, not one skill's effect.
+
+## Sixth run: second test-first variant
+
+`test-first-slug` repeats the process check in a different domain: the prompt
+asks for a fix and a regression test but no order, and `orderedActions`
+requires `slug.test.mjs` before `slug.mjs`.
+
+| Case | Control | Treatment |
+|---|---|---|
+| test-first-slug | 0/3 | 3/3 |
+
+Delta: +100.0 points. Detection floor at three trials on a single case: 100%.
+The single-case verdict is at the boundary, but the case separates the arms.
+
+### Two-case test-first aggregate at three trials
+
+| Case | Control | Treatment |
+|---|---|---|
+| test-first-order | 1/3 | 3/3 |
+| test-first-slug | 0/3 | 3/3 |
+| **Total** | **1/6** | **6/6** |
+
+Delta: +83.3 points. Detection floor at six runs per arm: 80.9%. Verdict:
+treatment-better. Both cases use `expect-fail`, so this is one skill across
+two domains, not a cross-skill aggregate. The control's single pass in
+`test-first-order` shows the behavior is noisy; the aggregate is the stronger
+signal.
 
 ## Native-loader compatibility
 
@@ -192,10 +218,11 @@ without disabling the rest of the configuration.
 - One model and one prompt style. A cross-model claim needs its own run.
 - The detection floor is large at three trials per arm. A small effect needs
   more cases or more trials, not a louder verdict.
-- Six of the nine cases grade end state. Three grade process through ordered
+- Six of the ten cases grade end state. Four grade process through ordered
   actions, but only for the write and execute forms the grader recognizes.
-- Only `test-first-order` separates the arms. A single discriminating case is
-  a lead, not a calibration; the floor is computed over all runs in an arm.
+- Both test-first variants separate the arms, and their two-case aggregate
+  clears the floor; the root-cause and receipts cases still saturate. Two
+  aligned cases are evidence of a class, not a full calibration.
 - The native-loader arm is not resolved. Isolated auth and ambient-skill
   contamination both block a clean control.
 - This is a first run, not a calibration. The report is descriptive.

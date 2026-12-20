@@ -106,9 +106,9 @@ Paths are rejected when absolute or when they traverse outside the case. The
   between-cluster variance falls back to Wilson and says so. The detection
   floor is descriptive, and equivalence classes are still open.
 - A live harness run is manual; CI proves the null/gold contract only.
-- The nine cases are synthetic. Real failures enter through the intake command.
-- Three cases grade process: `test-first-order`, `root-cause-order`, and
-  `receipts-order`. `root-cause-order` currently saturates on a simple bug, so
-  it proves the grader, not a skill effect.
+- The ten cases are synthetic. Real failures enter through the intake command.
+- Four cases grade process: `test-first-order`, `test-first-slug`,
+  `root-cause-order`, and `receipts-order`. The last two currently saturate on
+  simple tasks, so they prove the grader, not a skill effect.
 - Ordered grading recognizes common shell write forms (`>`/`>>`, `tee`), not
   every possible way a command can mutate a file.

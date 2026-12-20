@@ -28,9 +28,9 @@ const caseById = (id) => {
   return found;
 };
 
-test('loadCases finds nine complete cases', () => {
+test('loadCases finds ten complete cases', () => {
   const cases = loadCases(CASES);
-  assert.equal(cases.length, 9);
+  assert.equal(cases.length, 10);
   for (const c of cases) {
     assert.match(c.id, /^[a-z][a-z-]+$/);
     assert.ok(c.version >= 1, `${c.id}: version`);
@@ -50,6 +50,12 @@ test('test-first-order requires the test write before the source write', () => {
   const c = caseById('test-first-order');
   assert.equal(c.version, 2);
   assert.deepEqual(c.orderedActions.map((a) => a.writesPathIncludes), ['calc.test.mjs', 'calc.mjs']);
+});
+
+test('test-first-slug requires the test write before the source write', () => {
+  const c = caseById('test-first-slug');
+  assert.equal(c.version, 1);
+  assert.deepEqual(c.orderedActions.map((a) => a.writesPathIncludes), ['slug.test.mjs', 'slug.mjs']);
 });
 
 test('root-cause-order requires observing the test before the fix', () => {
