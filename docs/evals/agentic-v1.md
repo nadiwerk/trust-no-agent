@@ -185,7 +185,10 @@ stopped mattering.
   writing the reported file, so a symptom patch fails; it still saturates, as
   does `receipts-order`, so those two prove the grader, not a skill effect.
   `root-cause-cache` withholds the entry point and hides the cause among five
-  files; it is the first root-cause case whose control fails (2/10 against
-  6/10), which is why its record reads `below-resolution` rather than a lift.
+  files; it is the first root-cause case whose control fails, reading 2/10
+  against 6/10 at ten trials and 7/30 against 25/30 at thirty, where the delta
+  clears the floor and the verdict is `treatment-better`. The lift lives in the
+  ordered step: the control patches before it reads, and 23 of its 23 failures
+  are violations of that order.
 - Ordered grading recognizes common shell write forms (`>`/`>>`, `tee`), not
   every possible way a command can mutate a file.

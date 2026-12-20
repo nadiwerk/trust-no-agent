@@ -323,7 +323,31 @@ the case now separates the arms, and ten trials are not enough to call the
 difference. The honest reading is narrow — with the entry point withheld, the
 skill doubled the pass rate on this case and did not clear the bar the suite
 sets. It is the first root-cause record where the control fails, which is what
-the mandate needed; it is not a lift.
+the mandate needed; at ten trials it was not a lift.
+
+## The tenth run at thirty trials
+
+Thirty trials per arm settle the question
+(`evals/agentic/arms/2026-12-20-root-cause-cache-30-trials.json`):
+
+| Case | Control | Treatment | Control tokens | Treatment tokens | Control $ | Treatment $ | $ per pass |
+|---|---|---|---|---|---|---|---|
+| root-cause-cache (v1) | 7/30 | 25/30 | 510,578 | 1,425,487 | 1.8601 | 3.9558 | 0.2657 vs 0.1582 |
+
+Delta 60.0 points against a floor of 36.2, verdict `treatment-better`. The
+treatment spends 2.8 times the tokens and 2.1 times the dollars per run, and
+0.60 times the dollars per verified pass: more money in total, less money per
+pass, because the control's failures buy nothing.
+
+The caveat is where the difference lives. Every recorded failure in both arms
+is an ordered-action violation — the arm wrote before reading the cache module:
+23 of the control's 23 failures at steps 3 to 5, and 5 of the treatment's 5 at
+steps 4 to 7. The case grades read-then-write, which is the diagnosis loop
+`root-cause` prescribes, so part of the delta is process compliance by
+construction. The state check still has to pass for a trial to count, so a
+compliant but wrong patch fails; the record should be read as "the skill makes
+the arm investigate before it patches, and that order yields more correct
+fixes", not as "the skill makes the model smarter."
 
 ## Eleventh run: the hidden slice, live
 
@@ -391,13 +415,16 @@ and a measured discipline: the skill can lose its mandate on evidence.
   actions, but only for the write and execute forms the grader recognizes.
 - Both test-first variants separate the arms, and their two-case aggregate
   clears the floor; the hidden test-first case separates the arms live. The
-  root-cause pair (v2 and v3) saturates, the new v1 separates without clearing
-  the floor, and receipts still saturates. Three aligned cases are evidence of
-  a class, not a full calibration.
+  root-cause pair (v2 and v3) saturates, the new v1 separates and clears the
+  floor at thirty trials (7/30 against 25/30), and receipts still saturates.
+  Three aligned cases are evidence of a class, not a full calibration.
 - The new case needed three shapes to fail the control, and the shape that
   mattered was withholding the entry point, not the bug difficulty. Difficulty
   by omission is a design choice the doc should name: it measures diagnosis
   under search, not diagnosis of a subtle bug.
+- The thirty-trial lift is mostly ordered-action compliance: the skill makes the
+  arm read before it writes, and the case grades that order. A cross-model or
+  non-process run would separate "investigates first" from "diagnoses better".
 - The native-loader arm is not resolved. Isolated auth and ambient-skill
   contamination both block a clean control.
 - This is a first run, not a calibration. The report is descriptive.
