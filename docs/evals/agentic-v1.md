@@ -153,6 +153,14 @@ A decision older than the last saturated record does not count. A `retired`
 decision must also leave the router's MANDATORY list, or `--check` fails: the
 gate verifies the demotion happened instead of trusting the commit message.
 
+The first decision is `kept` for `root-cause`. Three records saturate at
+6/6 against 6/6, and the priced one costs 1.93 times the dollars per verified
+pass, but the delta is zero rather than negative. The mandate is procedural:
+demoting the skill would also drop the classifier, the ledger `Loaded` flag,
+and the doctor signal that record whether the rule was applied, and a zero
+pass-rate delta on two synthetic cases is not evidence that the procedure
+stopped mattering.
+
 ## Limits of v1
 
 - Action grading reads an explicit JSONL log, not a harness transcript; a
@@ -163,15 +171,21 @@ gate verifies the demotion happened instead of trusting the commit message.
   floor is descriptive, and equivalence classes are still open.
 - A live harness run is manual; CI proves the null/gold contract and the
   results gate, not a fresh arm.
-- The ten public cases are synthetic. Real failures enter through the intake
+- The eleven public cases are synthetic. Real failures enter through the intake
   command, and `--hidden` keeps them out of the reported suite; the hidden
-  slice holds `test-first-discount` from a real native-loader failure.
+  slice holds `test-first-discount` from a real native-loader failure. It has a
+  live arm now (0/6 control against 6/6 treatment), kept as an artifact in
+  `evals/agentic/arms/` and never as a gate record: the gate loads the reported
+  suite, and a hidden result in the ledger would become a tuning target.
 - A relative `--cases` root is resolved to absolute paths, so the check runs
   from the workspace instead of looking for itself there.
-- Four cases grade process: `test-first-order`, `test-first-slug`,
-  `root-cause-order`, and `receipts-order`. `root-cause-order` v3 moves the
-  defect into a shared helper and forbids writing the reported file, so a
-  symptom patch fails; it still saturates, as does `receipts-order`, so those
-  two prove the grader, not a skill effect.
+- Five cases grade process: `test-first-order`, `test-first-slug`,
+  `root-cause-order`, `root-cause-cache`, and `receipts-order`.
+  `root-cause-order` v3 moves the defect into a shared helper and forbids
+  writing the reported file, so a symptom patch fails; it still saturates, as
+  does `receipts-order`, so those two prove the grader, not a skill effect.
+  `root-cause-cache` withholds the entry point and hides the cause among five
+  files; it is the first root-cause case whose control fails (2/10 against
+  6/10), which is why its record reads `below-resolution` rather than a lift.
 - Ordered grading recognizes common shell write forms (`>`/`>>`, `tee`), not
   every possible way a command can mutate a file.

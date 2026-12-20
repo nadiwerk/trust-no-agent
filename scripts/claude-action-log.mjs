@@ -118,7 +118,7 @@ function main(argv) {
     ...argv,
   ], {
     encoding: 'utf8',
-    timeout: 110000,
+    timeout: 240000,
     maxBuffer: 64 * 1024 * 1024,
   });
 

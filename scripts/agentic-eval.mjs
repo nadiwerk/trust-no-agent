@@ -283,7 +283,10 @@ function runAgent(agent, testCase, workspace, actionLogPath, usageLogPath) {
       shell: true,
       cwd: workspace,
       encoding: 'utf8',
-      timeout: testCase.agentTimeoutMs ?? 120000,
+      // Must stay above the wrapper's own 240s limit: when the outer spawn wins
+      // the race, a slow trial is recorded as a failed trial instead of timing out
+      // inside the agent where the retry policy can see it.
+      timeout: testCase.agentTimeoutMs ?? 300000,
       env: agentEnv(workspace, testCase, actionLogPath, usageLogPath),
     });
     if (run.status !== 0) {

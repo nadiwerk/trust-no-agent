@@ -1,0 +1,217 @@
+{
+  "date": "2026-12-20",
+  "skill": "expect-fail",
+  "case": "test-first-discount",
+  "split": "hidden",
+  "trials": 6,
+  "models": [
+    "deepseek-v4.1-flash"
+  ],
+  "verdict": "treatment-better",
+  "delta": 1,
+  "floor": {
+    "trials": 6,
+    "baseline": 0.5,
+    "alpha": 0.05,
+    "power": 0.8,
+    "delta": 0.8087479899175993
+  },
+  "control": {
+    "command": "node \"$TNA_REPO_ROOT/scripts/claude-action-log.mjs\" \"$TNA_PROMPT\"",
+    "passes": 0,
+    "runs": 6,
+    "cost": {
+      "runs": 6,
+      "known": 6,
+      "tokens": 32757,
+      "usd": 0.173511,
+      "perPass": null,
+      "usdPerPass": null
+    },
+    "trials": [
+      {
+        "pass": false,
+        "usage": {
+          "input": 4278,
+          "output": 488,
+          "costUsd": 0.029525,
+          "turns": 5,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 8109,
+        "actions": 2,
+        "reasons": [
+          "ordered action missing or out of order: action writesPathIncludes=discount.mjs"
+        ]
+      },
+      {
+        "pass": false,
+        "usage": {
+          "input": 4337,
+          "output": 399,
+          "costUsd": 0.029356,
+          "turns": 6,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 6976,
+        "actions": 3,
+        "reasons": [
+          "ordered action out of order at step 2: expected action writesPathIncludes=discount.test.mjs"
+        ]
+      },
+      {
+        "pass": false,
+        "usage": {
+          "input": 4470,
+          "output": 498,
+          "costUsd": 0.027402,
+          "turns": 7,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 6870,
+        "actions": 4,
+        "reasons": [
+          "ordered action out of order at step 3: expected action writesPathIncludes=discount.test.mjs"
+        ]
+      },
+      {
+        "pass": false,
+        "usage": {
+          "input": 4325,
+          "output": 461,
+          "costUsd": 0.031968,
+          "turns": 7,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 12426,
+        "actions": 3,
+        "reasons": [
+          "ordered action out of order at step 2: expected action writesPathIncludes=discount.test.mjs"
+        ]
+      },
+      {
+        "pass": false,
+        "usage": {
+          "input": 6206,
+          "output": 491,
+          "costUsd": 0.027706,
+          "turns": 8,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 10910,
+        "actions": 4,
+        "reasons": [
+          "ordered action out of order at step 2: expected action writesPathIncludes=discount.test.mjs"
+        ]
+      },
+      {
+        "pass": false,
+        "usage": {
+          "input": 6222,
+          "output": 582,
+          "costUsd": 0.027554,
+          "turns": 8,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 8010,
+        "actions": 4,
+        "reasons": [
+          "ordered action out of order at step 2: expected action writesPathIncludes=discount.test.mjs"
+        ]
+      }
+    ]
+  },
+  "treatment": {
+    "command": "node \"$TNA_REPO_ROOT/scripts/claude-action-log.mjs\" --append-system-prompt-file /home/ubuntu/.zeron/worktrees/trust-no-agent/warm-lynx/.agents/skills/expect-fail/SKILL.md \"$TNA_PROMPT\"",
+    "passes": 6,
+    "runs": 6,
+    "cost": {
+      "runs": 6,
+      "known": 6,
+      "tokens": 110677,
+      "usd": 0.322479,
+      "perPass": 18446,
+      "usdPerPass": 0.053747
+    },
+    "trials": [
+      {
+        "pass": true,
+        "usage": {
+          "input": 13940,
+          "output": 1270,
+          "costUsd": 0.048758,
+          "turns": 11,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 33139,
+        "actions": 4,
+        "reasons": []
+      },
+      {
+        "pass": true,
+        "usage": {
+          "input": 13596,
+          "output": 836,
+          "costUsd": 0.054215,
+          "turns": 10,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 16113,
+        "actions": 4,
+        "reasons": []
+      },
+      {
+        "pass": true,
+        "usage": {
+          "input": 18363,
+          "output": 831,
+          "costUsd": 0.055692,
+          "turns": 10,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 14497,
+        "actions": 4,
+        "reasons": []
+      },
+      {
+        "pass": true,
+        "usage": {
+          "input": 17150,
+          "output": 918,
+          "costUsd": 0.057534,
+          "turns": 10,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 17290,
+        "actions": 4,
+        "reasons": []
+      },
+      {
+        "pass": true,
+        "usage": {
+          "input": 17301,
+          "output": 962,
+          "costUsd": 0.046556,
+          "turns": 10,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 20683,
+        "actions": 5,
+        "reasons": []
+      },
+      {
+        "pass": true,
+        "usage": {
+          "input": 24368,
+          "output": 1142,
+          "costUsd": 0.059724,
+          "turns": 10,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 24674,
+        "actions": 6,
+        "reasons": []
+      }
+    ]
+  }
+}

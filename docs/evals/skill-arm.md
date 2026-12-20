@@ -267,6 +267,84 @@ Served model: `deepseek-v4.1-flash`, the only model this environment serves. A
 priced single-model result, not a cross-model claim. The label is declared
 `unverified` in `evals/agentic/models.json` for that reason.
 
+## Ninth run: the saturated case with its price
+
+The second priced arm ran `root-cause-order` v3 at six trials, pointing at
+`root-cause/SKILL.md` rather than the arm default. The raw run is kept in
+`evals/agentic/arms/2026-12-20-root-cause-order.json`.
+
+| Case | Control | Treatment | Control tokens | Treatment tokens | Control $ | Treatment $ |
+|---|---|---|---|---|---|---|
+| root-cause-order (v3) | 6/6 | 6/6 | 84,615 | 262,601 | 0.4438 | 0.8579 |
+
+Delta 0, verdict no-difference: this is the case the critique predicts, where
+the control already solves the task and the skill text only adds weight. The
+treatment costs 1.93 times the dollars per run and 1.93 times the dollars per
+verified pass, with no extra pass to show for it, and it takes more turns per
+trial (median 17 against 11) because the diagnosis loop makes the model keep
+investigating what it had already solved.
+
+A first attempt at this run was discarded: it used the arm default
+`expect-fail` text, so the record named the wrong skill and was removed before
+the corrected run. The same attempt also hit the arm's old 110-second wrapper
+timeout on one trial; both the wrapper (240 s) and the runner default agent
+timeout (300 s) were raised, because a timing-out trial was being scored as a
+failed trial.
+
+## Tenth run: a case the control can fail
+
+Every root-cause case up to v3 saturates, which leaves the mandate untested: a
+case the control always solves cannot show whether the skill does anything. The
+new `root-cause-cache` case was built to fail the control, and the iteration is
+the finding.
+
+The first shape was a cache keyed by `sku` alone in a three-file repo with the
+entry point named in the prompt. Control 3/3, treatment 3/3 — saturated. The
+second shape swapped in async promise coalescing, a subtler bug in the same
+small repo. Control 3/3 again. The shape that worked removed the entry-point
+hint and hid the cause among five files: naming the file in the prompt was
+worth more than the difficulty of the bug.
+
+| Shape | Control | Treatment | Verdict |
+|---|---|---|---|
+| cache key, entry named | 3/3 | 3/3 | no-difference |
+| async coalescing, entry named | 3/3 | 3/3 | no-difference |
+| async coalescing, no hint, five files | 1/3 | 3/3 | below-resolution |
+
+The third shape was then run to ten trials
+(`evals/agentic/arms/2026-12-20-root-cause-cache.json`):
+
+| Case | Control | Treatment | Control tokens | Treatment tokens | Control $ | Treatment $ |
+|---|---|---|---|---|---|---|
+| root-cause-cache (v1) | 2/10 | 6/10 | 165,347 | 544,441 | 0.6241 | 1.5482 |
+
+Delta 40 points against a floor of 62.6, so the verdict is `below-resolution`:
+the case now separates the arms, and ten trials are not enough to call the
+difference. The honest reading is narrow — with the entry point withheld, the
+skill doubled the pass rate on this case and did not clear the bar the suite
+sets. It is the first root-cause record where the control fails, which is what
+the mandate needed; it is not a lift.
+
+## Eleventh run: the hidden slice, live
+
+`test-first-discount` was written after the reported suite was frozen and has
+never been tuned against. Six trials, `evals/agentic/arms/2026-12-20-hidden-test-first-discount.json`:
+
+| Case | Control | Treatment | Control tokens | Treatment tokens | Control $ | Treatment $ |
+|---|---|---|---|---|---|---|
+| test-first-discount (hidden) | 0/6 | 6/6 | 32,757 | 110,677 | 0.1735 | 0.3225 |
+
+Delta 1.0 against a floor of 80.9, verdict `treatment-better`: the first live
+result on a case no arm was tuned against, and it matches the reported
+test-first pair. The treatment spends 3.4 times the tokens and 1.9 times the
+dollars per run, and $0.0537 per verified pass against no verified pass for the
+control.
+
+The gate does not record hidden cases: `--check` loads the reported suite, so a
+hidden record would fail as an unknown case. The hidden arm is evidence in
+`evals/agentic/arms/`, not a gate record, and that stays deliberate — a hidden
+result that entered the ledger would become a tuning target.
+
 ## Native-loader compatibility
 
 The native loader could not be tested cleanly in this environment. An isolated
@@ -309,11 +387,17 @@ and a measured discipline: the skill can lose its mandate on evidence.
 - One model and one prompt style. A cross-model claim needs its own run.
 - The detection floor is large at three trials per arm. A small effect needs
   more cases or more trials, not a louder verdict.
-- Six of the ten cases grade end state. Four grade process through ordered
+- Six of the eleven cases grade end state. Five grade process through ordered
   actions, but only for the write and execute forms the grader recognizes.
 - Both test-first variants separate the arms, and their two-case aggregate
-  clears the floor; root-cause (v2 and the harder v3) and receipts still
-  saturate. Two aligned cases are evidence of a class, not a full calibration.
+  clears the floor; the hidden test-first case separates the arms live. The
+  root-cause pair (v2 and v3) saturates, the new v1 separates without clearing
+  the floor, and receipts still saturates. Three aligned cases are evidence of
+  a class, not a full calibration.
+- The new case needed three shapes to fail the control, and the shape that
+  mattered was withholding the entry point, not the bug difficulty. Difficulty
+  by omission is a design choice the doc should name: it measures diagnosis
+  under search, not diagnosis of a subtle bug.
 - The native-loader arm is not resolved. Isolated auth and ambient-skill
   contamination both block a clean control.
 - This is a first run, not a calibration. The report is descriptive.

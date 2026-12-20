@@ -13,7 +13,7 @@ repo; `harness` = measured or documented only, because the harness owns it.
 | Finding | Target check | Stage | Status |
 |---|---|---|---|
 | Every eval needs input, gold, run, grade, and a number with spread | `evals/agentic/cases/` + runner | Run & Grade | P1 v1 |
-| The grader is itself under test; report agreement with human labels | `scripts/eval-kappa.mjs` (Cohen's kappa) | Run & Grade | P3 v1 (declared labels; human panel open) |
+| The grader is itself under test; report agreement with human labels | `scripts/eval-kappa.mjs` (Cohen's kappa) | Run & Grade | P3 v1 (declared labels; panel protocol ready, two raters blocked — `docs/evals/human-panel.md`) |
 | Dev/test split; never report a tuned case | `evals/*/dev` + `evals/*/test` directories | Run & Grade | existing |
 | Detection floor: know the smallest delta the eval can trust | interval + power report in the runner | Run & Grade | existing |
 | CI cadence: cheap every commit, judge on change, full at release | CI tiers | Gate | P3 (one gate step live) |

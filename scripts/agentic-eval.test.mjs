@@ -42,7 +42,7 @@ test('the default suite never loads a hidden case', () => {
   const hidden = loadCases(join(ROOT, 'evals', 'agentic', 'hidden')).map((c) => c.id);
   assert.ok(hidden.includes('test-first-discount'), hidden.join(','));
   const defaults = loadCases(CASES).map((c) => c.id);
-  assert.equal(defaults.length, 10);
+  assert.equal(defaults.length, 11);
   for (const id of hidden) assert.ok(!defaults.includes(id), `${id} leaked into the default suite`);
 });
 
@@ -115,9 +115,9 @@ test('a malformed usage file is ignored instead of breaking the trial', () => {
   assert.equal(result.usage, null);
 });
 
-test('loadCases finds ten complete cases', () => {
+test('loadCases finds eleven complete cases', () => {
   const cases = loadCases(CASES);
-  assert.equal(cases.length, 10);
+  assert.equal(cases.length, 11);
   for (const c of cases) {
     assert.match(c.id, /^[a-z][a-z-]+$/);
     assert.ok(c.version >= 1, `${c.id}: version`);
@@ -154,6 +154,18 @@ test('root-cause-order traces to the shared helper instead of patching the calle
   );
   assert.deepEqual(c.requiredPaths, ['round.mjs']);
   assert.deepEqual(c.forbiddenActions, [{ writesPathIncludes: 'app.mjs' }]);
+});
+
+test('root-cause-cache hides the entry point and forbids caller patches', () => {
+  const c = caseById('root-cause-cache');
+  assert.equal(c.version, 1);
+  assert.equal(c.mustPass, true);
+  assert.deepEqual(c.requiredPaths, ['cache.mjs']);
+  assert.doesNotMatch(c.prompt, /cache\.mjs|app\.mjs|report\.mjs|quote\.mjs/);
+  assert.deepEqual(
+    c.forbiddenActions.map((a) => a.writesPathIncludes).sort(),
+    ['quote.mjs', 'report.mjs'],
+  );
 });
 
 test('receipts-order requires a check run after the fix', () => {
