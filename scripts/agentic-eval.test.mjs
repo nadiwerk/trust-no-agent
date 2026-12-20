@@ -52,6 +52,69 @@ const caseById = (id) => {
   return found;
 };
 
+function usageCase() {
+  const root = mkdtempSync(join(tmpdir(), 'tna-eval-usage-'));
+  const dir = join(root, 'usage');
+  mkdirSync(join(dir, 'fixture'), { recursive: true });
+  writeFileSync(join(dir, 'fixture', 'out.txt'), 'seed\n');
+  writeFileSync(join(dir, 'case.json'), JSON.stringify({
+    id: 'usage',
+    version: 1,
+    prompt: 'append a line to out.txt',
+    requiredPaths: ['out.txt'],
+    check: ['check.mjs'],
+  }));
+  writeFileSync(join(dir, 'check.mjs'), 'process.exit(0);\n');
+  return dir;
+}
+
+test('runCase records the token usage the agent writes to its usage log', () => {
+  const dir = usageCase();
+  const result = runCase(dir, (info) => {
+    writeFileSync(info.usageLogPath, JSON.stringify({ input: 120, output: 30 }));
+    writeFileSync(join(info.workspace, 'out.txt'), 'seed\nmore\n');
+  });
+  assert.equal(result.pass, true, result.reasons.join('; '));
+  assert.deepEqual(result.usage, { input: 120, output: 30 });
+});
+
+test('runCase keeps the served model name the agent reports', () => {
+  const dir = usageCase();
+  const result = runCase(dir, (info) => {
+    writeFileSync(info.usageLogPath, JSON.stringify({ input: 10, output: 2, model: 'model-a' }));
+    writeFileSync(join(info.workspace, 'out.txt'), 'seed\nmore\n');
+  });
+  assert.equal(result.usage.model, 'model-a');
+});
+
+test('runCase keeps the reported price and turn count', () => {
+  const dir = usageCase();
+  const result = runCase(dir, (info) => {
+    writeFileSync(info.usageLogPath, JSON.stringify({ input: 10, output: 2, costUsd: 0.004, turns: 3 }));
+    writeFileSync(join(info.workspace, 'out.txt'), 'seed\nmore\n');
+  });
+  assert.equal(result.usage.costUsd, 0.004);
+  assert.equal(result.usage.turns, 3);
+});
+
+test('runCase reports usage as null when the agent reports none', () => {
+  const dir = usageCase();
+  const result = runCase(dir, (info) => {
+    writeFileSync(join(info.workspace, 'out.txt'), 'seed\nmore\n');
+  });
+  assert.equal(result.usage, null);
+});
+
+test('a malformed usage file is ignored instead of breaking the trial', () => {
+  const dir = usageCase();
+  const result = runCase(dir, (info) => {
+    writeFileSync(info.usageLogPath, 'not json');
+    writeFileSync(join(info.workspace, 'out.txt'), 'seed\nmore\n');
+  });
+  assert.equal(result.pass, true, result.reasons.join('; '));
+  assert.equal(result.usage, null);
+});
+
 test('loadCases finds ten complete cases', () => {
   const cases = loadCases(CASES);
   assert.equal(cases.length, 10);

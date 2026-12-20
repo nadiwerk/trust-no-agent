@@ -19,6 +19,9 @@ import { DEFAULT_CASES, loadCases } from './agentic-eval.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_RESULTS = join(ROOT, 'evals', 'agentic', 'results.jsonl');
+export const DEFAULT_MODELS = join(ROOT, 'evals', 'agentic', 'models.json');
+export const DEFAULT_RETIREMENTS = join(ROOT, 'evals', 'agentic', 'retirements.jsonl');
+export const DEFAULT_ROUTER = join(ROOT, 'AGENTS.md');
 export const MAX_AGE_DAYS = 90;
 const VERDICTS = new Set(['treatment-better', 'control-better', 'no-difference', 'below-resolution']);
 
@@ -53,6 +56,33 @@ export function skillName(arm) {
   return nonEmptyString(arm.skillName, 'skillName');
 }
 
+function armRuns(cases) {
+  return Object.values(cases).reduce((total, row) => total + row.runs, 0);
+}
+
+function validateCostSide(side, field, runs) {
+  if (!side || typeof side !== 'object') fail(`${field} must be an object`);
+  for (const key of ['runs', 'known']) {
+    if (!Number.isInteger(side[key]) || side[key] < 0) fail(`${field}.${key} must be a non-negative integer`);
+  }
+  if (side.known > side.runs) fail(`${field}.known exceeds its run count`);
+  if (side.runs !== runs) fail(`${field}.runs must equal the record's run count`);
+  if (!Number.isInteger(side.tokens) || side.tokens < 0) fail(`${field}.tokens must be a non-negative integer`);
+}
+
+function normalizeCost(raw, cases) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'object') fail('comparison.cost must be an object');
+  const runs = armRuns(cases);
+  const normalized = {};
+  for (const side of ['control', 'treatment']) {
+    const row = raw[side];
+    validateCostSide(row, `comparison.cost.${side}`, runs);
+    normalized[side] = { runs: row.runs, known: row.known, tokens: row.tokens };
+  }
+  return normalized;
+}
+
 export function normalizeRecord(arm, options = {}) {
   if (!arm || typeof arm !== 'object') fail('arm result must be an object');
   const comparison = arm.comparison;
@@ -84,13 +114,19 @@ export function normalizeRecord(arm, options = {}) {
   }
   if (Object.keys(cases).length === 0) fail('a record must cover at least one case');
 
+  const served = Array.isArray(arm.models) && arm.models.length === 1 ? arm.models[0] : null;
+  const model = options.model ?? arm.model ?? served;
+  if (model !== null && !String(model).trim()) fail('model must be a non-empty string');
+
   return {
     date,
     skill: options.skill ?? skillName(arm),
     agent: nonEmptyString(options.agent, 'agent'),
+    model,
     trials,
     floor,
     verdict,
+    cost: normalizeCost(arm.comparison.cost, cases),
     cases,
   };
 }
@@ -137,6 +173,11 @@ export function validateRecord(record) {
       if (row[arm] > row.runs) fail(`${id}.${arm} exceeds its run count`);
     }
   }
+  if (record.model !== undefined && record.model !== null) nonEmptyString(record.model, 'model');
+  if (record.cost !== undefined && record.cost !== null) {
+    const runs = armRuns(record.cases);
+    for (const side of ['control', 'treatment']) validateCostSide(record.cost[side], `cost.${side}`, runs);
+  }
   return record;
 }
 
@@ -176,15 +217,87 @@ function isLoss(row, floor) {
   return control > treatment && control - treatment >= floor;
 }
 
+function isSaturated(record) {
+  return record.verdict === 'no-difference' || record.verdict === 'below-resolution';
+}
+
+export function retirementCandidates(valid) {
+  const bySkill = new Map();
+  for (const record of valid) {
+    if (!bySkill.has(record.skill)) bySkill.set(record.skill, []);
+    bySkill.get(record.skill).push(record);
+  }
+  const candidates = [];
+  for (const [skill, list] of bySkill) {
+    const lastTwo = list.slice(-2);
+    if (lastTwo.length < 2) continue;
+    if (lastTwo.every(isSaturated)) candidates.push({ skill, last: lastTwo[1], dates: lastTwo.map((r) => r.date) });
+  }
+  return candidates;
+}
+
+export function routerMandatory(routerText) {
+  const text = String(routerText ?? '');
+  const names = [];
+  for (const match of text.matchAll(/\*\*`([a-z0-9-]+)`\*\*/g)) {
+    if (!names.includes(match[1])) names.push(match[1]);
+  }
+  if (text.trim() && names.length < 1) {
+    throw new Error('router text carries no MANDATORY skill names; the parser shape changed, so a retired decision cannot be verified');
+  }
+  return new Set(names);
+}
+
+function validateRetirement(entry) {
+  if (!entry || typeof entry !== 'object') fail('retirement entry must be an object');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(entry.date))) fail('retirement date must be YYYY-MM-DD');
+  nonEmptyString(entry.skill, 'retirement skill');
+  if (!['retired', 'kept'].includes(entry.decision)) fail(`unknown retirement decision: ${entry.decision}`);
+  nonEmptyString(entry.reason, 'retirement reason');
+  return entry;
+}
+
+function retireFailures(valid, options) {
+  const failures = [];
+  const retirements = options.retirements ?? [];
+  for (const [index, entry] of retirements.entries()) {
+    try {
+      validateRetirement(entry);
+    } catch (error) {
+      failures.push(`retirement ${index + 1}: ${error.message}`);
+    }
+  }
+  for (const candidate of retirementCandidates(valid)) {
+    const decisions = retirements
+      .filter((entry) => entry && entry.skill === candidate.skill && entry.date >= candidate.last.date)
+      .sort((a, b) => (a.date < b.date ? 1 : -1));
+    const decision = decisions[0];
+    if (!decision) {
+      failures.push(`saturated skill has no retirement decision: ${candidate.skill} (${candidate.dates.join(', ')})`);
+      continue;
+    }
+    if (decision.decision === 'retired' && routerMandatory(options.routerText).has(candidate.skill)) {
+      failures.push(`retirement says retired, but the router still lists ${candidate.skill} as MANDATORY`);
+    }
+  }
+  return failures;
+}
+
 export function checkRecords(records, options = {}) {
   const today = options.today ?? new Date().toISOString().slice(0, 10);
   const maxAgeDays = Number.isInteger(options.maxAgeDays) ? options.maxAgeDays : MAX_AGE_DAYS;
   const known = caseVersions(options.casesRoot);
   const failures = [];
+  const warnings = [];
   const stale = [];
+  const declaredModels = Array.isArray(options.models?.models) ? options.models.models : null;
+  const currentModels = declaredModels ? new Set(declaredModels.map((model) => model.label)) : null;
+  const strongModels = declaredModels
+    ? new Set(declaredModels.filter((model) => model.tier === 'strong').map((model) => model.label))
+    : null;
 
   if (!Array.isArray(records) || records.length === 0) {
-    return { failures: ['no eval results recorded'], stale, checked: 0 };
+    return { failures: ['no eval results recorded'], warnings, stale, checked: 0 };
   }
 
   const valid = [];
@@ -211,6 +324,10 @@ export function checkRecords(records, options = {}) {
     }
     if (age > maxAgeDays) {
       stale.push(`${record.skill} ${record.date}: older than ${maxAgeDays} days`);
+      continue;
+    }
+    if (currentModels && record.model && !currentModels.has(record.model)) {
+      stale.push(`${record.skill} ${record.date}: ${record.model} is not a current model`);
       continue;
     }
     const current = {};
@@ -251,7 +368,35 @@ export function checkRecords(records, options = {}) {
     }
   }
 
-  return { failures, stale, checked: valid.length };
+  const unattributed = valid.filter((record) => !record.model);
+  if (unattributed.length > 0) {
+    warnings.push(`model gap: ${unattributed.length} current record(s) carry no model label; pass --model when recording`);
+  }
+  if (declaredModels && strongModels.size === 0) {
+    warnings.push('strong-tier gap: models.json declares no strong-tier model');
+  } else if (declaredModels) {
+    const strong = valid.filter((record) => record.model && strongModels.has(record.model));
+    if (strong.length === 0) warnings.push('strong-tier gap: no current record runs on a strong-tier model');
+  }
+  for (const record of valid) {
+    if (record.verdict !== 'treatment-better') continue;
+    const priced = record.cost
+      && record.cost.control.known === record.cost.control.runs
+      && record.cost.treatment.known === record.cost.treatment.runs;
+    if (!priced) warnings.push(`cost gap: ${record.skill} ${record.date} claims a lift without token cost for every run`);
+  }
+
+  failures.push(...retireFailures(valid, options));
+
+  return { failures, warnings, stale, checked: valid.length };
+}
+
+function readJsonIfPresent(path) {
+  return path && existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
+}
+
+function readJsonLinesIfPresent(path) {
+  return path && existsSync(path) ? readRecords(path) : [];
 }
 
 function parseArgs(argv) {
@@ -260,7 +405,11 @@ function parseArgs(argv) {
     casesRoot: DEFAULT_CASES,
     record: null,
     agent: null,
+    model: null,
     date: null,
+    models: DEFAULT_MODELS,
+    retirements: DEFAULT_RETIREMENTS,
+    router: DEFAULT_ROUTER,
     check: false,
     json: false,
     maxAgeDays: MAX_AGE_DAYS,
@@ -271,6 +420,10 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === '--record') options.record = argv[++i];
     else if (arg === '--agent') options.agent = argv[++i];
+    else if (arg === '--model') options.model = argv[++i];
+    else if (arg === '--models') options.models = argv[++i];
+    else if (arg === '--retirements') options.retirements = argv[++i];
+    else if (arg === '--router') options.router = argv[++i];
     else if (arg === '--date') options.date = argv[++i];
     else if (arg === '--results') options.results = argv[++i];
     else if (arg === '--cases') options.casesRoot = argv[++i];
@@ -287,18 +440,21 @@ function parseArgs(argv) {
 function main(argv) {
   const options = parseArgs(argv);
   if (options.help) {
-    console.log('node scripts/eval-gate.mjs --record arm.json --agent <label> | --check [--json]');
+    console.log('node scripts/eval-gate.mjs --record arm.json --agent <label> [--model <label>] | --check [--json]');
     return 0;
   }
   if (options.record) {
     const arm = JSON.parse(readFileSync(options.record, 'utf8'));
     const record = normalizeRecord(arm, {
       agent: options.agent,
+      model: options.model ?? undefined,
       date: options.date ?? undefined,
       casesRoot: options.casesRoot,
     });
     appendRecord(options.results, record);
-    console.log(`recorded ${record.skill}: ${Object.keys(record.cases).length} case(s), ${record.trials} trial(s), ${record.verdict}`);
+    console.log(
+      `recorded ${record.skill}: ${Object.keys(record.cases).length} case(s), ${record.trials} trial(s), ${record.verdict}, model ${record.model ?? 'unattributed'}`,
+    );
     return 0;
   }
   if (!options.check) fail('one of --record or --check is required');
@@ -310,11 +466,15 @@ function main(argv) {
     casesRoot: options.casesRoot,
     maxAgeDays: options.maxAgeDays,
     today: options.today ?? undefined,
+    models: readJsonIfPresent(options.models),
+    retirements: readJsonLinesIfPresent(options.retirements),
+    routerText: existsSync(options.router) ? readFileSync(options.router, 'utf8') : '',
   });
   if (options.json) {
     console.log(JSON.stringify(result, null, 2));
   } else {
     for (const line of result.stale) console.log(`STALE: ${line}`);
+    for (const line of result.warnings ?? []) console.log(`WARN: ${line}`);
     if (result.failures.length === 0) {
       console.log(`OK: ${result.checked} current record(s), no gate failure`);
     } else {

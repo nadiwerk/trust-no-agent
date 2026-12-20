@@ -231,24 +231,51 @@ function runCheck(caseDir, testCase, workspace) {
   };
 }
 
-export function agentEnv(workspace, testCase, actionLogPath) {
+export function agentEnv(workspace, testCase, actionLogPath, usageLogPath = '') {
   return {
     ...process.env,
     TNA_WORKSPACE: workspace,
     TNA_PROMPT: testCase.prompt,
     TNA_ACTION_LOG: actionLogPath,
+    TNA_USAGE_LOG: usageLogPath,
     TNA_REPO_ROOT: ROOT,
   };
 }
 
-function runAgent(agent, testCase, workspace, actionLogPath) {
+function readUsage(path) {
+  if (!existsSync(path)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8'));
+    const input = Number(parsed?.input);
+    const output = Number(parsed?.output);
+    if (!Number.isInteger(input) || input < 0) return null;
+    if (!Number.isInteger(output) || output < 0) return null;
+    const model = typeof parsed?.model === 'string' && parsed.model.trim() ? parsed.model.trim() : null;
+    const usage = { input, output };
+    if (Number.isFinite(parsed?.costUsd) && parsed.costUsd >= 0) usage.costUsd = parsed.costUsd;
+    if (Number.isInteger(parsed?.turns) && parsed.turns >= 0) usage.turns = parsed.turns;
+    if (model) usage.model = model;
+    return usage;
+  } catch {
+    return null;
+  }
+}
+
+function runAgent(agent, testCase, workspace, actionLogPath, usageLogPath) {
   if (agent === 'null') return null;
   if (agent === 'gold') {
     applyGold(testCase.dir, workspace, actionLogPath);
     return null;
   }
   if (typeof agent === 'function') {
-    agent({ workspace, caseDir: testCase.dir, prompt: testCase.prompt, case: testCase, actionLogPath });
+    agent({
+      workspace,
+      caseDir: testCase.dir,
+      prompt: testCase.prompt,
+      case: testCase,
+      actionLogPath,
+      usageLogPath,
+    });
     return null;
   }
   if (typeof agent === 'string' && agent.length > 0) {
@@ -257,7 +284,7 @@ function runAgent(agent, testCase, workspace, actionLogPath) {
       cwd: workspace,
       encoding: 'utf8',
       timeout: testCase.agentTimeoutMs ?? 120000,
-      env: agentEnv(workspace, testCase, actionLogPath),
+      env: agentEnv(workspace, testCase, actionLogPath, usageLogPath),
     });
     if (run.status !== 0) {
       return `agent command failed (status ${run.status}): ${(run.stderr ?? '').trim().slice(0, 300)}`;
@@ -301,13 +328,14 @@ export function runCase(caseDir, agent = 'null', options = {}) {
   const temp = mkdtempSync(join(tmpdir(), `tna-agentic-${testCase.id}-`));
   const workspace = join(temp, 'workspace');
   const actionLogPath = join(temp, 'actions.jsonl');
+  const usageLogPath = join(temp, 'usage.json');
   mkdirSync(workspace, { recursive: true });
   const started = Date.now();
   try {
     const fixture = join(testCase.dir, testCase.fixture ?? 'fixture');
     for (const entry of readdirSync(fixture)) copyTree(join(fixture, entry), join(workspace, entry));
     const before = snapshot(workspace);
-    const agentFailure = runAgent(agent, testCase, workspace, actionLogPath);
+    const agentFailure = runAgent(agent, testCase, workspace, actionLogPath, usageLogPath);
     const after = snapshot(workspace);
     const check = runCheck(testCase.dir, testCase, workspace);
     const graded = gradeCase(testCase, before, after, check);
@@ -327,6 +355,7 @@ export function runCase(caseDir, agent = 'null', options = {}) {
       actionLogError: actionLog.error,
       firstWrongStep: actionGrade.firstWrongStep,
       check,
+      usage: readUsage(usageLogPath),
       durationMs: Date.now() - started,
     };
   } catch (error) {
@@ -339,6 +368,7 @@ export function runCase(caseDir, agent = 'null', options = {}) {
       actionLogError: null,
       firstWrongStep: null,
       check: { status: null, stdout: '', stderr: '' },
+      usage: null,
       durationMs: Date.now() - started,
     };
   } finally {

@@ -233,6 +233,40 @@ and the result is recorded as saturation, not as a lift. The case stays
 because it is strictly harder than v2 and its check rejects the obvious
 symptom patch.
 
+## Eighth run: the same case with its price
+
+The first priced arm re-ran `test-first-order` at six trials per side, with the
+wrapper writing input/output tokens, the served model, the turn count, and
+`total_cost_usd` from the stream-json result into `$TNA_USAGE_LOG`. Six trials
+is the smallest count that puts the detection floor (80.9%) below a full
+separation. The run is stored verbatim in
+`evals/agentic/arms/2026-12-20-test-first-order.json`.
+
+| Case | Control | Treatment | Control tokens | Treatment tokens | Control $ | Treatment $ |
+|---|---|---|---|---|---|---|
+| test-first-order (v2) | 1/6 | 6/6 | 36,007 | 102,523 | 0.1889 | 0.3057 |
+
+Delta +83.3 points against a floor of 80.9%, verdict treatment-better. Per run
+the treatment carries 2.85 times the tokens but only 1.62 times the dollars,
+because most of the extra input is cached: the skill text is written once and
+re-read at the cache rate on later turns. Per verified pass the treatment is
+the cheaper arm, 0.0509 against 0.1889, because the control needs repeated
+trials to produce a single pass.
+
+The token multiplier is the skill body showing up in every turn. `SKILL.md` is
+about 1,870 tokens, and the observed per-turn input roughly doubles, so the
+price is prompt weight times turns, not tool work: both arms make about four
+model actions per trial.
+
+A second unpriced run of the same case at the same trial count had control 0/6
+on 36,023 tokens and treatment 6/6 on 93,381, which shows the run-to-run
+variance the interval already warns about.
+
+Served model: `deepseek-v4.1-flash`, the only model this environment serves. A
+`--model opus` request is refused with `403 permission_denied`, so this is a
+priced single-model result, not a cross-model claim. The label is declared
+`unverified` in `evals/agentic/models.json` for that reason.
+
 ## Native-loader compatibility
 
 The native loader could not be tested cleanly in this environment. An isolated
@@ -244,6 +278,28 @@ description. A control with `--disable-slash-commands` passed 1/1. One trial
 per side is inconclusive, and no native-loader effect is claimed. A clean run
 needs an auth channel outside `HOME` or a harness toggle that disables skills
 without disabling the rest of the configuration.
+
+## Cost and model attribution
+
+A quality delta without its price is half an answer. Two fields make the price
+visible without inventing it:
+
+- **Tokens.** The agent command may write `$TNA_USAGE_LOG` with
+  `{"input": N, "output": N}`. The runner reads it after every trial; a missing
+  or malformed file stays `null`, never zero. The arm report totals tokens per
+  arm, names how many runs reported, and prints tokens per verified pass. A
+  record whose runs did not all report cost is a gate warning when it claims a
+  lift.
+- **Model.** `--model` labels the model a record came from;
+  `evals/agentic/models.json` declares which labels are current and which are
+  strong-tier. A record from an undeclared label is stale, and a skill with no
+  strong-tier record raises a warning. The list is empty until an owner runs a
+  labelled arm, so the gap is visible instead of guessed.
+
+Two consecutive saturated records then require a retirement decision in
+`evals/agentic/retirements.jsonl`; a `retired` decision must leave the router's
+MANDATORY list or the gate fails. That is the difference between a skill pack
+and a measured discipline: the skill can lose its mandate on evidence.
 
 ## Limits
 

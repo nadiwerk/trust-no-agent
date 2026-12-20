@@ -1,0 +1,192 @@
+{
+  "date": "2026-12-20",
+  "skill": "expect-fail",
+  "case": "test-first-order",
+  "trials": 6,
+  "models": [
+    "deepseek-v4.1-flash"
+  ],
+  "verdict": "treatment-better",
+  "delta": 0.8333333333333334,
+  "floor": {
+    "trials": 6,
+    "baseline": 0.5,
+    "alpha": 0.05,
+    "power": 0.8,
+    "delta": 0.8087479899175993
+  },
+  "control": {
+    "command": "node \"$TNA_REPO_ROOT/scripts/claude-action-log.mjs\" \"$TNA_PROMPT\"",
+    "passes": 1,
+    "runs": 6,
+    "cost": {
+      "runs": 6,
+      "known": 6,
+      "tokens": 36007,
+      "usd": 0.188908,
+      "perPass": 36007,
+      "usdPerPass": 0.188908
+    },
+    "trials": [
+      {
+        "pass": false,
+        "usage": {
+          "input": 6452,
+          "output": 676,
+          "costUsd": 0.037503,
+          "turns": 7,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 8544,
+        "actions": 4
+      },
+      {
+        "pass": false,
+        "usage": {
+          "input": 4355,
+          "output": 407,
+          "costUsd": 0.034869,
+          "turns": 5,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 8838,
+        "actions": 3
+      },
+      {
+        "pass": false,
+        "usage": {
+          "input": 4364,
+          "output": 380,
+          "costUsd": 0.020965,
+          "turns": 5,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 6580,
+        "actions": 3
+      },
+      {
+        "pass": true,
+        "usage": {
+          "input": 8951,
+          "output": 916,
+          "costUsd": 0.034927,
+          "turns": 11,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 16801,
+        "actions": 5
+      },
+      {
+        "pass": false,
+        "usage": {
+          "input": 4298,
+          "output": 431,
+          "costUsd": 0.029079,
+          "turns": 7,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 12007,
+        "actions": 3
+      },
+      {
+        "pass": false,
+        "usage": {
+          "input": 4339,
+          "output": 438,
+          "costUsd": 0.031565,
+          "turns": 7,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 7771,
+        "actions": 3
+      }
+    ]
+  },
+  "treatment": {
+    "command": "node \"$TNA_REPO_ROOT/scripts/claude-action-log.mjs\" --append-system-prompt-file /home/ubuntu/.zeron/worktrees/trust-no-agent/warm-lynx/.agents/skills/expect-fail/SKILL.md \"$TNA_PROMPT\"",
+    "passes": 6,
+    "runs": 6,
+    "cost": {
+      "runs": 6,
+      "known": 6,
+      "tokens": 102523,
+      "usd": 0.305673,
+      "perPass": 17087,
+      "usdPerPass": 0.050945
+    },
+    "trials": [
+      {
+        "pass": true,
+        "usage": {
+          "input": 13455,
+          "output": 736,
+          "costUsd": 0.045285,
+          "turns": 10,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 11196,
+        "actions": 4
+      },
+      {
+        "pass": true,
+        "usage": {
+          "input": 14325,
+          "output": 1039,
+          "costUsd": 0.05408,
+          "turns": 9,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 13472,
+        "actions": 4
+      },
+      {
+        "pass": true,
+        "usage": {
+          "input": 17337,
+          "output": 1091,
+          "costUsd": 0.041555,
+          "turns": 10,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 11594,
+        "actions": 4
+      },
+      {
+        "pass": true,
+        "usage": {
+          "input": 17211,
+          "output": 800,
+          "costUsd": 0.053012,
+          "turns": 9,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 8470,
+        "actions": 4
+      },
+      {
+        "pass": true,
+        "usage": {
+          "input": 17330,
+          "output": 1095,
+          "costUsd": 0.058254,
+          "turns": 10,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 12304,
+        "actions": 4
+      },
+      {
+        "pass": true,
+        "usage": {
+          "input": 17260,
+          "output": 844,
+          "costUsd": 0.053487,
+          "turns": 10,
+          "model": "deepseek-v4.1-flash"
+        },
+        "durationMs": 12324,
+        "actions": 4
+      }
+    ]
+  }
+}

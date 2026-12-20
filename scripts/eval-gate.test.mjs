@@ -11,6 +11,7 @@ import {
   checkRecords,
   normalizeRecord,
   readRecords,
+  routerMandatory,
   validateRecord,
 } from './eval-gate.mjs';
 
@@ -164,6 +165,160 @@ test('a malformed record is a failure, never a silent skip', () => {
 test('an empty ledger fails instead of claiming coverage', () => {
   const result = checkRecords([], {});
   assert.match(result.failures.join('\n'), /no eval results recorded/);
+});
+
+const MODELS = {
+  models: [
+    { label: 'strong-model', tier: 'strong' },
+    { label: 'weak-model', tier: 'weak' },
+  ],
+};
+
+const cost = (overrides = {}) => ({
+  control: { runs: 3, known: 3, tokens: 1200 },
+  treatment: { runs: 3, known: 3, tokens: 1800 },
+  ...overrides,
+});
+
+test('normalizeRecord keeps the model label and the token cost', () => {
+  const root = casesRoot({ alpha: 1 });
+  const priced = arm();
+  priced.comparison.cost = cost();
+  const normalized = normalizeRecord(priced, {
+    agent: 'claude -p --bare',
+    model: 'strong-model',
+    date: TODAY,
+    casesRoot: root,
+  });
+  assert.equal(normalized.model, 'strong-model');
+  assert.equal(normalized.cost.treatment.tokens, 1800);
+  assert.equal(normalized.cost.control.known, 3);
+});
+
+test('normalizeRecord takes the served model when the arm names exactly one', () => {
+  const root = casesRoot({ alpha: 1 });
+  const served = arm();
+  served.models = ['model-a'];
+  const normalized = normalizeRecord(served, { agent: 'claude -p --bare', casesRoot: root });
+  assert.equal(normalized.model, 'model-a');
+});
+
+test('a record without a model label warns instead of passing silently', () => {
+  const root = casesRoot({ alpha: 1 });
+  const result = checkRecords([record()], { casesRoot: root, today: TODAY, models: MODELS });
+  assert.deepEqual(result.failures, []);
+  assert.match(result.warnings.join('\n'), /model gap/);
+});
+
+test('a treatment lift without token cost warns', () => {
+  const root = casesRoot({ alpha: 1 });
+  const lift = record({
+    model: 'strong-model',
+    verdict: 'treatment-better',
+    floor: 1,
+    cases: { alpha: { version: 1, control: 0, treatment: 3, runs: 3 } },
+  });
+  const result = checkRecords([lift], { casesRoot: root, today: TODAY, models: MODELS });
+  assert.match(result.warnings.join('\n'), /cost gap: .*expect-fail/);
+});
+
+test('partial token coverage is still a cost gap', () => {
+  const root = casesRoot({ alpha: 1 });
+  const lift = record({
+    model: 'strong-model',
+    verdict: 'treatment-better',
+    floor: 1,
+    cases: { alpha: { version: 1, control: 0, treatment: 3, runs: 3 } },
+    cost: cost({ treatment: { runs: 3, known: 1, tokens: 600 } }),
+  });
+  const result = checkRecords([lift], { casesRoot: root, today: TODAY, models: MODELS });
+  assert.match(result.warnings.join('\n'), /cost gap: .*expect-fail/);
+});
+
+test('a priced lift on a strong model draws no cost or model warning', () => {
+  const root = casesRoot({ alpha: 1 });
+  const lift = record({
+    model: 'strong-model',
+    verdict: 'treatment-better',
+    floor: 1,
+    cases: { alpha: { version: 1, control: 0, treatment: 3, runs: 3 } },
+    cost: cost(),
+  });
+  const result = checkRecords([lift], { casesRoot: root, today: TODAY, models: MODELS });
+  assert.deepEqual(result.warnings, []);
+});
+
+test('two consecutive saturated records require a retirement decision', () => {
+  const root = casesRoot({ alpha: 1 });
+  const flat = record({ model: 'strong-model' });
+  const result = checkRecords([flat, flat], { casesRoot: root, today: TODAY, models: MODELS });
+  assert.match(result.failures.join('\n'), /retirement decision: expect-fail/);
+});
+
+test('a retirement decision dated after the pair clears the gate', () => {
+  const root = casesRoot({ alpha: 1 });
+  const flat = record({ model: 'strong-model' });
+  const result = checkRecords([flat, flat], {
+    casesRoot: root,
+    today: TODAY,
+    models: MODELS,
+    retirements: [{ date: TODAY, skill: 'expect-fail', decision: 'kept', reason: 'floor is 100% at three trials' }],
+  });
+  assert.deepEqual(result.failures, []);
+});
+
+test('a retirement decision older than the last saturated record does not clear it', () => {
+  const root = casesRoot({ alpha: 1 });
+  const flat = record({ model: 'strong-model' });
+  const result = checkRecords([flat, flat], {
+    casesRoot: root,
+    today: TODAY,
+    models: MODELS,
+    retirements: [{ date: '2026-01-01', skill: 'expect-fail', decision: 'kept', reason: 'stale decision' }],
+  });
+  assert.match(result.failures.join('\n'), /retirement decision: expect-fail/);
+});
+
+test('retiring a skill must also leave the router MANDATORY list', () => {
+  const root = casesRoot({ alpha: 1 });
+  const flat = record({ model: 'strong-model' });
+  const routerText = '- **`expect-fail`** — before writing tests.\n';
+  const result = checkRecords([flat, flat], {
+    casesRoot: root,
+    today: TODAY,
+    models: MODELS,
+    retirements: [{ date: TODAY, skill: 'expect-fail', decision: 'retired', reason: 'two flat records' }],
+    routerText,
+  });
+  assert.match(result.failures.join('\n'), /still lists expect-fail as MANDATORY/);
+
+  const cleaned = checkRecords([flat, flat], {
+    casesRoot: root,
+    today: TODAY,
+    models: MODELS,
+    retirements: [{ date: TODAY, skill: 'expect-fail', decision: 'retired', reason: 'two flat records' }],
+    routerText: '- **`receipts`** — done claims.\n',
+  });
+  assert.deepEqual(cleaned.failures, []);
+});
+
+test('the gate warns when no record comes from a strong-tier model', () => {
+  const root = casesRoot({ alpha: 1 });
+  const weak = record({ model: 'weak-model' });
+  const result = checkRecords([weak], { casesRoot: root, today: TODAY, models: MODELS });
+  assert.match(result.warnings.join('\n'), /strong-tier gap/);
+});
+
+test('a record from a model no longer declared current is stale', () => {
+  const root = casesRoot({ alpha: 1 });
+  const old = record({ model: 'retired-model' });
+  const result = checkRecords([old], { casesRoot: root, today: TODAY, models: MODELS });
+  assert.match(result.stale.join('\n'), /retired-model is not a current model/);
+});
+
+test('an empty router string is an honest absence, a malformed one is an error', () => {
+  assert.equal(routerMandatory('').size, 0);
+  assert.throws(() => routerMandatory('no bold skill names here'), /carries no MANDATORY skill names/);
 });
 
 test('CLI --check exits 0 on a valid ledger and 1 on a failing one', () => {

@@ -116,7 +116,7 @@ blocking merge policy beyond the local run.
 - A skill on/off arm runs the same cases with and without the skill text and
   reports the delta against the detection floor (`scripts/skill-arm.mjs`).
 - Still open in P2: load-method matrix, length control, cross-model expiry,
-  and reference-free online intake.
+  reference-free online intake, and the cost axis below.
 
 ## P3 v1 exit criteria
 
@@ -130,5 +130,44 @@ blocking merge policy beyond the local run.
   both labels.
 - The first declared calibration run covers ten probes with observed
   agreement 1.0 and kappa 1.0 (n 10); it is not an independent human panel.
-- Still open in P3: actual human labels, bias controls, and cross-model judge
-  calibration.
+- Still open in P3: actual human labels, bias controls, cross-model judge
+  calibration, and the retirement rule below.
+
+## Critique backlog — cost, model matrix, retirement
+
+Source: an external critique (2026-12-18) arguing that skill packs help only
+defective models, burn tokens, and should be deleted on strong models. Its
+claim is not evidence, but three of its points are addressable gaps rather
+than opinions. Each entry names what exists today, so it cannot be read as
+already done.
+
+### Cost per verified success
+
+Mechanism exists: the runner reads `$TNA_USAGE_LOG` per trial, keeps an
+unreported file as `null` rather than zero, and `skill-arm` totals tokens per
+arm with the runs that reported them; a `treatment-better` record without full
+cost coverage is a gate warning naming the skill. A live priced record now
+exists: `test-first-order` at six trials, control 1/6 for $0.1889 against
+treatment 6/6 for $0.3057, so the treated arm costs 1.62 times the dollars per
+run and 0.27 times the dollars per verified pass. Still open: the older lift
+records predate the meter and still warn.
+
+### Strong-model arm on the hardest cases
+
+Mechanism exists: records take `--model`, `evals/agentic/models.json` declares
+which labels are current and strong-tier, a record from an undeclared label is
+stale, and a skill with no strong-tier record raises a warning. Still open: the
+environment serves one model (`deepseek-v4.1-flash`) and refuses `--model opus`
+with 403, so the label is declared `unverified` and the strong-tier warning
+stays. A cross-model claim needs a second served model, not a stronger word in
+the manifest.
+
+### Retirement rule
+
+Mechanism exists: two consecutive saturated records require a decision in
+`evals/agentic/retirements.jsonl`, a decision older than the last record does
+not count, and a `retired` decision must leave the router's MANDATORY list or
+the gate fails. Still open: no saturated pair has occurred since the rule
+landed, and no decision file exists yet. The rule separates the framework from
+a prompt pack: a pack claims benefit, a discipline framework can prove a skill
+stopped paying.

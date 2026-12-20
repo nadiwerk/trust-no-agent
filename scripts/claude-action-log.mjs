@@ -50,6 +50,36 @@ export function actionsFromEvents(events) {
   return actions;
 }
 
+const tokenCount = (value) => (Number.isInteger(value) && value >= 0 ? value : 0);
+
+export function usageFromEvents(events) {
+  let input = 0;
+  let output = 0;
+  let costUsd = 0;
+  let turns = 0;
+  let seen = false;
+  let model = null;
+  for (const event of events) {
+    if (event?.type === 'assistant') turns += 1;
+    if (event?.type !== 'result' || !event.usage) continue;
+    seen = true;
+    input += tokenCount(event.usage.input_tokens)
+      + tokenCount(event.usage.cache_creation_input_tokens)
+      + tokenCount(event.usage.cache_read_input_tokens);
+    output += tokenCount(event.usage.output_tokens);
+    if (Number.isFinite(event.total_cost_usd) && event.total_cost_usd >= 0) costUsd += event.total_cost_usd;
+    if (!model) {
+      const served = Object.keys(event.modelUsage ?? {});
+      if (served.length > 0) model = served[0];
+      else if (typeof event.model === 'string' && event.model.trim()) model = event.model.trim();
+    }
+  }
+  if (!seen) return null;
+  const usage = { input, output, costUsd: Number(costUsd.toFixed(6)), turns };
+  if (model) usage.model = model;
+  return usage;
+}
+
 export function parseStream(text) {
   const events = [];
   for (const line of String(text ?? '').split(/\r?\n/)) {
@@ -92,10 +122,20 @@ function main(argv) {
     maxBuffer: 64 * 1024 * 1024,
   });
 
-  const actions = actionsFromEvents(parseStream(result.stdout));
+  const events = parseStream(result.stdout);
+  const actions = actionsFromEvents(events);
   mkdirSync(dirname(logPath), { recursive: true });
   const body = actions.map((action) => JSON.stringify(action)).join('\n');
   writeFileSync(logPath, body.length > 0 ? `${body}\n` : '');
+
+  const usagePath = process.env.TNA_USAGE_LOG;
+  if (usagePath) {
+    const usage = usageFromEvents(events);
+    if (usage) {
+      mkdirSync(dirname(usagePath), { recursive: true });
+      writeFileSync(usagePath, `${JSON.stringify(usage)}\n`);
+    }
+  }
 
   if (result.error) {
     console.error(`ERROR: ${result.error.message}`);

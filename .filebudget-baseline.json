@@ -164,7 +164,7 @@
   "scripts/action-approval.test.mjs": 6798,
   "scripts/action-gate.test.mjs": 9384,
   "scripts/adopter-position-verification.test.mjs": 5986,
-  "scripts/agentic-eval.mjs": 5097,
+  "scripts/agentic-eval.mjs": 5350,
   "scripts/devin-hook.test.mjs": 5318,
   "scripts/doctor-checks.mjs": 8928,
   "scripts/doctor.test.mjs": 15433,

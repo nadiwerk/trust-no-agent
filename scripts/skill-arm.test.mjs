@@ -66,3 +66,60 @@ test('compareArms reports no difference when the arms match', () => {
   assert.equal(result.direction, 'no-difference');
   assert.equal(result.verdict, 'no-difference');
 });
+
+test('compareArms totals token cost per arm and per verified pass', () => {
+  const control = [
+    { id: 'a', pass: true, usage: { input: 100, output: 20 } },
+    { id: 'b', pass: false, usage: { input: 100, output: 20 } },
+  ];
+  const treatment = [
+    { id: 'a', pass: true, usage: { input: 300, output: 60 } },
+    { id: 'b', pass: true, usage: { input: 300, output: 60 } },
+  ];
+  const result = compareArms(control, treatment);
+  assert.equal(result.cost.control.tokens, 240);
+  assert.equal(result.cost.control.known, 2);
+  assert.equal(result.cost.treatment.tokens, 720);
+  assert.equal(result.cost.treatment.known, 2);
+  assert.equal(result.cost.control.perPass, 240);
+  assert.equal(result.cost.treatment.perPass, 360);
+});
+
+test('compareArms names the served models behind the tokens', () => {
+  const control = [{ id: 'a', pass: true, usage: { input: 10, output: 1, model: 'model-a' } }];
+  const treatment = [{ id: 'a', pass: true, usage: { input: 20, output: 2, model: 'model-a' } }];
+  const result = compareArms(control, treatment);
+  assert.deepEqual(result.models, ['model-a']);
+});
+
+test('compareArms prices the arm in dollars as well as tokens', () => {
+  const control = [
+    { id: 'a', pass: true, usage: { input: 100, output: 20, costUsd: 0.01 } },
+    { id: 'b', pass: false, usage: { input: 100, output: 20, costUsd: 0.01 } },
+  ];
+  const treatment = [
+    { id: 'a', pass: true, usage: { input: 300, output: 60, costUsd: 0.03 } },
+    { id: 'b', pass: true, usage: { input: 300, output: 60, costUsd: 0.03 } },
+  ];
+  const result = compareArms(control, treatment);
+  assert.equal(result.cost.control.usd, 0.02);
+  assert.equal(result.cost.treatment.usd, 0.06);
+  assert.equal(result.cost.treatment.usdPerPass, 0.03);
+});
+
+test('missing usage counts as unknown, never as zero', () => {
+  const control = [
+    { id: 'a', pass: true, usage: { input: 50, output: 10 } },
+    { id: 'b', pass: true },
+  ];
+  const treatment = [
+    { id: 'a', pass: true },
+    { id: 'b', pass: true },
+  ];
+  const result = compareArms(control, treatment);
+  assert.equal(result.cost.control.known, 1);
+  assert.equal(result.cost.control.tokens, 60);
+  assert.equal(result.cost.treatment.known, 0);
+  assert.equal(result.cost.treatment.tokens, 0);
+  assert.equal(result.cost.treatment.perPass, null);
+});

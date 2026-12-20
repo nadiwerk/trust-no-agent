@@ -37,6 +37,21 @@ export function buildArmCommand(template, skillPath, enabled) {
   return template.replaceAll('{skill}', flag).replace(/\s+/g, ' ').trim();
 }
 
+function armCost(results) {
+  let known = 0;
+  let tokens = 0;
+  let usd = 0;
+  for (const result of results) {
+    const input = Number(result.usage?.input);
+    const output = Number(result.usage?.output);
+    if (!Number.isInteger(input) || input < 0 || !Number.isInteger(output) || output < 0) continue;
+    known += 1;
+    tokens += input + output;
+    if (Number.isFinite(result.usage?.costUsd) && result.usage.costUsd >= 0) usd += result.usage.costUsd;
+  }
+  return { runs: results.length, known, tokens, usd: Number(usd.toFixed(6)) };
+}
+
 export function compareArms(controlResults, treatmentResults) {
   const control = aggregate(controlResults);
   const treatment = aggregate(treatmentResults);
@@ -61,6 +76,17 @@ export function compareArms(controlResults, treatmentResults) {
   const floor = detectionFloor(trials);
   const direction = delta > 0 ? 'treatment-better' : delta < 0 ? 'control-better' : 'no-difference';
   const belowResolution = delta !== 0 && Math.abs(delta) < floor.delta;
+  const costFor = (results, passes) => {
+    const totals = armCost(results);
+    const perPass = totals.known > 0 && passes > 0 ? Math.round(totals.tokens / passes) : null;
+    const usdPerPass = totals.known > 0 && passes > 0 ? Number((totals.usd / passes).toFixed(6)) : null;
+    return { ...totals, perPass, usdPerPass };
+  };
+  const models = [...new Set(
+    [...controlResults, ...treatmentResults]
+      .map((result) => result.usage?.model)
+      .filter((model) => typeof model === 'string' && model.trim()),
+  )];
   return {
     control,
     treatment,
@@ -69,6 +95,11 @@ export function compareArms(controlResults, treatmentResults) {
     floor,
     direction,
     verdict: belowResolution ? 'below-resolution' : direction,
+    models,
+    cost: {
+      control: costFor(controlResults, control.overall.passes),
+      treatment: costFor(treatmentResults, treatment.overall.passes),
+    },
   };
 }
 
@@ -105,6 +136,14 @@ function formatReport(skill, trials, comparison) {
   lines.push(
     `detection floor ${pct(comparison.floor.delta)} at ${trials} trial(s) per arm | verdict: ${comparison.verdict}`,
   );
+  const costLine = (label, side) => {
+    const coverage = `${side.known}/${side.runs} runs reported`;
+    const perPass = side.perPass === null ? 'unknown tokens/pass' : `${side.perPass} tokens/pass`;
+    const usd = side.usdPerPass === null ? '' : `, $${side.usdPerPass} per pass`;
+    return `${label} ${side.tokens} tokens, $${side.usd.toFixed(4)} (${coverage}), ${perPass}${usd}`;
+  };
+  lines.push(`cost: ${costLine('control', comparison.cost.control)} | ${costLine('treatment', comparison.cost.treatment)}`);
+  if (comparison.models.length > 0) lines.push(`models: ${comparison.models.join(', ')}`);
   return lines.join('\n');
 }
 
@@ -158,6 +197,7 @@ function main(argv) {
     console.log(JSON.stringify({
       skill: options.skill,
       trials: options.trials,
+      models: comparison.models,
       control: { command: controlCommand, results: control, aggregate: comparison.control },
       treatment: { command: treatmentCommand, results: treatment, aggregate: comparison.treatment },
       comparison: {
@@ -166,6 +206,7 @@ function main(argv) {
         floor: comparison.floor,
         direction: comparison.direction,
         verdict: comparison.verdict,
+        cost: comparison.cost,
       },
     }, null, 2));
   } else {

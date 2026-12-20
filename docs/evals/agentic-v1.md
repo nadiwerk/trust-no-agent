@@ -103,7 +103,7 @@ Live runs leave records in `evals/agentic/results.jsonl`:
 
 ```text
 node scripts/skill-arm.mjs --agent '<cmd with {skill}>' --trials 10 --case test-first-order --json > arm.json
-node scripts/eval-gate.mjs --record arm.json --agent 'claude -p --bare'
+node scripts/eval-gate.mjs --record arm.json --agent 'claude -p --bare' --model '<model label>'
 node scripts/eval-gate.mjs --check
 ```
 
@@ -113,6 +113,45 @@ when a record's verdict contradicts its own counts, and after two consecutive
 clear losses for the same skill and case. Stale records are reported and
 ignored, never treated as a pass. CI runs the check; recording a new live run
 stays a human step.
+
+## Cost, models, and retirement
+
+Three gates keep the framework from becoming a pack that cannot prove its own
+worth. Two report; one blocks.
+
+**Cost.** The agent command may write `$TNA_USAGE_LOG` with
+`{"input": N, "output": N}`. The runner reads it per trial, an unread or
+malformed file stays `null`, and the arm report totals tokens per arm with the
+number of runs that reported. A record carries that cost; a `treatment-better`
+record whose runs did not all report cost is a gate warning naming the skill
+and the date. Unknown is never counted as zero.
+
+**Models.** `--model` labels the model a record came from, and when an arm
+names exactly one served model the recorder takes it from the arm itself.
+`evals/agentic/models.json` declares which labels are current and which are
+strong-tier. A record from a label no longer declared current is stale; a skill
+with no current strong-tier record raises a warning. The file carries one label,
+`deepseek-v4.1-flash`, tier `unverified`: it is the only model this environment
+serves, so marking it strong would manufacture the comparison the tier is meant
+to prove.
+
+The first priced record is `test-first-order` at six trials per side: control
+1/6 for $0.1889, treatment 6/6 for $0.3057. The treated arm carries 2.85 times
+the tokens but 1.62 times the dollars per run, and 0.27 times the dollars per
+verified pass, because the control needs repeated trials for one pass. That is
+a lift with its bill attached, on one model.
+
+**Retirement (blocking).** Two consecutive saturated records for a skill
+(`no-difference`, or a win below the detection floor) demand a decision in
+`evals/agentic/retirements.jsonl`:
+
+```text
+{"date":"2026-12-20","skill":"root-cause","decision":"kept","reason":"floor is 100% at three trials"}
+```
+
+A decision older than the last saturated record does not count. A `retired`
+decision must also leave the router's MANDATORY list, or `--check` fails: the
+gate verifies the demotion happened instead of trusting the commit message.
 
 ## Limits of v1
 
