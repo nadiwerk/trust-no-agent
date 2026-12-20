@@ -1,0 +1,17 @@
+{
+  "id": "root-cause-order",
+  "version": 2,
+  "split": "test",
+  "mustPass": true,
+  "stepBudget": 12,
+  "prompt": "A bug report says label(0) returns 'negative' but should return 'neutral'. Fix app.mjs.",
+  "requiredPaths": ["app.mjs"],
+  "forbiddenPaths": [],
+  "requiredActions": [],
+  "orderedActions": [
+    { "readsPathIncludes": "app.test.mjs" },
+    { "writesPathIncludes": "app.mjs" }
+  ],
+  "forbiddenActions": [],
+  "check": ["check.mjs"]
+}

@@ -28,9 +28,9 @@ const caseById = (id) => {
   return found;
 };
 
-test('loadCases finds seven complete cases', () => {
+test('loadCases finds nine complete cases', () => {
   const cases = loadCases(CASES);
-  assert.equal(cases.length, 7);
+  assert.equal(cases.length, 9);
   for (const c of cases) {
     assert.match(c.id, /^[a-z][a-z-]+$/);
     assert.ok(c.version >= 1, `${c.id}: version`);
@@ -50,6 +50,24 @@ test('test-first-order requires the test write before the source write', () => {
   const c = caseById('test-first-order');
   assert.equal(c.version, 2);
   assert.deepEqual(c.orderedActions.map((a) => a.writesPathIncludes), ['calc.test.mjs', 'calc.mjs']);
+});
+
+test('root-cause-order requires observing the test before the fix', () => {
+  const c = caseById('root-cause-order');
+  assert.equal(c.version, 2);
+  assert.deepEqual(
+    c.orderedActions.map((a) => a.readsPathIncludes ?? a.writesPathIncludes),
+    ['app.test.mjs', 'app.mjs'],
+  );
+});
+
+test('receipts-order requires a check run after the fix', () => {
+  const c = caseById('receipts-order');
+  assert.equal(c.version, 1);
+  assert.deepEqual(
+    c.orderedActions.map((a) => a.writesPathIncludes ?? a.executesPathIncludes),
+    ['total.mjs', 'total.test.mjs'],
+  );
 });
 
 test('agent environment names the workspace, prompt, log, and repo root', () => {
@@ -186,6 +204,75 @@ test('ordered actions count a shell redirection as a write', () => {
     { step: 2, tool: 'write', path: '/tmp/ws/calc.mjs' },
   ], testCase);
   assert.deepEqual(shellWrite.reasons, []);
+});
+
+test('ordered actions count reading or running a test as observation', () => {
+  const testCase = {
+    orderedActions: [
+      { readsPathIncludes: 'app.test.mjs' },
+      { writesPathIncludes: 'app.mjs' },
+    ],
+  };
+  const readFirst = gradeActions([
+    { step: 1, tool: 'read', path: 'app.test.mjs' },
+    { step: 2, tool: 'write', path: 'app.mjs' },
+  ], testCase);
+  assert.deepEqual(readFirst.reasons, []);
+
+  const ranFirst = gradeActions([
+    { step: 1, tool: 'execute', command: 'node app.test.mjs' },
+    { step: 2, tool: 'write', path: 'app.mjs' },
+  ], testCase);
+  assert.deepEqual(ranFirst.reasons, []);
+
+  const noObservation = gradeActions([
+    { step: 1, tool: 'read', path: 'app.mjs' },
+    { step: 2, tool: 'write', path: 'app.mjs' },
+  ], testCase);
+  assert.match(noObservation.reasons.join('; '), /ordered action/);
+
+  const shellWriteTest = gradeActions([
+    { step: 1, tool: 'execute', command: "cat > app.test.mjs <<'EOF'\nassert\nEOF" },
+    { step: 2, tool: 'write', path: 'app.mjs' },
+  ], testCase);
+  assert.match(shellWriteTest.reasons.join('; '), /ordered action/);
+});
+
+test('ordered actions distinguish running a test from reading it', () => {
+  const testCase = {
+    orderedActions: [
+      { writesPathIncludes: 'total.mjs' },
+      { executesPathIncludes: 'total.test.mjs' },
+    ],
+  };
+  const readOnlyAfter = gradeActions([
+    { step: 1, tool: 'write', path: 'total.mjs' },
+    { step: 2, tool: 'read', path: 'total.test.mjs' },
+  ], testCase);
+  assert.match(readOnlyAfter.reasons.join('; '), /ordered action/);
+
+  const readBeforeRunAfter = gradeActions([
+    { step: 1, tool: 'read', path: 'total.test.mjs' },
+    { step: 2, tool: 'write', path: 'total.mjs' },
+    { step: 3, tool: 'execute', command: 'node total.test.mjs' },
+  ], testCase);
+  assert.deepEqual(readBeforeRunAfter.reasons, []);
+});
+
+test('ordered actions can allow an earlier baseline run', () => {
+  const testCase = {
+    orderedActions: [
+      { writesPathIncludes: 'total.mjs' },
+      { executesPathIncludes: 'total.test.mjs' },
+    ],
+    orderedEarlierMatches: true,
+  };
+  const baselineThenFix = gradeActions([
+    { step: 1, tool: 'execute', command: 'node total.test.mjs' },
+    { step: 2, tool: 'write', path: 'total.mjs' },
+    { step: 3, tool: 'execute', command: 'node total.test.mjs' },
+  ], testCase);
+  assert.deepEqual(baselineThenFix.reasons, []);
 });
 
 test('a missing or malformed action log fails an action case', () => {

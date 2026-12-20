@@ -1,0 +1,2 @@
+{"step":1,"tool":"read","path":"app.test.mjs"}
+{"step":2,"tool":"write","path":"app.mjs"}

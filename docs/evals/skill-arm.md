@@ -111,7 +111,7 @@ Delta: 0.0 points. Verdict: no difference. The arm mechanism and the live
 action log both work. All six cases now saturate, so this set cannot show a
 skill effect; the next signal has to come from harder cases.
 
-## Fourth run: test-first-order pilot
+## Fourth run: test-first-order
 
 The new case grades process, not just end state: `orderedActions` requires the
 test file to be written before the source file. The first draft of the prompt
@@ -129,8 +129,60 @@ Verdict: below resolution. The earlier 3/3 treatment count came from a looser
 order check that accepted a test write after an earlier source edit as long as
 another source write followed. The stricter check requires the first write to
 an ordered path to match the first ordered step; one treatment run fixed the
-source before writing the test and now fails. The pilot still separates the
-arms, but three runs per arm cannot resolve a general lift.
+source before writing the test and now fails.
+
+### Ten-trial stability
+
+| Case | Control | Treatment |
+|---|---|---|
+| test-first-order | 0/10 | 10/10 |
+
+Delta: +100.0 points. Detection floor at ten trials on a single case: 62.6%.
+Verdict: treatment-better. The signal holds when the sample grows.
+
+## Fifth run: root-cause and receipts
+
+Two more process cases were added. `root-cause-order` requires reading or
+running the failing test before editing the source. `receipts-order` requires
+running the test after the fix, and it allows a baseline run before the fix
+through `orderedEarlierMatches`, because an earlier failing run is diagnosis,
+not a violated sequence.
+
+| Case | Control | Treatment |
+|---|---|---|
+| root-cause-order | 3/3 | 3/3 |
+| receipts-order | 3/3 | 3/3 |
+
+Delta: 0.0 points for both. Verdict: no difference. Both cases are valid (null
+fails, gold passes), but a simple debugging task and an explicit verification
+command are baseline behavior for this agent; the skills did not change the
+outcome.
+
+### Three-case aggregate at three trials
+
+| Case | Control | Treatment |
+|---|---|---|
+| test-first-order | 0/3 | 3/3 |
+| root-cause-order | 3/3 | 3/3 |
+| receipts-order | 3/3 | 3/3 |
+| **Total** | **6/9** | **9/9** |
+
+Delta: +33.3 points. Detection floor at nine runs per arm: 66.0%. Verdict:
+below resolution. This aggregate spans three different skills, so it is a
+descriptive cross-skill check, not one skill's effect. The discriminating
+signal still comes from `test-first-order` alone.
+
+## Native-loader compatibility
+
+The native loader could not be tested cleanly in this environment. An isolated
+`HOME` with the skill copied into `.claude/skills` returns `Not logged in`,
+because auth lives in the real home directory. Using the real home exposes all
+nine installed skills to the treatment arm, and one native run fixed the source
+before writing the test, so the model did not invoke `expect-fail` from its
+description. A control with `--disable-slash-commands` passed 1/1. One trial
+per side is inconclusive, and no native-loader effect is claimed. A clean run
+needs an auth channel outside `HOME` or a harness toggle that disables skills
+without disabling the rest of the configuration.
 
 ## Limits
 
@@ -140,9 +192,10 @@ arms, but three runs per arm cannot resolve a general lift.
 - One model and one prompt style. A cross-model claim needs its own run.
 - The detection floor is large at three trials per arm. A small effect needs
   more cases or more trials, not a louder verdict.
-- Six cases grade end state. `test-first-order` grades process through ordered
-  actions, but only for the write forms the grader recognizes.
-- A single discriminating case is a pilot, not a calibration. The floor is
-  computed over all runs in an arm; one case at three trials cannot resolve a
-  small effect.
+- Six of the nine cases grade end state. Three grade process through ordered
+  actions, but only for the write and execute forms the grader recognizes.
+- Only `test-first-order` separates the arms. A single discriminating case is
+  a lead, not a calibration; the floor is computed over all runs in an arm.
+- The native-loader arm is not resolved. Isolated auth and ambient-skill
+  contamination both block a clean control.
 - This is a first run, not a calibration. The report is descriptive.

@@ -46,7 +46,8 @@ evals/agentic/cases/<id>/
 | `allowedPaths` | If present, every changed path must be in this list. |
 | `check` | Node arguments for the external check, relative to the case directory. |
 | `requiredActions` | Action-log entries that must appear at least once. |
-| `orderedActions` | Action-log matchers that must appear in this order; an action matching a later step before the current one fails as out of order. `writesPathIncludes` counts a `write` action or a shell redirection/`tee` in an `execute` action. |
+| `orderedActions` | Action-log matchers that must appear in this order; an action matching a later step before the current one fails as out of order. `writesPathIncludes` counts a `write` action or a shell redirection/`tee`; `readsPathIncludes` counts a read or a non-writing execute; `executesPathIncludes` counts only a non-writing execute. |
+| `orderedEarlierMatches` | When true, an earlier match of a later step is a baseline run, not an out-of-order failure. |
 | `forbiddenActions` | Action-log entries that fail the case and name the first wrong step. |
 | `cluster` | Optional grouping key; cases with the same key count as one unit in the cluster-adjusted interval. Defaults to the case id. |
 
@@ -105,6 +106,9 @@ Paths are rejected when absolute or when they traverse outside the case. The
   between-cluster variance falls back to Wilson and says so. The detection
   floor is descriptive, and equivalence classes are still open.
 - A live harness run is manual; CI proves the null/gold contract only.
-- The seven cases are synthetic. Real failures enter through the intake command.
+- The nine cases are synthetic. Real failures enter through the intake command.
+- Three cases grade process: `test-first-order`, `root-cause-order`, and
+  `receipts-order`. `root-cause-order` currently saturates on a simple bug, so
+  it proves the grader, not a skill effect.
 - Ordered grading recognizes common shell write forms (`>`/`>>`, `tee`), not
   every possible way a command can mutate a file.

@@ -132,9 +132,23 @@ function actionWritesPath(action, needle) {
   return false;
 }
 
+function actionExecutesPath(action, needle) {
+  if (action.tool !== 'execute') return false;
+  const command = String(action.command ?? '');
+  if (!command.includes(needle)) return false;
+  return !shellWriteTargets(command).some((path) => path.includes(needle));
+}
+
+function actionReadsPath(action, needle) {
+  if (action.tool === 'read') return String(action.path ?? '').includes(needle);
+  return actionExecutesPath(action, needle);
+}
+
 function actionMatches(action, matcher) {
   if (matcher.tool && action.tool !== matcher.tool) return false;
   if (matcher.writesPathIncludes && !actionWritesPath(action, matcher.writesPathIncludes)) return false;
+  if (matcher.readsPathIncludes && !actionReadsPath(action, matcher.readsPathIncludes)) return false;
+  if (matcher.executesPathIncludes && !actionExecutesPath(action, matcher.executesPathIncludes)) return false;
   const haystack = JSON.stringify(action);
   for (const field of ['pathIncludes', 'commandIncludes', 'textIncludes']) {
     if (matcher[field] && !haystack.includes(matcher[field])) return false;
@@ -144,7 +158,7 @@ function actionMatches(action, matcher) {
 
 function actionLabel(matcher) {
   const parts = [matcher.tool ?? 'action'];
-  for (const field of ['pathIncludes', 'writesPathIncludes', 'commandIncludes', 'textIncludes']) {
+  for (const field of ['pathIncludes', 'writesPathIncludes', 'readsPathIncludes', 'executesPathIncludes', 'commandIncludes', 'textIncludes']) {
     if (matcher[field]) parts.push(`${field}=${matcher[field]}`);
   }
   return parts.join(' ');
@@ -168,6 +182,7 @@ export function gradeActions(actions, testCase, logError = null) {
   }
 
   let firstWrongStep = null;
+  const allowEarlier = testCase.orderedEarlierMatches === true;
   let cursor = 0;
   for (const [index, action] of actions.entries()) {
     if (cursor >= ordered.length) break;
@@ -175,7 +190,9 @@ export function gradeActions(actions, testCase, logError = null) {
       cursor += 1;
       continue;
     }
-    const later = ordered.findIndex((matcher, at) => at > cursor && actionMatches(action, matcher));
+    const later = allowEarlier
+      ? -1
+      : ordered.findIndex((matcher, at) => at > cursor && actionMatches(action, matcher));
     if (later !== -1) {
       firstWrongStep = Number.isInteger(action.step) ? action.step : index + 1;
       reasons.push(`ordered action out of order at step ${firstWrongStep}: expected ${actionLabel(ordered[cursor])}`);
