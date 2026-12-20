@@ -14,27 +14,9 @@ export function isSafeSkillName(name) {
   return typeof name === 'string' && SAFE_SKILL_NAME_RE.test(name);
 }
 
-/**
- * Negation markers, EN + ID. A keyword preceded by one of these (within the
- * token window below) is a DECLINED mention, not a domain match: "no commit
- * yet", "jangan tulis test dulu", "tanpa commit", "dont ship it yet".
- *
- * This table encodes the relation the gate actually means — the user asking
- * FOR the gated work — instead of matching the bare vocabulary. Same lesson as
- * ledger-audit M3 (.trust/lessons.md 2026-09-19): a trigger that matches a WORD
- * rather than the RELATION it means fires on the inverse of its own signal.
- *
- * Deliberately absent: bare "no" as a standalone token, because it is the
- * commonest EN denial-answer AND the commonest ID sentence starter ("no, the
- * tests are failing"). A complaint is a positive signal, and losing it would
- * blind the gate exactly where it is needed.
- *
- * Present instead: the attached-particle forms. "no commit", "no tests",
- * "no bug" and ID "jangan"/"tanpa"/"belum" all name the thing being withheld,
- * so they are precise (they cannot fire on a bare "no,") while still covering
- * the everyday phrasings. The list is checked both as a phrase inside the word
- * window and as a particle directly attached to the keyword.
- */
+// Match declined requests in English and Indonesian, not bare “no”:
+// “no, the tests are failing” is a complaint, not a refusal. Check both
+// phrases within the clause window and particles attached to the keyword.
 const NEGATION_MARKERS = [
   'no need', 'no commit', 'no commits', 'no test', 'no tests', 'no spec', 'no bug', 'no bugs', 'no error',
   'no errors', 'no fix', 'no fixes',
@@ -42,20 +24,10 @@ const NEGATION_MARKERS = [
   'jangan', 'tanpa', 'belum', 'tidak perlu', 'ga perlu', 'gak perlu', 'nggak perlu',
 ];
 
-/**
- * How many word tokens a negation marker can reach forward to suppress. Six is
- * set by the longest real phrasing in the suite — "no need to write a test"
- * puts five tokens between the denier and the keyword — and stays inside one
- * clause, which is what keeps it from reaching past a comma into a new request.
- */
+// Six tokens cover “no need to write a test” within one clause.
 const NEGATION_WINDOW_WORDS = 6;
 
-/**
- * Clause boundaries. A negation does not reach past one, so "not sure, but
- * there is a bug" stays a root-cause signal. Commas are included because both
- * natural disclaimers ("not sure, but …") and ID "tidak apa-apa, tapi …" rely
- * on them.
- */
+// Commas isolate disclaimers such as “not sure, but” and “tidak apa-apa, tapi”.
 const CLAUSE_BOUNDARY = /[.,;:!?()\n]|\s(?:but|tapi|however|namun|though|meskipun)\s/;
 
 /** Split text into clause spans, so a negation cannot suppress across one. */
@@ -306,14 +278,14 @@ export function matchSkillTriggers(text, skills, { cap = 3 } = {}) {
     }
 
     for (const trigger of skill.triggers) {
-      // Brand coverage alone cannot distinguish an installation request from an audit.
+      // Bind the verb to its object; a trailing purpose like “for code review” is not the action.
       if (skill.name === 'setup-tna' && /onboard trust-no-agent/i.test(trigger.original) &&
           !clauseSpans(lower).some(([start, end]) => lower.slice(start, end)
             .split(/\b(?:and|then|dan|lalu|kemudian)\b(?!\s+(?:configure|konfigurasi)\b)/)
-            .some(part => /\btrust[-\s]+no[-\s]+agent\b/.test(part) &&
-              /\b(?:install(?:ing|ation)?|setup|set up|onboard(?:ing)?|pasang(?:kan)?|memasang|instal(?:asi)?)\b/.test(part) &&
-              !/\b(?:audit|review|inspect|evaluate|evaluasi|tinjau|periksa|cek|check)\b/.test(part) &&
-              !/\b(?:install|pasang|instal)\s+\S+\s+(?:for|untuk)\s+trust\b/.test(part)))) continue;
+            .some(part => {
+              const request = /\b(?:install(?:ing|ation)?|setup|set up|onboard(?:ing)?|pasang(?:kan)?|memasang|instal(?:asi)?)\s+(?:(?:and configure|dan konfigurasi|the|plugin|paket|package|latest|versi terbaru)\s+)*trust[-\s]+no[-\s]+agent\b/.exec(part);
+              return request && !/\b(?:audit|review|inspect|evaluate|evaluasi|tinjau|periksa|cek|check)\b/.test(part.slice(0, request.index));
+            }))) continue;
       let best = null;
       const triggerSlash = [...trigger.slashes].find((slash) => promptSlashes.has(slash));
       if (triggerSlash && !slashIsNegated(lower, triggerSlash)) best = { score: 12, matchedConcepts: [] };

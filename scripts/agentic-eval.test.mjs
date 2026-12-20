@@ -415,6 +415,17 @@ test('Wilson interval is bounded and zero-safe', () => {
   assert.ok(half.low < 0.5 && half.high > 0.5);
 });
 
+test('detection floor honors two-sided alpha and power independently', () => {
+  // Reference values from Python statistics.NormalDist.inv_cdf.
+  for (const [alpha, power, expected] of [
+    [0.05, 0.8, 0.3616830964244133], [0.01, 0.95, 0.5448878233149952],
+    [0.1, 0.8, 0.32100252418581204], [0.05, 0.95, 0.46537995251406256],
+    [0.001, 0.99, 0.7251353934987879],
+  ]) assert.ok(Math.abs(detectionFloor(30, { alpha, power }).delta - expected) < 1e-8);
+  for (const options of [{ alpha: 0 }, { alpha: 1 }, { power: NaN }, { power: 1 }])
+    assert.throws(() => detectionFloor(30, options), RangeError);
+});
+
 test('detection floor shrinks with trials and never exceeds one', () => {
   const ten = detectionFloor(10);
   const hundred = detectionFloor(100);

@@ -7,19 +7,40 @@ export function wilsonInterval(successes, trials, z = 1.96) {
   return { low: Math.max(0, centre - margin), high: Math.min(1, centre + margin) };
 }
 
+// Acklam's inverse normal approximation. Use the smaller tail to avoid cancellation.
+function normalQuantile(p) {
+  const poly = (x, ...coefficients) => coefficients.reduce((a, b) => a * x + b);
+  const tail = Math.min(p, 1 - p);
+  if (tail < 0.02425) {
+    const q = Math.sqrt(-2 * Math.log(tail));
+    const z = poly(q, -0.007784894002430293, -0.3223964580411365, -2.400758277161838,
+      -2.549732539343734, 4.374664141464968, 2.938163982698783) /
+      poly(q, 0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416, 1);
+    return p < 0.5 ? z : -z;
+  }
+  const q = p - 0.5;
+  const r = q * q;
+  return q * poly(r, -39.69683028665376, 220.9460984245205, -275.9285104469687,
+    138.357751867269, -30.66479806614716, 2.506628277459239) /
+    poly(r, -54.47609879822406, 161.5858368580409, -155.6989798598866,
+      66.80131188771972, -13.28068155288572, 1);
+}
+
 export function detectionFloor(trials, options = {}) {
   const alpha = options.alpha ?? 0.05;
   const power = options.power ?? 0.8;
   const baseline = options.baseline ?? 0.5;
-  const zAlpha = 1.959963984540054;
-  const zPower = 0.8416212335729143;
+  if (![alpha, power].every(p => Number.isFinite(p) && p > 0 && p < 1))
+    throw new RangeError('alpha and power must be probabilities strictly between 0 and 1');
+  const zAlpha = alpha === 0.05 ? 1.959963984540054 : -normalQuantile(alpha / 2);
+  const zPower = power === 0.8 ? 0.8416212335729143 : normalQuantile(power);
   const delta = (zAlpha + zPower) * Math.sqrt((2 * baseline * (1 - baseline)) / trials);
   return {
     trials,
     baseline,
     alpha,
     power,
-    delta: Math.min(1, delta),
+    delta: Math.max(0, Math.min(1, delta)),
   };
 }
 

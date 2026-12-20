@@ -27,6 +27,7 @@ const check = (label, cond, detail = '') => {
     'install node, then audit trust no agent', 'audit trust no agent; install Python', 'pasang node, evaluasi trust no agent',
     'audit trust-no-agent installation', 'review trust-no-agent setup', 'audit instalasi trust no agent',
     'install node and audit trust no agent', 'pasang Node dan evaluasi trust-no-agent',
+    'install Node for the trust-no-agent project', 'pasang Node untuk proyek trust-no-agent',
     'audit the trust-no-agent setup', 'review setup for trust-no-agent', 'install Node for trust-no-agent']) {
     check(`no onboarding for ${prompt}`, !setup(prompt));
   }
@@ -34,7 +35,8 @@ const check = (label, cond, detail = '') => {
     'fresh-install signature', 'audit Node, then install trust-no-agent', 'install the trust-no-agent plugin',
     'tolong pasangkan plugin trust no agent', 'setup trust-no-agent', 'set up trust no agent',
     'audit Node and install trust-no-agent', 'tolong lakukan instalasi trust-no-agent',
-    'install and configure trust-no-agent', 'pasang dan konfigurasi trust no agent']) {
+    'install trust-no-agent for code review', 'install trust-no-agent after the audit',
+    'pasang trust-no-agent setelah audit', 'install and configure trust-no-agent', 'pasang dan konfigurasi trust no agent']) {
     check(`preserve onboarding for ${prompt}`, setup(prompt));
   }
   check('R0 matchSkillTriggers is exported as a function', typeof match === 'function');
