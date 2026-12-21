@@ -30,8 +30,9 @@ installation must be standalone — not waste. Nothing was deleted.
 live on this branch: `node scripts/receipt-enforcement.test.mjs` passes, which
 proves the target-bound veto of ledger edits.
 
-**P5 — enforcement surface meter and ceiling: shipped in v0.1.71.** Verified
-live: `node scripts/enforcement-surface.mjs` passes at 26,309 of 26,313
-pinned lines; growth beyond the ceiling requires a re-pin with a stated
-reason. The meter suggestion (−4 lines) was declined rather than re-pinned:
-the ceiling is a guard, not a target.
+**P5 — enforcement surface meter and ceiling: shipped in v0.1.71.**
+The initial audit measured 26,309 lines against a 26,313-line ceiling.
+Episode capture raised the ceiling to 26,365 lines, then Droid telemetry
+raised it to 26,397. At `8d95791`, `node scripts/enforcement-surface.mjs`
+reports 121 scripts and 26,397 lines, exactly at the ceiling. Further
+growth requires offsetting reductions or a documented baseline change.
