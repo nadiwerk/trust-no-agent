@@ -107,8 +107,10 @@ NO EXPENSIVE, IRREVERSIBLE, OR SHARED-SYSTEM ACTION WITHOUT EXPLICIT HUMAN SIGN-
 ```
 
 Three of the four are enforced by **mandatory skills** the router loads
-before the work starts — self-triggering was measured unreliable: **0 of 3**
-fresh agents loaded them on their own in evals, so forcing is the design.
+before the work starts — self-triggering was measured unreliable: **0 of 9**
+fresh agents loaded them on their own on the original harness, and it held
+only where the harness surfaces the skill registry (9/9 on ZCode and Pi) —
+so forcing is the design.
 
 ## The enforcement layer
 
@@ -133,7 +135,7 @@ The parts that never depend on the model choosing to comply:
 - **Hooks** — the discipline floor re-injects after compaction; a prompt
   classifier routes test/bug/done work to its mandatory skill.
 - **Gate UX** — `would-deny` dry-runs a command against the veto boundary
-  before you run it; `tna-ci` replays the CI validate job locally; both
+  before you run it; `tna-ci` replays the whole CI suite locally; both
   opt-in, zero standing cost.
 - **Doctor** — one command verifies the install is actually wired, not just
   recited.
