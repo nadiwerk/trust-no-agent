@@ -150,7 +150,7 @@ node scripts/tickets.test.mjs    # tickets: the ticket-graph validator behaves a
 node scripts/doctor.test.mjs     # doctor: the install self-check behaves as specified
 ```
 
-Beyond the core four, CI runs **120 steps on every push** — coverage,
+Beyond the core four, CI runs **155 steps on every push** — coverage,
 secrets, dependency drift, plan-vs-actual, eval canaries. Every rule in the
 router is pinned by a check that was proven able to fail; parse pins must
 prove they can match anything at all; the enforcement scripts themselves
