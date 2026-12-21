@@ -122,7 +122,7 @@
     ]
   },
   "treatment": {
-    "command": "node \"$TNA_REPO_ROOT/scripts/claude-action-log.mjs\" --append-system-prompt-file /home/ubuntu/.zeron/worktrees/trust-no-agent/warm-lynx/.agents/skills/expect-fail/SKILL.md \"$TNA_PROMPT\"",
+    "command": "node \"$TNA_REPO_ROOT/scripts/claude-action-log.mjs\" --append-system-prompt-file $TNA_REPO_ROOT/.agents/skills/expect-fail/SKILL.md \"$TNA_PROMPT\"",
     "passes": 6,
     "runs": 6,
     "cost": {

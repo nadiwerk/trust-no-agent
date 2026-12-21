@@ -7,9 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-21
+
+v1.2.0 — lean trust layer and cross-harness upgrade
+
+Lean Trust Layer closeout: compact and affected CI selection, natural one-shot approvals, cross-worktree validation, portable eval evidence, and synchronized release payloads across harness adapters. Full CI-verbatim suite is green at the release commit (155/155).
+
 ### Added
 
-- **Local CI output and impact selection.** `node scripts/tna-ci.mjs --compact` keeps a private temporary log and prints the summary or failing step and its last 2 KiB. Add `--affected` for local development only: compare staged, unstaged and untracked paths against HEAD (or `--base REF`). Preview with `--list`. Mapped top-level scripts select matching tests and reverse filename references; non-test steps always run. Unknown paths or missing mappings select full CI. Dynamic dependencies are not inferred, so keep full CI before push. The enforcement ceiling was re-pinned to 121 scripts / 26,458 lines (+61) for selection and bounded reporting.
+- **Local CI output and impact selection.** `node scripts/tna-ci.mjs --compact` keeps a private temporary log and prints the summary or failing step and its last 2 KiB. Add `--affected` for local development only: compare staged, unstaged and untracked paths against HEAD (or `--base REF`). Preview with `--list`. Mapped top-level scripts select matching tests and reverse filename references; non-test steps always run. Unknown paths or missing mappings select full CI. Dynamic dependencies are not inferred, so keep full CI before push. The enforcement ceiling was re-pinned to 121 scripts / 26,498 lines (+55) for selection and bounded reporting.
 
 - **Short approval replies.** On compatible transcript hooks, reply to a single pending `TNA-NEXT` offer with its action (`commit`, `push`, `merge`, `publish`) or `lanjutkan`. The exact token and manual approval remain available. See `docs/commit-signoff.md`.
 
@@ -2359,6 +2365,7 @@ is pinned by a test that was observed failing before the fix.
   compatibility, rule-inheritance, per-skill pages).
 
 [Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.5...HEAD
+[1.2.0]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.5...v1.2.0
 [1.1.5]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/nadiwerk/trust-no-agent/compare/v1.1.2...v1.1.3

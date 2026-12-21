@@ -1,6 +1,6 @@
 {
   "name": "trust-no-agent",
-  "version": "1.1.5",
+  "version": "1.2.0",
   "description": "Trust over speed: a discipline framework for GitHub Copilot coding agent — the AGENTS.md router (read natively by Copilot) plus the 10 discipline skills via the Agent Skills standard.",
   "author": {
     "name": "nadiwerk"

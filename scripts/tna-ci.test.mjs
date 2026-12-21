@@ -47,7 +47,14 @@ jobs:
     steps.every((s) => s.name !== 'Other step'), JSON.stringify(steps));
 }
 
-// ---- B. The real ci.yml parses and contains the new gates ----
+// ---- B. Concurrent runners are serialized per repository ----
+{
+  const source = readFileSync(join(process.cwd(), 'scripts', 'tna-ci.mjs'), 'utf8');
+  check('B0 runner has a repository-scoped concurrency lock',
+    source.includes('acquireCiLock') && source.includes('releaseCiLock') && source.includes('TNA_CI_LOCK_WAIT_MS'));
+}
+
+// ---- C. The real ci.yml parses and contains the new gates ----
 {
   const { readFileSync } = await import('node:fs');
   const real = parseSteps(readFileSync(join(process.cwd(), '.github', 'workflows', 'ci.yml'), 'utf8'));

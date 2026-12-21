@@ -14,11 +14,12 @@
  *   node scripts/tna-ci.mjs --from "step name substring"   resume from a step
  * Exit 1 on the first failing step.
  */
-import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readFileSync, readdirSync, readSync, writeSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readSync, unlinkSync, writeSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CI_FILE = join(ROOT, '.github', 'workflows', 'ci.yml');
@@ -84,6 +85,51 @@ function affectedSteps(steps, base) {
   } catch { return steps; }
 }
 
+// Full CI mutates/creates temporary fixtures in several suites. Serialize runs
+// per checkout so two local terminals (or a hook plus a terminal) cannot make
+// the hermetic suites contend for the same temporary resources. The lock is
+// process-owned, stale-safe, and bounded: a crashed runner cannot block CI
+// forever, while a live runner is never silently overlapped.
+function ciLockPath() {
+  const key = createHash('sha256').update(resolve(ROOT)).digest('hex').slice(0, 24);
+  // Keep the lock outside the checkout even when tests override TMPDIR to a
+  // hermetic fixture; otherwise the lock itself appears as an untracked input
+  // and changes --affected selection.
+  const dir = join(homedir(), '.cache', 'trust-no-agent');
+  mkdirSync(dir, { recursive: true });
+  return join(dir, `ci-${key}.lock`);
+}
+function acquireCiLock() {
+  const path = ciLockPath();
+  const waitMs = Number(process.env.TNA_CI_LOCK_WAIT_MS ?? 900000);
+  const deadline = Date.now() + (Number.isFinite(waitMs) ? Math.max(0, waitMs) : 900000);
+  while (true) {
+    try {
+      const fd = openSync(path, 'wx', 0o600);
+      writeSync(fd, `${process.pid}\n${Date.now()}\n${ROOT}\n`);
+      closeSync(fd);
+      return path;
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error;
+      let owner = '';
+      try { owner = readFileSync(path, 'utf8'); } catch { continue; }
+      const pid = Number(owner.split(/\s+/)[0]);
+      let alive = false;
+      try { if (pid > 0) { process.kill(pid, 0); alive = true; } } catch (e) { alive = e?.code === 'EPERM'; }
+      if (!alive) { try { unlinkSync(path); } catch {} continue; }
+      if (Date.now() >= deadline) throw new Error(`CI lock busy at ${path}; owner PID ${pid} is still running`);
+      spawnSync('sleep', ['0.2'], { stdio: 'ignore' });
+    }
+  }
+}
+function releaseCiLock(path) {
+  if (!path) return;
+  try {
+    const owner = readFileSync(path, 'utf8').split(/\\s+/)[0];
+    if (Number(owner) === process.pid) unlinkSync(path);
+  } catch {}
+}
+
 // File descriptors avoid buffering a noisy suite in memory or hitting maxBuffer.
 function runSteps(steps, compact) {
   let fd;
@@ -147,6 +193,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   const compact = args.includes('--compact');
   if (!compact) console.log(`Running ${steps.length} CI step(s) verbatim...\n`);
-  process.exitCode = runSteps(steps, compact);
-  if (!process.exitCode) console.log(`\nOK: all ${steps.length} ${steps.length < total ? 'selected ' : ''}CI step(s) pass locally.`);
+  let lock;
+  try {
+    lock = acquireCiLock();
+    process.exitCode = runSteps(steps, compact);
+    if (!process.exitCode) console.log(`\nOK: all ${steps.length} ${steps.length < total ? 'selected ' : ''}CI step(s) pass locally.`);
+  } catch (error) {
+    console.error(`FAIL: ${error.message}`);
+    process.exitCode = 1;
+  } finally {
+    releaseCiLock(lock);
+  }
 }
