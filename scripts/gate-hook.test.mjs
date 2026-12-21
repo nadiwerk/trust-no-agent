@@ -1374,10 +1374,7 @@ The failing expectation goes first; this body must never be injected wholesale.
   rmSync(root, { recursive: true, force: true });
 }
 
-// ---- U. prompt-seam approval capture (commit-signoff ticket 04, spec §6.2) ----
-// A prompt event approves only when the ENTIRE trimmed prompt is exactly
-// `TNA-APPROVE <24 lowercase hex>`. Prose around the token does not approve.
-// The captured approval is one-shot: the next matching PreToolUse allows once.
+import { checkShortReplies } from './test-fixtures/short-replies.mjs';
 {
   const gitSeed = (dir) => {
     for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) gitSpawn(args, { cwd: dir });
@@ -1385,13 +1382,14 @@ The failing expectation goes first; this body must never be injected wholesale.
     gitSpawn(['add', 'seed.txt'], { cwd: dir });
     gitSpawn(['commit', '-q', '-m', 'seed'], { cwd: dir });
   };
-  const runPrompt = (dir, prompt) => {
+  const runPrompt = (dir, prompt, transcript_path) => {
     const r = spawnSync(process.execPath, [HOOK], {
-      input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt, cwd: dir }),
+      input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt, cwd: dir, transcript_path }),
       encoding: 'utf8', timeout: 30000,
     });
     return { status: r.status, out: String(r.stdout ?? ''), err: String(r.stderr ?? '') };
   };
+  checkShortReplies({ gitSeed, runPrompt, check });
   {
     const repo = mkdtempSync(join(tmpdir(), 'tna-prompt-approve-'));
     mkdirSync(join(repo, '.trust'), { recursive: true });

@@ -1,29 +1,14 @@
 #!/usr/bin/env node
-/**
- * would-deny.mjs — gate transparency surface (process pack item 5) and the
- * approval prepare/record channel (commit-signoff ticket 03, spec §6).
- *
- * Ask BEFORE running: "would this command be denied, and why?" — evaluated
- * against the same boundary the real veto uses (action-gate.classifyAction)
- * plus the evidence state of the TARGET repo — never the script's own root
- * (I4: the dry-run previously graded evidence in the repository containing
- * this script, so a dry-run anywhere else answered about the wrong home).
- *
- * Approval modes — the only write paths, both explicit:
- *   --prepare-approval "<command>"   write a PENDING request into the resolved
- *                                    target's .trust/action-approvals.json and
- *                                    print the fingerprint + reply line.
- *   --record-approval <fingerprint>  mark a pending request approved (manual
- *                                    channel, for sessions with no prompt seam).
- * Plain dry-run remains read-only — it never writes the artifact (CS10).
- *
- * CLI: node scripts/would-deny.mjs "<command>"  — exit 0 ALLOWED, 1 DENIED.
+/** Evaluate the target repo's evidence, never the script's own root.
+ * Plain dry-run: exit 0 ALLOWED, 1 DENIED; no writes.
+ * --prepare-approval records a pending request and prints reply options.
+ * --record-approval is the interactive fallback without a prompt hook.
  */
 import { readFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyAction, matchesAnyCommand, gitTargetDir, approvalKeyFor } from './action-gate.mjs';
-import { prepareApproval, recordApproval, validateApproval, wouldDenyCommand } from './action-approval.mjs';
+import { approvalOffer, prepareApproval, recordApproval, validateApproval, wouldDenyCommand } from './action-approval.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -106,15 +91,17 @@ export function prepareApprovalCli(command, { cwd = process.cwd() } = {}) {
   }
   const key = synthetic?.key ?? command;
   const target = resolveTargetFor(command, cwd);
-  const r = prepareApproval({ hit, command: key, target });
+  const r = prepareApproval({ hit, command: key, target, displayCommand: command });
   if (!r.ok) return { ok: false, reason: r.reason, target };
   return {
     ok: true,
     action: hit,
+    proposal: r.proposal,
     target,
     fingerprint: r.fingerprint,
     expiresAt: r.expiresAt,
     replyLine: `TNA-APPROVE ${r.fingerprint}`,
+    offer: approvalOffer(hit, r.fingerprint, r.expiresAt),
   };
 }
 
@@ -143,7 +130,7 @@ export function hasOperatorApprovalChannel({ root, isTTY = false, env = process.
 export function recordApprovalCli(fingerprint, { cwd = process.cwd(), isTTY = Boolean(process.stdin.isTTY), env = process.env } = {}) {
   const root = resolve(cwd);
   if (!hasOperatorApprovalChannel({ root, isTTY, env })) {
-    return { ok: false, reason: 'operator separation required: --record-approval is refused in a non-interactive shell — agents may not self-approve; ask the operator to reply TNA-APPROVE <fingerprint> in chat or run --record-approval from an interactive terminal' };
+    return { ok: false, reason: 'operator separation required: agents may not self-approve; request owner consent in chat' };
   }
   return recordApproval(fingerprint, { root });
 }
@@ -169,9 +156,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log('PENDING APPROVAL');
     console.log(`action: ${r.action}`);
     console.log(`target: ${r.target}`);
-    console.log(`fingerprint: ${r.fingerprint}`);
-    console.log(`expires: ${r.expiresAt}`);
-    console.log(`reply exactly: ${r.replyLine}`);
+    if (process.env.TNA_APPROVAL_FORMAT === 'legacy' || !r.offer) {
+      console.log(`fingerprint: ${r.fingerprint}`);
+      console.log(`expires: ${r.expiresAt}`);
+      console.log(`reply exactly: ${r.replyLine}`);
+      if (r.offer) console.log(r.offer);
+    } else {
+      console.log('Show only the following question in chat. The owner can reply “approve” or “oke lakukan”.');
+      console.log(r.proposal);
+    }
     process.exit(0);
   }
 

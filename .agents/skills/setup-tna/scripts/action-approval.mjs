@@ -1,29 +1,7 @@
 #!/usr/bin/env node
-/**
- * action-approval — the one-shot sign-off artifact for covered irreversible
- * actions (commit-signoff ticket 03, spec: .trust/commit-signoff-hardening/spec.md §5).
- *
- * THE TRUST MODEL
- * ---------------
- * Iron Law 4 says the user authorizes; the agent proposes. Before this module
- * the gate enforced only fresh test evidence — the sign-off dimension was
- * prose. The artifact makes it mechanical: one approval authorizes ONE exact
- * action, bound to the target repo and a fingerprint over the command hash
- * and the action-specific state hash, ten-minute TTL, consumed atomically on
- * use. A changed command, changed staged content, changed target, or changed
- * action family recomputes to a different fingerprint and the approval simply
- * does not apply — invalidation is by construction, not by comparison.
- *
- * What this is NOT: a cryptographic boundary. `.trust` is writable by the
- * same agent the gate watches, so the artifact is mechanical refusal plus
- * auditable provenance. The honest residual is documented in spec §7.
- *
- * Raw commands are never stored — hashes only. A sanitized preview may be
- * printed to the terminal by the CLI surface; the artifact carries hashes.
- *
- * Pure seam: all state derives from the artifact file, git queries, and the
- * injected clock. Writes happen only through prepare/record/consume, never
- * through validation. Zero dependencies.
+/** One exact command, target and state per approval; raw commands are not stored.
+ * Agent-writable .trust is an audit trail, not a cryptographic boundary.
+ * Only prepare, record and consume write the store; validation stays pure.
  */
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -32,15 +10,8 @@ import { homedir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** Operator-facing approval instructions must name a REAL executable in the
- * current installation (v1.1.3 T04, upstream P1): v1.1.2 taught operators
- * `node scripts/would-deny.mjs …` — a project-relative path that does not
- * exist in any adopter, surfacing as a papercut at the exact moment the
- * operator tries to approve a gated action. The canonical executable is the
- * sibling of this very module in every layout (repo, installed runtime,
- * plugin cache), so the instruction self-resolves by construction — and a
- * project-local shim is NEVER preferred, because project-controlled bytes are
- * data-only for user-level hooks. */
+// Resolve beside this module: adopters may have no scripts directory, and
+// user-level hooks must never prefer a project-controlled executable.
 const APPROVAL_CLI = join(dirname(fileURLToPath(import.meta.url)), 'would-deny.mjs');
 export function wouldDenyCommand(args = '') {
   return `node ${JSON.stringify(APPROVAL_CLI)}${args ? ` ${args}` : ''}`;
@@ -60,11 +31,7 @@ export function hashCommand(command) {
   return sha256(String(command ?? '').trim());
 }
 
-/**
- * Fingerprint: first 24 lowercase hex of SHA-256 over canonical JSON of the
- * five binding fields. Canonicalization is key-ordered JSON — the same object
- * shape in every producer and consumer.
- */
+// Producers and consumers must preserve the canonical key order.
 export function computeFingerprint({ hit, commandHash, stateHash, target }) {
   const canonical = JSON.stringify({
     commandHash: String(commandHash),
@@ -114,15 +81,7 @@ function hasCommitMessageInline(command) {
   return String(command ?? '').split(/\s+/).some((w) => /^-[a-zA-Z]*m/.test(w) || /^--message(?:=|$)/.test(w));
 }
 
-/**
- * The action-specific state hash, per spec §5. Returns
- * { hash: string } on success or { hash: null, reason } when a required input
- * cannot be computed — preparation refuses and validation denies, never a
- * fallback to command-only approval.
- *
- * @param {string} hit the classifier hit label (e.g. 'git commit')
- * @param {{command?: string, target?: string}} ctx
- */
+// Missing state must deny approval, never fall back to command-only binding.
 export function computeStateHash(hit, { command = '', target = '' } = {}) {
   const h = String(hit ?? '').toLowerCase();
   const dir = String(target ?? '');
@@ -227,11 +186,7 @@ function validEntry(e) {
   return true;
 }
 
-/**
- * Strict sanitize of a parsed artifact — malformed shape or any malformed
- * entry reads as no approval, never a partial trust. Pure; the FS reader and
- * the store fallback both funnel through it (ticket 04).
- */
+// Both filesystem and in-memory stores must discard malformed entries.
 export function sanitizeApprovals(parsed) {
   if (!parsed || parsed.schema !== 1 || typeof parsed.requests !== 'object' || parsed.requests === null) {
     return { schema: 1, requests: {} };
@@ -276,12 +231,7 @@ function sleepSync(ms) {
   Atomics.wait(ia, 0, 0, ms);
 }
 
-/**
- * Acquire the artifact lock with stale recovery: a lock older than 30s is
- * presumed abandoned (its writer died mid-write) and broken. Returns true
- * when held. The lock guards read-modify-write cycles so concurrent consumers
- * cannot both burn the same one-shot approval.
- */
+// Serialize one-shot consumers; recover abandoned locks after 30 seconds.
 function acquireLock(root) {
   mkdirSync(join(String(root), '.trust'), { recursive: true }); // the lock lives inside .trust — first use must create it
   const path = join(String(root), LOCK);
@@ -304,12 +254,8 @@ function releaseLock(fd, root) {
   try { rmSync(join(String(root), LOCK), { force: true }); } catch { /* best effort */ }
 }
 
-/**
- * Prepare a pending approval request. This is the ONLY write mode that
- * creates entries; plain dry-run surfaces never write. Returns
- * { ok, fingerprint, expiresAt, reason }.
- */
-export function prepareApproval({ hit, command, target, now = new Date() }) {
+// Only preparation creates entries; plain dry runs never write.
+export function prepareApproval({ hit, command, target, now = new Date(), displayCommand = command }) {
   if (!hit || !target) return { ok: false, reason: 'prepare requires the classified hit and the resolved target' };
   const normTarget = resolve(String(target));
   if (CONTROL_OR_BIDI.test(normTarget)) return { ok: false, reason: 'target contains control or bidi characters — refused before any output' };
@@ -319,7 +265,9 @@ export function prepareApproval({ hit, command, target, now = new Date() }) {
   const fingerprint = computeFingerprint({ hit, commandHash, stateHash: state.hash, target: normTarget });
   const createdAt = now;
   const expiresAt = new Date(now.getTime() + APPROVAL_MAX_AGE_MS);
+  const proposal = `Setujui ${JSON.stringify(displayCommand)} di ${JSON.stringify(normTarget)} sebelum ${expiresAt.toISOString()}?`;
   const entry = {
+    proposalHash: hashCommand(proposal),
     fingerprint,
     hit: String(hit),
     target: normTarget,
@@ -341,15 +289,11 @@ export function prepareApproval({ hit, command, target, now = new Date() }) {
   } finally {
     releaseLock(fd, normTarget);
   }
-  return { ok: true, fingerprint, expiresAt: expiresAt.toISOString(), target: normTarget };
+  return { ok: true, fingerprint, expiresAt: expiresAt.toISOString(), target: normTarget, proposal };
 }
 
-/**
- * Record an owner approval for a pending fingerprint. Validates the entry
- * exists, is pending, is inside TTL and not future-dated. No raw approval
- * text is ever accepted — the fingerprint IS the approval.
- */
-export function recordApproval(fingerprint, { root, now = new Date(), via = 'manual' } = {}) {
+// Prompt and manual approvals share the same locked pending-to-approved transition.
+export function recordApproval(fingerprint, { root, now = new Date(), via = 'manual', offer, proposal } = {}) {
   if (!HEX24.test(String(fingerprint ?? ''))) return { ok: false, reason: 'fingerprint must be 24 lowercase hex chars' };
   const normRoot = resolve(String(root));
   const fd = acquireLock(normRoot);
@@ -361,6 +305,16 @@ export function recordApproval(fingerprint, { root, now = new Date(), via = 'man
     const temporal = temporalValidity(entry, now);
     if (!temporal.ok) return { ok: false, reason: temporal.reason };
     if (entry.status !== 'pending') return { ok: false, reason: `request is already ${entry.status}` };
+    if (offer) {
+      const pending = Object.values(data.requests).filter(e => e.status === 'pending' && temporalValidity(e, now).ok);
+      if (pending.length !== 1 || entry.target !== normRoot || entry.fingerprint !== fingerprint ||
+          offer !== approvalOffer(entry.hit, fingerprint, entry.expiresAt)) {
+        return { ok: false, reason: 'ambiguous or outdated offer; ask for one fresh proposal' };
+      }
+    }
+    // Recheck under the lock: re-preparing the same command reuses its fingerprint.
+    if (proposal !== undefined && entry.proposalHash !== hashCommand(proposal))
+      return { ok: false, reason: 'proposal changed; request fresh consent' };
     entry.status = 'approved';
     entry.approvedAt = now.toISOString();
     entry.approvedVia = via;
@@ -369,6 +323,12 @@ export function recordApproval(fingerprint, { root, now = new Date(), via = 'man
   } finally {
     releaseLock(fd, normRoot);
   }
+}
+
+export function approvalOffer(hit, fingerprint, expiresAt) {
+  const verb = new Map([['git commit', 'commit'], ['git push', 'push'], ['gh pr merge', 'merge'],
+    ['npm publish', 'publish'], ['pnpm publish', 'publish'], ['yarn npm publish', 'publish']]).get(hit);
+  return verb ? `TNA-NEXT ${verb} ${fingerprint} ${expiresAt}` : null;
 }
 
 function temporalValidity(entry, now) {
@@ -380,22 +340,12 @@ function temporalValidity(entry, now) {
   return { ok: true };
 }
 
-/**
- * Validate an approval for the CURRENT action and state: recompute the state
- * hash and fingerprint, look the fingerprint up, and require status approved
- * inside TTL. State or command drift lands on a different fingerprint, so
- * invalidation needs no comparison logic — the entry simply is not there.
- * Pure: never writes.
- */
+// Recomputing the fingerprint invalidates command and state drift without mutation.
 export function validateApproval({ hit, command, target, now = new Date() }) {
   return validateIn(readApprovals(resolve(String(target ?? ''))), { hit, command, target, now });
 }
 
-/**
- * Validate against an in-memory artifact (ticket 04): the V2 store path holds
- * approvals in ctx.storage when hook FS writes vanish, so validation must run
- * over the data, not the file. Pure — never writes.
- */
+// V2 uses ctx.storage on hosts that discard hook filesystem writes.
 export function validateIn(data, { hit, command, target, now = new Date() }) {
   if (!hit || !target) return { valid: false, reason: 'missing hit or target' };
   const normTarget = resolve(String(target));
@@ -405,17 +355,13 @@ export function validateIn(data, { hit, command, target, now = new Date() }) {
   const entry = data?.requests?.[fingerprint];
   if (!entry) return { valid: false, fingerprint, reason: 'no approval matches this exact action and state — run --prepare-approval again' };
   if (entry.status === 'consumed') return { valid: false, fingerprint, reason: 'approval already consumed (one-shot) — re-prepare for a new attempt' };
-  if (entry.status !== 'approved') return { valid: false, fingerprint, reason: `approval is ${entry.status}, not approved — reply exactly TNA-APPROVE ${fingerprint}` };
+  if (entry.status !== 'approved') return { valid: false, fingerprint, reason: `approval is ${entry.status} — show the exact proposal and ask the owner to reply “approve”` };
   const temporal = temporalValidity(entry, now);
   if (!temporal.ok) return { valid: false, fingerprint, reason: temporal.reason };
   return { valid: true, fingerprint };
 }
 
-/**
- * Consume an approved fingerprint atomically: the status flips to consumed
- * under the lock BEFORE the allowed action executes. A failed action still
- * burns the approval — the owner reapproves, never a silent replay.
- */
+// Burn before execution, even if the action subsequently fails.
 export function consumeApproval({ fingerprint, root, now = new Date() }) {
   if (!HEX24.test(String(fingerprint ?? ''))) return { ok: false, reason: 'fingerprint must be 24 lowercase hex chars' };
   const normRoot = resolve(String(root));

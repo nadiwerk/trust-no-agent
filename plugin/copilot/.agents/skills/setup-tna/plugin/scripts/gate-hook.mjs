@@ -172,7 +172,7 @@ async function main() {  // Opt-in reporting path: the harness never passes --se
       const { consent, hooksOff } = consentChecked();
       if (hooksOff) process.exit(0);
       const promptText = String(payload.prompt || '');
-      const approvalNote = capturePromptApproval(promptText, cwdFor(payload));
+      const approvalNote = capturePromptApproval(promptText, cwdFor(payload), payload.transcript_path);
       const promptHits = [];
       const promptCtx = buildPromptContext(promptText, cwdFor(payload), promptHits);
       // The stamp rides the evidenceGate consent: the obligation is the

@@ -1,20 +1,13 @@
 /**
  * gate-veto.mjs — the VETO lane (F29, 2026-12-16).
- *
- * Extracted from gate-hook.mjs in the lane-splitting refactor: everything
- * that turns a pre-tool payload into a verdict — the evidence-graded pre-tool
- * verdict, the target-dir resolution, the prompt-seam approval capture, the
- * documented deny shape, the consent read, and the post-action receipt
- * verdict. Heavy machinery (tna-gate, action-gate, action-approval,
- * receipt-enforcement, onboarding-stamp) imports statically HERE, inside the
- * lane: the entrypoint reaches the lane through a dynamic import, so a
- * missing sibling degrades into the load-failure path exactly as before.
+ * Keep heavy imports here, behind gate-hook's dynamic import failure boundary.
  */
 import { existsSync, readFileSync, writeSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { decideBefore } from './tna-gate.mjs';
 import { matchesAnyCommand, gitTargetDir } from './action-gate.mjs';
-import { recordApproval } from './action-approval.mjs';
+import { approvalOffer, hashCommand, readApprovals, recordApproval } from './action-approval.mjs';
 import { vetoVerdict } from './receipt-enforcement.mjs';
 import { parseStamp } from './onboarding-stamp.mjs';
 import { cwdFor } from './gate-fastpath.mjs';
@@ -42,52 +35,108 @@ export function buildPreToolVerdict(payload) {
   return decideBefore({ dir, tool: toolName, args: input, consumeOnAllow: false });
 }
 
-/**
- * The directory an action is graded against: the git work tree the command
- * names (`git -C <path>` / `--git-dir` / `--work-tree`), else the cwd itself.
- * A named target that does not exist falls back to the cwd — the pre-2026-11-01
- * verdict — rather than resolving to an empty directory that trivially passes.
- */
+// Fall back to cwd for nonexistent Git targets, never an empty repository.
 export function targetDirFor(input, cwd) {
   const command = typeof input?.command === 'string' ? input.command : '';
   const target = command && matchesAnyCommand(command) ? gitTargetDir(command, cwd) : null;
   return target && existsSync(target) ? target : cwd;
 }
 
-/**
- * PreToolUse deny — the DOCUMENTED decision shape on both harnesses.
- *
- * Contract: exit 0 + stdout JSON
- * `{"hookSpecificOutput":{"hookEventName":"PreToolUse",
- *   "permissionDecision":"deny","permissionDecisionReason":"…"}}`.
- *
- * Why not the other two shapes:
- *   - exit 2 + stderr FAILS OPEN on codex 0.159.2 (probes 6-13, 2026-10-22:
- *     every commit landed — the exit-2 branch needs can_apply_control_effects()
- *     and otherwise falls to the generic "hook exited with code 2" arm).
- *   - the legacy top-level `{"decision":"block","reason":…}` was enforced there
- *     (probe14: the model stopped), but Claude Code documents it as DEPRECATED
- *     for PreToolUse, with `block`/`approve` mapping to `deny`/`allow`.
- * Codex accepts `hookSpecificOutput.permissionDecision` as well, so this one
- * shape is documented on both while keeping the exit-0 behaviour that was
- * proven to hold. Synchronous stdout write so the payload is flushed before
- * exit on Windows.
- */
-/**
- * Prompt-seam approval capture (commit-signoff ticket 04, spec §6.2): a
- * prompt approves only when the ENTIRE trimmed text is exactly
- * `TNA-APPROVE <24 lowercase hex>`. Prose around the token does not approve —
- * the seam accepts a token, never a sentence that contains one. Returns a
- * short note for the emitted context, or null when the prompt is not a token.
- */
-export function capturePromptApproval(prompt, cwd) {
+// PreToolUse requires exit 0 and hookSpecificOutput on both hosts.
+// Codex 0.159.2 can fail open on exit 2; Claude deprecated top-level block.
+// Use synchronous stdout to flush before exit on Windows.
+// Never search backwards for a matching offer across another turn.
+function lastOffer(path, reply) {
+  if (typeof path !== 'string') return null;
+  try {
+    const lines = readFileSync(path, 'utf8').trimEnd().split('\n');
+    const pop = () => {
+      const row = JSON.parse(lines.pop());
+      if (row.type === 'agent_turn_outcome') return { outcome: row };
+      const message = row.message ?? row;
+      const blocks = message.content;
+      const text = typeof blocks === 'string' ? blocks :
+        Array.isArray(blocks) ? blocks.filter(b => b.type === 'text').map(b => b.text).join('\n') : '';
+      return { id: row.id, role: message.role, text: text.trim(), empty: message.role === 'user' && Array.isArray(blocks) && !blocks.length };
+    };
+    // Live Droid interleaves chrome and acknowledgements between the offer and
+    // the reply; only a genuine user message is a turn boundary.
+    const chrome = /^(<system-reminder>|trust-no-agent |While you were away,|\w* hook error)/;
+    const verbs = ['commit', 'push', 'merge', 'publish', 'lanjutkan'];
+    let last = pop();
+    if (last.role === 'user' && last.text === reply) last = pop();
+    let bound = null;
+    for (;;) {
+      // user machinery carries no text (tool_result blocks, empty rows); chrome
+      // rows are harness injections; a bare verb is a repeated approval reply.
+      if (last.role === 'user' && (chrome.test(last.text) || !last.text || verbs.includes(last.text.toLowerCase()))) { last = pop(); continue; }
+      if (last.outcome) {
+        const { reason, resultKind, answerMessageId } = last.outcome;
+        if (reason !== 'completed' || resultKind !== 'text') return null;
+        // Live Droid omits answerMessageId; bind to the nearest assistant text.
+        bound = typeof answerMessageId === 'string' && answerMessageId ? answerMessageId : null;
+        last = pop();
+        continue;
+      }
+      if (last.role !== 'assistant') return null;
+      if (bound !== null) {
+        if (last.id !== bound) return null;
+        bound = null;
+        if (/^Menunggu(?: balasan)?\.$/.test(last.text)) { last = pop(); continue; }
+      } else if (!last.text) { last = pop(); continue; } // thinking/tool_use machinery
+      if (last.text.startsWith('Setujui ')) return last.text;
+      if (last.text.split('TNA-NEXT').length !== 2) return null;
+      return last.text.split('\n').at(-1);
+    }
+  } catch { return null; }
+}
+
+function proposalRoot(cwd, proposal) {
+  const match = /^Setujui "(?:[^"\\]|\\.)*" di ("(?:[^"\\]|\\.)*") sebelum \S+\?$/.exec(proposal);
+  if (!match) return null;
+  let target;
+  try { target = JSON.parse(match[1]); } catch { return null; }
+  if (!target || target.includes('\0') || resolve(target) !== target) return null;
+  if (target === resolve(cwd)) return target;
+  // A transcript is not authority to open an arbitrary approval store.
+  // Ask the session repository first, then reject stale/replaced worktrees.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+  const git = (dir, ...args) => {
+    const r = spawnSync('git', args, { cwd: dir, env, encoding: 'utf8', timeout: 3000 });
+    return r.status === 0 ? r.stdout : null;
+  };
+  const list = git(cwd, 'worktree', 'list', '--porcelain', '-z');
+  if (!list?.split('\0\0').some(row => row.startsWith('worktree ' + target + '\0') && !row.includes('\0bare\0'))) return null;
+  const common = dir => git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir');
+  const origin = common(cwd);
+  return origin && origin === common(target) && git(target, 'rev-parse', '--show-toplevel')?.trimEnd() === target ? target : null;
+}
+
+export function capturePromptApproval(prompt, cwd, transcriptPath) {
   const text = String(prompt ?? '').trim();
-  const m = /^TNA-APPROVE ([0-9a-f]{24})$/.exec(text);
-  if (!m) return null;
-  if (typeof recordApproval !== 'function') return null; // module load failed — the fail-open contract owns this
-  const r = recordApproval(m[1], { root: cwd, via: 'prompt' });
+  let fingerprint = /^TNA-APPROVE ([0-9a-f]{24})$/.exec(text)?.[1];
+  let offer, proposal;
+  if (!fingerprint) {
+    const reply = text.toLowerCase().replace(/^(?:(?:ya|oke|ok),? )?(?:lanjutkan |please )?(commit|push|merge|publish)$/, '$1');
+    const generic = ['approve', 'oke lakukan', 'lanjutkan', 'setuju', 'go ahead'].includes(reply);
+    if (!generic && !['commit', 'push', 'merge', 'publish'].includes(reply)) return null;
+    offer = lastOffer(transcriptPath, text);
+    if (offer?.startsWith('Setujui ')) {
+      proposal = offer;
+      cwd = proposalRoot(cwd, proposal);
+      if (!cwd) return '[trust-no-agent] approval NOT recorded: check the proposed worktree';
+      const digest = hashCommand(proposal);
+      const entry = Object.values(readApprovals(cwd).requests).find(e => e.proposalHash === digest);
+      if (!entry) return '[trust-no-agent] approval NOT recorded: request a fresh proposal';
+      offer = approvalOffer(entry.hit, entry.fingerprint, entry.expiresAt);
+    }
+    const match = /^TNA-NEXT (commit|push|merge|publish) ([0-9a-f]{24}) \S+$/.exec(offer);
+    if (!match || (!generic && reply !== match[1])) return null;
+    fingerprint = match[2];
+  }
+  const r = recordApproval(fingerprint, { root: cwd, via: 'prompt', offer, proposal });
   return r.ok
-    ? `[trust-no-agent] approval recorded: ${m[1]} — the next matching action may run once; fresh test evidence is still required.`
+    ? '[trust-no-agent] approval recorded: the next matching action may run once; fresh test evidence is still required.'
     : `[trust-no-agent] approval NOT recorded: ${r.reason}`;
 }
 
@@ -107,12 +156,7 @@ export function readConsent(cwd) {
 }
 
 
-/**
- * The receipt veto for a commit (receipt-enforcement ticket 05): the newest
- * ledger entry must carry a valid receipt and a gateable claim. Non-commit
- * actions return null (the rule governs commits); a missing ledger returns
- * null too (the evidence precondition owns that case).
- */
+// The evidence precondition owns missing ledgers; only commits need receipts.
 export function receiptVerdict(payload) {
   const cmd = String(payload.tool_input?.command ?? payload.args?.command ?? '');
   // Execution-position doctrine (F4, observed live 2026-10-21): the phrase

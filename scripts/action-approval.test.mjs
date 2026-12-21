@@ -1,15 +1,5 @@
 #!/usr/bin/env node
-/**
- * action-approval.test — fail-first witness for commit-signoff ticket 03:
- * the approval artifact lifecycle and the enforcement composition that makes
- * interactive covered actions require BOTH sign-off and fresh evidence.
- *
- * Contract source: .trust/commit-signoff-hardening/spec.md sections 5-7 and
- * acceptance criteria CS1-CS14. One approval authorizes one exact action,
- * bound to the target and a state fingerprint, ten-minute TTL, one-shot.
- *
- * Zero dependencies. Run: node scripts/action-approval.test.mjs
- */
+// One approval binds one command, target and state for ten minutes.
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { gitSpawn } from './test-fixtures/hermetic-git.mjs';
@@ -381,6 +371,7 @@ if (mod) {
   const out = wd.prepareApprovalCli('git commit -m "x"', { cwd: repo });
   check('L2 prepare mode returns the fingerprint block', typeof out === 'object' && typeof out.fingerprint === 'string', JSON.stringify(out ?? null));
   check('L3 prepare prints the exact reply line shape', out && out.replyLine === `TNA-APPROVE ${out.fingerprint}`, JSON.stringify(out ?? null));
+  check('L3a prepare supplies a bound short-reply offer', out.offer === `TNA-NEXT commit ${out.fingerprint} ${out.expiresAt}`);
   const nonCovered = wd.prepareApprovalCli('ls -la', { cwd: repo });
   check('L4 prepare refuses a non-covered command', nonCovered && nonCovered.ok === false, JSON.stringify(nonCovered ?? null));
   // Roast r1: file-tool shared writes are covered actions, so the preparer
@@ -459,8 +450,8 @@ if (mod) {
     writeFileSync(join(repo, '.trust', 'tna-gate-state.json'), JSON.stringify({ testPassFresh: true, updatedAt: new Date().toISOString() }));
     const prep = pending(repo);
     const v = decideBefore({ dir: repo, tool: 'bash', args: { command: 'git commit -m "wip"' } });
-    check('O7 pending-approval denial teaches TNA-APPROVE, not agent self-record',
-      !v.reason?.includes('--record-approval') && v.reason?.includes(`TNA-APPROVE ${prep.fingerprint}`), v.reason);
+    check('O7 pending denial requests natural consent without a token',
+      v.reason?.includes('approve') && !/TNA-|--record-approval|[a-f0-9]{24}/.test(v.reason), v.reason);
     rmSync(repo, { recursive: true, force: true });
   }
 }
