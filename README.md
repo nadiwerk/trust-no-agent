@@ -227,6 +227,10 @@ harness that reads `AGENTS.md`.
 - **Its veto is proven where it was tested.** Live denial proofs exist on
   eight harnesses; any harness without a live row stays marked doc-first
   until one fires.
+- **Its evals measure one model.** Every recorded arm runs on one model
+  whose tier is unverified, and grader calibration is a declared-label run
+  (n 10, kappa 1.0) — the human panel is a protocol, not a run. A measured
+  lift is evidence on that model, not a universal claim about skills.
 
 ## Contributing
 
