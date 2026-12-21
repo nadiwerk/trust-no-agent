@@ -14,7 +14,8 @@
  *   node scripts/tna-ci.mjs --from "step name substring"   resume from a step
  * Exit 1 on the first failing step.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readFileSync, readdirSync, readSync, writeSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -57,6 +58,63 @@ export function parseSteps(ciText, job = 'validate') {
   return steps;
 }
 
+// Only standalone test steps may be skipped. Unknown inputs always use full CI.
+function affectedSteps(steps, base) {
+  const git = (...args) => {
+    const r = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' });
+    if (r.status !== 0) throw Error('Git comparison unavailable');
+    return r.stdout.split('\0').filter(Boolean);
+  };
+  try {
+    const paths = [...git('diff', '--cached', '--no-renames', '--name-only', '-z', '--end-of-options', base, '--'),
+      ...git('diff', '--no-renames', '--name-only', '-z', '--'),
+      ...git('ls-files', '--others', '--exclude-standard', '-z')];
+    if (!paths.length || paths.some(p => !/^scripts\/[\w.-]+\.mjs$/.test(p) || !existsSync(join(ROOT, p)))) return steps;
+    const scripts = join(ROOT, 'scripts');
+    const sources = readdirSync(scripts).filter(f => f.endsWith('.mjs')).map(f => [f, readFileSync(join(scripts, f), 'utf8')]);
+    const related = new Set(paths.map(p => p.slice(8)));
+    const tests = steps.map(s => /^node scripts\/([\w.-]+\.test\.mjs)$/.exec(s.run)?.[1]);
+    for (const file of related) {
+      const test = file.endsWith('.test.mjs') ? file : file.replace(/\.mjs$/, '.test.mjs');
+      if (!tests.includes(test)) return steps;
+      related.add(test);
+      for (const [caller, code] of sources) if (code.includes(file)) related.add(caller);
+    }
+    return steps.filter((_, i) => !tests[i] || related.has(tests[i]));
+  } catch { return steps; }
+}
+
+// File descriptors avoid buffering a noisy suite in memory or hitting maxBuffer.
+function runSteps(steps, compact) {
+  let fd;
+  if (compact) {
+    const path = join(mkdtempSync(join(tmpdir(), 'tna-ci-')), 'run.log');
+    fd = openSync(path, 'wx+', 0o600);
+    console.log(`Log: ${path}`);
+  }
+  try {
+    for (const [i, step] of steps.entries()) {
+      const label = `[${i + 1}/${steps.length}] ${step.name}`;
+      if (compact) writeSync(fd, `\n${label}\n`);
+      else console.log(label);
+      const start = compact ? fstatSync(fd).size : 0;
+      const r = spawnSync(step.run, { cwd: ROOT, shell: true, stdio: compact ? ['inherit', fd, fd] : 'inherit' });
+      if (r.status === 0) continue;
+      if (compact) {
+        const size = fstatSync(fd).size;
+        const tail = Buffer.alloc(Math.min(2048, size - start));
+        readSync(fd, tail, 0, tail.length, size - tail.length);
+        console.error(tail.toString());
+      }
+      console.error(`\nFAIL: step "${step.name}" exited ${r.status ?? r.signal ?? r.error?.message} — this is what CI would see`);
+      return 1;
+    }
+    return 0;
+  } finally {
+    if (compact) closeSync(fd);
+  }
+}
+
 // ---- CLI ----
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
@@ -66,6 +124,17 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   let steps = parseSteps(readFileSync(CI_FILE, 'utf8'));
   const fromIdx = args.indexOf('--from');
+  const total = steps.length;
+  const affected = args.includes('--affected');
+  const base = args.indexOf('--base');
+  if (!total || (affected && fromIdx >= 0) || (base >= 0 && (!affected || !args[base + 1] || args[base + 1].startsWith('-')))) {
+    console.error('FAIL: expected a nonempty workflow and either --affected [--base REF] or --from NAME');
+    process.exit(2);
+  }
+  if (affected) {
+    steps = affectedSteps(steps, base < 0 ? 'HEAD' : args[base + 1]);
+    console.log(`Affected: ${steps.length}/${total} (${steps.length === total ? 'full suite' : 'local subset only'})`);
+  }
   if (fromIdx >= 0) {
     const needle = args[fromIdx + 1].toLowerCase();
     const i = steps.findIndex((s) => s.name.toLowerCase().includes(needle));
@@ -76,14 +145,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     for (const [i, s] of steps.entries()) console.log(`${String(i + 1).padStart(2)}. ${s.name}\n    ${s.run}`);
     process.exit(0);
   }
-  console.log(`Running ${steps.length} CI step(s) verbatim...\n`);
-  for (const [i, s] of steps.entries()) {
-    console.log(`[${i + 1}/${steps.length}] ${s.name}`);
-    const r = spawnSync(s.run, { cwd: ROOT, shell: true, stdio: 'inherit' });
-    if (r.status !== 0) {
-      console.error(`\nFAIL: step "${s.name}" exited ${r.status} — this is what CI would see`);
-      process.exit(1);
-    }
-  }
-  console.log(`\nOK: all ${steps.length} CI step(s) pass locally.`);
+  const compact = args.includes('--compact');
+  if (!compact) console.log(`Running ${steps.length} CI step(s) verbatim...\n`);
+  process.exitCode = runSteps(steps, compact);
+  if (!process.exitCode) console.log(`\nOK: all ${steps.length} ${steps.length < total ? 'selected ' : ''}CI step(s) pass locally.`);
 }

@@ -7,7 +7,9 @@
  * class bug this kills is "green locally, red on CI" — the parity must be
  * mechanical, not aspirational.
  */
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync, readFileSync, copyFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { gitSpawn } from './test-fixtures/hermetic-git.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseSteps } from './tna-ci.mjs';
@@ -53,6 +55,55 @@ jobs:
   check('B2 coverage + secrets steps present',
     real.some((s) => s.run === 'node scripts/coverage.mjs')
     && real.some((s) => s.run === 'node scripts/secrets-scan.mjs --tree'));
+}
+
+{
+  const root = mkdtempSync(join(tmpdir(), 'tna-ci-'));
+  const put = (file, data) => writeFileSync(join(root, file), data);
+  const run = (...args) => spawnSync(process.execPath, ['scripts/tna-ci.mjs', ...args], {
+    cwd: root, encoding: 'utf8', env: { ...process.env, TMPDIR: root, TMP: root, TEMP: root },
+  });
+  const git = (...args) => {
+    const r = gitSpawn(args, { cwd: root });
+    if (r.status !== 0) throw Error(String(r.stderr));
+    return r.stdout.trim();
+  };
+  mkdirSync(join(root, 'scripts'));
+  mkdirSync(join(root, '.github/workflows'), { recursive: true });
+  copyFileSync(new URL('./tna-ci.mjs', import.meta.url), join(root, 'scripts/tna-ci.mjs'));
+  put('.github/workflows/ci.yml', CI_FIXTURE.replace('eval.mjs', 'a.test.mjs').replace('does-not-exist.mjs', 'b.test.mjs'));
+  put('scripts/validate.mjs', 'console.log("verbose".repeat(2000))');
+  put('scripts/a.test.mjs', 'import "./a.mjs"');
+  put('scripts/a.mjs', '');
+  put('scripts/b.test.mjs', 'console.error("failure detail"); process.exit(7)');
+  const failed = run('--compact');
+  const log = /Log: (.+)/.exec(failed.stdout)?.[1];
+  check('compact failure preserves status, name and diagnostics', failed.status === 1 &&
+    failed.stderr.includes('Broken step') && failed.stderr.includes('failure detail') && failed.stdout.length < 500);
+  check('complete output is available locally', log && readFileSync(log, 'utf8').includes('verbose'.repeat(2000)));
+  git('init', '-q');
+  put('.gitignore', 'tna-ci-*/\n');
+  git('add', '.');
+  const base = git('write-tree');
+  put('scripts/a.mjs', 'export const a = 1;');
+  const affected = (...args) => run('--affected', '--base', base, ...args);
+  const selected = affected('--compact');
+  check('affected runs gates and related tests only', selected.status === 0 && selected.stdout.includes('2/3') && selected.stdout.length < 500);
+  git('add', 'scripts/a.mjs');
+  check('staged changes included', !affected('--list').stdout.includes('Broken step'));
+  put('scripts/a.mjs', '');
+  check('unstaged reversal cannot hide a staged edit', affected('--list').stdout.includes('2/3'));
+  put('scripts/b.test.mjs', 'import "./a.mjs"');
+  git('add', 'scripts/b.test.mjs');
+  const reference = git('write-tree');
+  const dependents = run('--affected', '--base', reference, '--list');
+  check('reverse dependencies included', dependents.stdout.includes('Broken step') && dependents.stdout.includes('Eval consistency'));
+  put('scripts/b.test.mjs', 'console.error("failure detail"); process.exit(7)');
+  put('scripts/a.mjs', 'export const a = 1;');
+  put('unknown.txt', '');
+  check('unknown untracked changes restore full suite', affected('--list').stdout.includes('Broken step'));
+  check('default still runs full suite', run().status === 1);
+  rmSync(root, { recursive: true, force: true });
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
