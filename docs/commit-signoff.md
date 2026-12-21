@@ -16,16 +16,25 @@ irreversible commit, and prose rules proved unable to prevent it.
    ```
 
    This is the only mode that writes — it records a **pending** request and
-   prints a 24-hex fingerprint. Plain `would-deny` stays read-only. For
+   prints a proposal. Plain `would-deny` stays read-only. For
    file-tool actions (a shared-root `write`/`edit`/`apply_patch`) prepare with
    the synthetic key string the denial message prints.
-2. **Approve.** Either seam works:
+2. **Approve.** Choose one:
+   - **Short reply (Droid transcript hook).** Explain the impact first, then
+     send the preparer's exact `Setujui …?` question as a standalone message.
+     It binds the command, target and expiry. Reply `commit`, `push`, `merge`
+     or `publish` for the matching action, or `oke commit`, `approve`,
+     `oke lakukan`, `setuju`, `lanjutkan` or `go ahead` for a matching offer.
+     Only one live pending request may exist in that target. Other repositories
+     are not searched: the target must be the session directory or a registered
+     worktree sharing its Git common directory. Never infer consent from prose.
+     Evidence, expiry and one-shot checks still apply. For terminal clients
+     and older hooks set `TNA_APPROVAL_FORMAT=legacy` during preparation.
    - **Prompt seam** — send a prompt whose entire trimmed text is exactly
      `TNA-APPROVE <24 lowercase hex>`. Prose around the token never approves;
      discussing the fingerprint in a sentence cannot authorize anything.
    - **Manual fallback** — `node scripts/would-deny.mjs --record-approval <fingerprint>`.
-     This is the only fallback channel, and the only channel for a cross-target
-     approval (the prompt seam resolves the session cwd's artifact only).
+     Use an interactive terminal in the target directory for unrelated repositories.
 3. **Act.** The gated action now passes — **once**. The approval is consumed
    atomically at the moment it opens the gate; the second identical attempt is
    denied and needs a new approval.

@@ -341,7 +341,8 @@ node <plugin-root>/scripts/record-test-evidence.mjs --run node y.test.mjs
 node <plugin-root>/scripts/record-test-evidence.mjs --from-log /tmp/test.log --command "node y.test.mjs"
 # Then the sign-off half (commit-signoff hardening): prepare + approve, once per action:
 node <plugin-root>/scripts/would-deny.mjs --prepare-approval "git commit -m \"your message\""
-# approve with the exact whole-prompt token TNA-APPROVE <fingerprint>, or:
+# On Droid, reply to the exact proposal with "oke commit" or "approve".
+# For the manual fallback prepare with TNA_APPROVAL_FORMAT=legacy, then run:
 node <plugin-root>/scripts/would-deny.mjs --record-approval <fingerprint>
 # Then retry the commit — the gate that denied it now allows it once.
 ```
@@ -517,7 +518,7 @@ reported, never deleted; unregistered legacy adapters need
 `--adopt-legacy-adapters`. Without `--refresh` an existing adapter stays
 untouched, but the drift is named — "consented" never reads as "current" again.
 
-**Breaking change in the current payload — covered actions need sign-off, not just evidence.** After a `--refresh` that carries the commit-signoff hardening batch, the first `git commit` (or any covered irreversible) will deny with `sign-off missing/invalid` even when your test evidence is fresh. This is intentional, not a broken install: the approval artifact is new, starts absent, and absent means denied. The workflow is three steps — prepare (`--prepare-approval` prints a fingerprint), approve (exact `TNA-APPROVE <fingerprint>` as a whole prompt, or `--record-approval` manually), act once. The full mechanism, per-harness capture seams, the 10-minute TTL, and the local-artifact residual: [docs/commit-signoff.md](commit-signoff.md). Two adoption notes: in an adopted project the denial's `node scripts/would-deny.mjs` resolves to the installed payload's scripts dir (`<plugin-root>/scripts/would-deny.mjs` or `.agents/skills/setup-tna/plugin/scripts/would-deny.mjs` — the commit-signoff doc maps it); and the interactive capture seam exists only on surfaces that carry a prompt hook — on harnesses without one, `--record-approval` is the channel.
+**Breaking change in the current payload — covered actions need sign-off, not just evidence.** After refresh, missing approval means `sign-off missing/invalid` even with fresh evidence. The workflow is three steps — prepare (`--prepare-approval` prints a fingerprint), approve (a short reply to a verified offer, exact `TNA-APPROVE <fingerprint>` as a whole prompt, or `--record-approval` manually), act once. The full mechanism, per-harness capture seams, the 10-minute TTL, and the local-artifact residual: [docs/commit-signoff.md](commit-signoff.md). Two adoption notes: in an adopted project the denial's `node scripts/would-deny.mjs` resolves to the installed payload's scripts dir (`<plugin-root>/scripts/would-deny.mjs` or `.agents/skills/setup-tna/plugin/scripts/would-deny.mjs` — the commit-signoff doc maps it); and the interactive capture seam exists only on surfaces that carry a prompt hook — on harnesses without one, `--record-approval` is the channel.
 
 **Checking what is installed — doctor C10.** `node scripts/doctor.mjs` now
 compares every adapter installed on this machine (pi, omp, every dsh profile,

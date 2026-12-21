@@ -9,9 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Droid arm telemetry.** Use `droid exec --output-format stream-json` with `skill-arm.mjs --json`. Without a usage log, the runner reads completion counters, attributes single-model calls from `usage.by_model`, and includes cache reads and writes in token totals. Factory credits are not dollars. Missing or partial USD coverage returns null. The enforcement ceiling was deliberately re-pinned to 121 scripts / 26,397 lines (+32) for stream parsing and separate credit reporting.
 - **Local CI output and impact selection.** `node scripts/tna-ci.mjs --compact` keeps a private temporary log and prints the summary or failing step and its last 2 KiB. Add `--affected` for local development only: compare staged, unstaged and untracked paths against HEAD (or `--base REF`). Preview with `--list`. Mapped top-level scripts select matching tests and reverse filename references; non-test steps always run. Unknown paths or missing mappings select full CI. Dynamic dependencies are not inferred, so keep full CI before push. The enforcement ceiling was re-pinned to 121 scripts / 26,458 lines (+61) for selection and bounded reporting.
 
+- **Short approval replies.** On compatible transcript hooks, reply to a single pending `TNA-NEXT` offer with its action (`commit`, `push`, `merge`, `publish`) or `lanjutkan`. The exact token and manual approval remain available. See `docs/commit-signoff.md`.
+
+- **Droid arm telemetry.** Use `droid exec --output-format stream-json` with `skill-arm.mjs --json`. Without a usage log, the runner reads completion counters, attributes single-model calls from `usage.by_model`, and includes cache reads and writes in token totals. Factory credits are not dollars. Missing or partial USD coverage returns null. The enforcement ceiling was deliberately re-pinned to 121 scripts / 26,397 lines (+32) for stream parsing and separate credit reporting.
 
 - **Optional arm episode capture.** `skill-arm --episodes DIR` saves prompts, replies, logged actions and workspace files under random IDs. The separate manifest maps IDs to trials. The enforcement ceiling was re-pinned to 121 scripts / 26,365 lines (+52) for capture and manifest handling.
 
