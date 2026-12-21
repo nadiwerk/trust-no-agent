@@ -160,6 +160,24 @@ including an installer payload gap that would have broken fresh installs.
 A trust layer that does not audit itself is marketing — this one is
 measured, on itself first.
 
+## The Evals
+
+The evals exist so you can check the framework, rather than trust it.
+
+- **The rules on your next task were measured, not assumed.** The discipline
+  skills the router puts in front of your agent were run on the same fixed
+  tasks with and without the skill, and graded on what actually changed in the
+  workspace and which actions were taken — not on what the agent said it did.
+- **A skill has to keep proving it helps.** When a skill shows no measurable
+  difference, that result is published and a decision is written down —
+  keeping it needs a stated reason, not a good feeling.
+- **Every failure becomes a test.** Real failures are turned into hidden test
+  cases that the regular suite is never tuned against, so the same mistake is
+  caught the next time it appears.
+- **It costs you nothing per task.** The evals never enter your agent's
+  context and never ship in the plugin: the always-on surface is budgeted and
+  pinned separately, and an adopter who never runs an arm loses no enforcement.
+
 ## The 10 skills
 
 ### Engineering
