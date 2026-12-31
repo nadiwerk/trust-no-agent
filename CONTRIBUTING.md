@@ -7,7 +7,7 @@ mechanical gate before it is accepted.
 
 ## What this project is
 
-- A **markdown-only workflow framework** — 14 skills across three tiers
+- A **markdown-only workflow framework** — 10 skills across three tiers
   (engineering, discipline, meta) plus a router (`AGENTS.md` + `WORKFLOW.md`).
 - The identity is the **trust layer**: proven work (receipts, evidence gates,
   vetoes, the ledger). The built-in chain is one workflow option — bring-your-
@@ -239,12 +239,11 @@ not required for ordinary project adoption.
 trust-no-agent/
 ├── AGENTS.md            # the router — classify, chain, Iron Laws, delegation
 ├── WORKFLOW.md          # core rules (non-negotiable)
-├── skills/              # the 14 skills, three tiers
-│   ├── engineering/     #   breakpoint, scribe, save-as, fork-it, make-it-so,
-│   │                    #   expect-fail, root-cause, roast-my-code, pr-flow,
-│   │                    #   slice-it
+├── skills/              # the 10 skills, three tiers
+│   ├── engineering/     #   breakpoint, expect-fail, make-it-so, pr-flow,
+│   │                    #   roast-my-code, root-cause, slice-it
 │   ├── discipline/      #   receipts, no-thanks
-│   └── meta/            #   ship-log
+│   └── meta/            #   setup-tna
 ├── docs/                # design, philosophy, installation, per-skill use cases
 ├── evals/               # static scenarios + live end-to-end results
 ├── scripts/

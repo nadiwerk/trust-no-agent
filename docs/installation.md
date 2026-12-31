@@ -491,7 +491,7 @@ a missing hook as a deny (fail-closed), so a committed config can freeze a
 teammate's tools.
 
 **Skills are installed by the same command.** Consenting to the `floor`
-component copies all fourteen skills into the directory the detected harness
+component copies all ten skills into the directory the detected harness
 actually reads (`.agents/skills/` for opencode/omp/pi/devin/antigravity/
 gemini, `~/.dsh/skills/` for dsh) — a pre-existing skill is never overwritten.
 For claude/codex the CLI says so instead of copying nothing silently: their

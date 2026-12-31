@@ -15,7 +15,7 @@ framework**, in a **terminal / work-log language**, dial
 The page sells five connected ideas in this order:
 
 1. **The core**: claims become evidence, evidence becomes receipts, and accepted findings become future guardrails.
-2. **The chain**: large work crosses `breakpoint`, `save-as`, `fork-it`, `make-it-so`, `roast-my-code`, and `ship-log` in order.
+2. **The chain**: large work crosses `breakpoint`, `slice-it`, `make-it-so`, `roast-my-code`, and `receipts` in order.
 3. **Verification gates**: four real repository commands turn a completion claim into an observable exit code.
 4. **The iron laws**: four boundaries protect fail-first testing, root-cause investigation, receipts, and human sign-off.
 5. **The ledger**: `.trust/progress.txt` carries state, rulings, recipes, and open evidence across sessions.
@@ -84,7 +84,7 @@ letting the page overflow.
 
 ## Content honesty (R-17, R-18, R-36, R-38, C-5)
 
-Every number is cited from repo files: the 11-skills count and 0/3 self-trigger
+Every number is cited from repo files: the 10-skills count and 0/3 self-trigger
 figure from README and `docs/design.md`, the gate output from repository scripts,
 and the memory model from README and `docs/design.md`. No user counts,
 testimonials, uptime claims, customer logos, or “trusted by” language appear.
