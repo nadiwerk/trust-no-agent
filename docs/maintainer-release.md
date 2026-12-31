@@ -50,6 +50,14 @@ universal setup in [installation.md](installation.md).
    release state, tag target, and master CI from the remote, not from local
    command exit codes.
 
+## Clean baseline
+
+Published release tags are immutable: never force-push or rewrite a tag that
+has been released. If the public history itself must be reset, keep a local
+mirror backup, archive the old repository privately, start a new public
+repository from a single clean root commit, run the gates, and publish the new
+baseline as `v1.0.0` with its own annotated tag and Release.
+
 ## Scope boundaries
 
 The T4 harness list (`claude`, `droid`, `dsh`, `opencode`, `omp`, `pi`,
