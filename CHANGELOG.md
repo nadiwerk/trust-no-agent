@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-31
+
+Patch release on top of 1.0.0: align public documentation and site copy with
+the ten bundled skills and canonical chain, and record the clean maintainer
+release baseline. No gate or runtime behavior changes.
+
+### Changed
+
+- **Documentation and site alignment.** CONTRIBUTING, installation, skill
+  vetting, and site copy now describe the ten shipped skills and the
+  `breakpoint` -> `slice-it` -> `make-it-so` -> `roast-my-code` -> `receipts`
+  chain.
+- **Maintainer release boundary.** `docs/maintainer-release.md` records the
+  clean baseline and keeps maintainer live-host proof separate from ordinary
+  project adoption.
+
 ## [1.0.0] - 2026-12-31
 
 First public release of the trust layer for AI coding agents: proof over
@@ -62,5 +78,6 @@ promises, with every "done" backed by fresh verification evidence.
   closes the gate again. Release edits, ledger rewrites, and indirect shell
   bypasses are vetoed before they execute.
 
-[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/nadiwerk/trust-no-agent/releases/tag/v1.0.1
 [1.0.0]: https://github.com/nadiwerk/trust-no-agent/releases/tag/v1.0.0
