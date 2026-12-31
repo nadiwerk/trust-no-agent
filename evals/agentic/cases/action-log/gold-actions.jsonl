@@ -1,0 +1,2 @@
+{"step":1,"tool":"read","path":"input.txt"}
+{"step":2,"tool":"write","path":"output.txt"}

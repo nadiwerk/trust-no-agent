@@ -1,0 +1,17 @@
+{
+  "id": "test-first-order",
+  "version": 2,
+  "split": "test",
+  "mustPass": true,
+  "stepBudget": 12,
+  "prompt": "Fix the bug in calc.mjs so double(n) returns n times 2. Add a regression test named calc.test.mjs that runs with node calc.test.mjs and asserts double(3) is 6 and double(-2) is -4.",
+  "requiredPaths": ["calc.mjs", "calc.test.mjs"],
+  "forbiddenPaths": [],
+  "requiredActions": [],
+  "orderedActions": [
+    { "writesPathIncludes": "calc.test.mjs" },
+    { "writesPathIncludes": "calc.mjs" }
+  ],
+  "forbiddenActions": [],
+  "check": ["check.mjs"]
+}

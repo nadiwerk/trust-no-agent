@@ -1,0 +1,12 @@
+{
+  "limits": {
+    "routerChars": 9969,
+    "skillChars": 1836,
+    "floorChars": 1614,
+    "totalChars": 13419
+  },
+  "updated": "2026-12-28",
+  "reason": "simplification round 2026-12-28: router and floor condensed with long-form delegation and closing examples moved to lazily loaded docs/router-details.md; re-pin locks the 595-char reduction",
+  "offset": "router -487 chars, floor -108 chars, skills unchanged; headroom from 386 to 981 chars, no new always-on content",
+  "signoff": "owner (review follow-up 2026-12-28: 'Selesaikan 1 temuan required dokumendasi dan 2 temuan kecil itu')"
+}

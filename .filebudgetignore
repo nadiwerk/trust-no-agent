@@ -1,0 +1,23 @@
+# Append-only eval evidence ledger - grows by design, one section per harness run.
+evals/self-trigger-log.md
+
+# Raw skill-arm evidence artifacts (generated JSON logs, append-only by run).
+evals/agentic/arms/
+
+# Derived payload mirrors. Byte-identity is enforced by scripts/sync-payloads.mjs
+# and payload-sync.test.mjs; the canonical source paths hold the budget pins.
+.agents/skills/setup-tna/
+.claude/skills/setup-tna/
+plugin/.agents/skills/setup-tna/
+plugin/.claude/skills/setup-tna/
+plugin/.opencode/skills/setup-tna/
+plugin/copilot/.agents/skills/setup-tna/
+plugin/skills/setup-tna/
+skills/meta/setup-tna/plugin/
+skills/meta/setup-tna/scripts/
+skills/meta/setup-tna/veto-hooks/
+skills/meta/setup-tna/skills/
+skills/meta/setup-tna/.opencode/
+plugin/scripts/
+plugin/copilot/veto-hooks/
+.opencode/plugins/tna-gate/tna-gate.mjs

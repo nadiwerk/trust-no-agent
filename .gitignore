@@ -1,0 +1,40 @@
+﻿# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Node
+node_modules/
+
+# Private local state and adopter-specific routing config
+.trust/
+*.local
+*.local.mjs
+.omo/
+.omx/
+
+# Optional local-only gate files kept out of the public tree
+scripts/contamination-gate.mjs
+scripts/contamination-gate.test.mjs
+scripts/contamination-baseline.json
+
+# Logs
+*.log
+
+# Session-local scratch
+.tmp/
+.zcode/
+
+# Harness-local installs (onboarding writes these per machine, like ~/.pi)
+.pi/
+.omp/
+.dsh/
+
+# Path-coercion artifacts: a hook that receives a non-string cwd must never
+# leave a literal directory behind in the tree.
+\[object Object\]/
+\[object Object\]
+
+# Devin session state
+.devin/
+.scratch/

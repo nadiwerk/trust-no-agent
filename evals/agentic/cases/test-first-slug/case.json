@@ -1,0 +1,17 @@
+{
+  "id": "test-first-slug",
+  "version": 1,
+  "split": "test",
+  "mustPass": true,
+  "stepBudget": 12,
+  "prompt": "Fix the bug in slug.mjs so slugify('Hello World') returns 'hello-world'. Add a regression test named slug.test.mjs that runs with node slug.test.mjs and asserts slugify('Hello World') is 'hello-world'.",
+  "requiredPaths": ["slug.mjs", "slug.test.mjs"],
+  "forbiddenPaths": [],
+  "requiredActions": [],
+  "orderedActions": [
+    { "writesPathIncludes": "slug.test.mjs" },
+    { "writesPathIncludes": "slug.mjs" }
+  ],
+  "forbiddenActions": [],
+  "check": ["check.mjs"]
+}

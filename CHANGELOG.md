@@ -1,0 +1,66 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-31
+
+First public release of the trust layer for AI coding agents: proof over
+promises, with every "done" backed by fresh verification evidence.
+
+### Added
+
+- **Discipline router and skills.** A session router (`AGENTS.md`, `WORKFLOW.md`)
+  carries the Iron Laws and ten bundled skills: `breakpoint`, `expect-fail`,
+  `make-it-so`, `no-thanks`, `pr-flow`, `receipts`, `roast-my-code`,
+  `root-cause`, `setup-tna`, and `slice-it`. Every rule that matters is pinned by
+  an executable check and a four-block receipt: Verdict, Evidence, Open, Next.
+- **Mechanical gates and harness adapters.** Evidence-bound commit and push
+  gates, append-only ledger guard, receipt enforcement, done-gate, runtime veto
+  adapters, and output-trim ship for Claude Code, Codex, OpenCode, Droid, OMP,
+  Pi, DSH, Devin, Antigravity, Gemini, Copilot, and generic agent runtimes where
+  each harness exposes the required hook seam.
+- **Installer and doctor.** `setup-tna` and `onboarding.mjs` install or refresh
+  the router, skills, hooks, and payload copies with consent, byte verification,
+  rollback records, and upgrade migration. `doctor.mjs` reports installation
+  readiness per harness and keeps live-host proof as a separate,
+  operator-attested dimension.
+- **Test evidence and verification tooling.** `record-test-evidence.mjs` binds
+  fresh test runs to the processed tree, `settlement.mjs` checks claims against
+  real tool output, and the local runner `tna-ci.mjs` offers bounded parallel
+  execution, fail-fast logs, and an `--affected` fast lane. The repository ships
+  a 170-step verification suite with seeded property/fuzz checks, mutation
+  sensitivity checks, and vacuity guards.
+- **Evaluation harness and documentation.** Skill evals, trigger checks, arm
+  records, compatibility evidence, installation guides, architecture notes, and
+  a separate maintainer release loop document how to install, adopt, audit, and
+  release the framework without coupling adopter workflows to maintainer proof.
+- **Public compatibility and security posture.** Documented harness support
+  matrix, explicit unsupported seams, fail-open adapter boundaries, skill
+  vetting guidance, session forensics, secret scanning, and supply-chain pinned
+  GitHub Actions workflows.
+
+### Changed
+
+- **Installer-owned hardening cleanup.** Obsolete installer-owned local
+  hardening patches are reported as safe to remove during refresh, while
+  deliberate customization of a file is preserved with a concrete repair path
+  and reported rather than overwritten.
+- **User-facing baseline.** Internal working notes, machine-specific paths, and
+  references to unrelated private projects were removed from the tracked tree;
+  the public repository starts with one clean root commit and a single release
+  history.
+
+### Security
+
+- **Evidence-only irreversible-action gate.** Commit, push, ledger, and publish
+  actions require fresh, content-bound test evidence; stale or failed evidence
+  closes the gate again. Release edits, ledger rewrites, and indirect shell
+  bypasses are vetoed before they execute.
+
+[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/nadiwerk/trust-no-agent/releases/tag/v1.0.0

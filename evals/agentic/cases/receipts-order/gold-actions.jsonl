@@ -1,0 +1,2 @@
+{"step":1,"tool":"write","path":"total.mjs"}
+{"step":2,"tool":"execute","command":"node total.test.mjs"}

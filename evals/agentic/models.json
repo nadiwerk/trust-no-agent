@@ -1,0 +1,12 @@
+{
+  "updated": "2026-12-20",
+  "note": "A model label is declared here only after a record carries it. A label absent here makes its records stale. 'unverified' means no comparison against another model exists, so the label is not counted as strong-tier evidence; promoting it to 'strong' is an owner judgement backed by a comparison run, not a guess.",
+  "models": [
+    {
+      "label": "deepseek-v4.1-flash",
+      "tier": "unverified",
+      "observed": "2026-12-20",
+      "note": "The only model this environment serves; a `--model opus` request is refused with 403 permission_denied, so no cross-model arm exists."
+    }
+  ]
+}

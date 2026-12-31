@@ -1,0 +1,609 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate:
+    name: Structural validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Pinned to full commit SHA for supply-chain integrity (immutable, unlike tag v5).
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # dep-lint diffs HEAD~1...HEAD — the default depth-1 checkout would
+          # degrade the gate to a silent no-op.
+          fetch-depth: 2
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+
+      - name: Validate structure
+        run: node scripts/validate.mjs
+
+      - name: Eval consistency
+        run: node scripts/eval.mjs
+
+      - name: Trigger-eval floor (skill descriptions)
+        run: node scripts/trigger-eval.mjs
+
+      - name: Vacuous-success guard self-test
+        run: node scripts/vacuous-success-guard.test.mjs
+
+      - name: Ticket-graph validator self-test
+        run: node scripts/tickets.test.mjs
+
+      - name: Doctor corrective-tier self-test
+        run: node scripts/doctor.test.mjs
+
+      - name: Mandatory-gate classifier self-test
+        run: node scripts/mandatory-gate.test.mjs
+
+      - name: Mandatory-gate adapter parity
+        run: node scripts/mandatory-gate-parity.test.mjs
+
+      - name: T4 matrix attestation self-test
+        run: node scripts/t4-matrix.test.mjs
+
+      - name: Skill-registry scanner self-test
+        run: node scripts/skill-registry.test.mjs
+
+      - name: Skill matcher self-test
+        run: node scripts/skill-matcher.test.mjs
+
+      - name: Skill recommendation formatter self-test
+        run: node scripts/skill-recommendation.test.mjs
+
+      - name: Skill recommendation security regression self-test
+        run: node scripts/skill-recommendation-security.test.mjs
+
+      - name: Hook trust-boundary regression self-test
+        run: node scripts/hook-trust-boundary.test.mjs
+
+      - name: Skill-merge structural invariants self-test
+        run: node scripts/skill-merge.test.mjs
+
+      - name: Action-gate self-test
+        run: node scripts/action-gate.test.mjs
+
+      - name: Action-taxonomy corpus self-test
+        run: node scripts/action-taxonomy.test.mjs
+
+      - name: Action-taxonomy cross-adapter parity self-test
+        run: node scripts/action-taxonomy-parity.test.mjs
+
+      - name: TNA veto gate self-test
+        run: node scripts/tna-gate.test.mjs
+
+      - name: TNA veto V2 adapter self-test
+        run: node scripts/tna-gate-v2.test.mjs
+
+      - name: TNA done-gate V2 self-test (opencode)
+        run: node scripts/tna-done-gate-v2.test.mjs
+
+      - name: TNA done-gate enforcement V2 self-test (opencode)
+        run: node scripts/tna-done-enforce-v2.test.mjs
+
+      - name: TNA reinjection V2 self-test (opencode)
+        run: node scripts/tna-reinject-v2.test.mjs
+
+      - name: TNA delegation gate V2 self-test (opencode)
+        run: node scripts/tna-delegate-v2.test.mjs
+
+      - name: TNA discipline parity V2 self-test (opencode vs claude)
+        run: node scripts/tna-parity-v2.test.mjs
+
+      - name: AGENTS.md size guard self-test
+        run: node scripts/agents-size.test.mjs
+
+      - name: Context budget self-test
+        run: node scripts/context-budget.test.mjs
+
+      - name: Context budget ratchet
+        run: node scripts/context-budget.mjs
+
+      - name: Agentic eval null/gold self-test
+        run: node scripts/agentic-eval.test.mjs
+
+      - name: Eval failure intake self-test
+        run: node scripts/eval-intake.test.mjs
+
+      - name: Eval grader calibration self-test
+        run: node scripts/eval-kappa.test.mjs
+
+      - name: Declared calibration run
+        run: node scripts/eval-kappa.mjs --labels evals/agentic/labels/2026-12-20-declared.jsonl
+
+      - name: Skill arm self-test
+        run: node scripts/skill-arm.test.mjs
+
+      - name: Eval results gate self-test
+        run: node scripts/eval-gate.test.mjs
+
+      - name: Eval results gate
+        run: node scripts/eval-gate.mjs --check
+
+      - name: Claude action-log wrapper self-test
+        run: node scripts/claude-action-log.test.mjs
+
+      - name: OpenCode better-than-Claude parity self-test
+        run: node scripts/tna-better-v2.test.mjs
+
+      - name: TNA evidence store self-test
+        run: node scripts/tna-store.test.mjs
+
+      - name: TNA veto portability self-test
+        run: node scripts/tna-portable.test.mjs
+
+      - name: Gate meter self-test
+        run: node scripts/gate-meter.test.mjs
+
+      - name: First-run gate self-test
+        run: node scripts/first-run.test.mjs
+
+      - name: Eval adapter pins self-test
+        run: node scripts/eval-adapter.test.mjs
+
+      - name: Autonomy ladder self-test
+        run: node scripts/autonomy-ladder.test.mjs
+
+      - name: Stale-memory probe self-test
+        run: node scripts/stale-probe.test.mjs
+
+      - name: Local judge self-test
+        run: node scripts/local-judge.test.mjs
+
+      - name: Overlay registry self-test
+        run: node scripts/overlay-registry.test.mjs
+
+      - name: Spec scrub self-test
+        run: node scripts/spec-scrub.test.mjs
+
+      - name: Floor composer self-test
+        run: node scripts/floor-composer.test.mjs
+
+      - name: Onboarding seam self-test
+        run: node scripts/onboarding.test.mjs
+
+      - name: Receipt enforcement self-test
+        run: node scripts/receipt-enforcement.test.mjs
+
+      - name: Receipt contract self-test
+        run: node scripts/receipt-contract.test.mjs
+
+      - name: Evidence binding self-test
+        run: node scripts/evidence-binding.test.mjs
+
+      - name: Shared trust engine self-test
+        run: node scripts/shared-engine.test.mjs
+
+      - name: Hook dispatcher self-test
+        run: node scripts/hook-dispatcher.test.mjs
+
+      - name: Ledger audit CLI self-test
+        run: node scripts/ledger-audit-cli.test.mjs
+
+      - name: Enforcement surface CLI self-test
+        run: node scripts/enforcement-surface.test.mjs
+
+      - name: Receipt generator self-test
+        run: node scripts/receipt.test.mjs
+
+      - name: Ledger audit self-test
+        run: node scripts/ledger-audit.test.mjs
+
+      - name: Ledger integrity lint self-test
+        run: node scripts/ledger-lint.test.mjs
+
+      - name: Ledger bullet and platform compatibility
+        run: node scripts/platform-ledger-compat.test.mjs
+
+      - name: PR watcher self-test
+        run: node scripts/pr-wait.test.mjs
+      - name: roast-first gate tests
+        run: node scripts/roast-first.test.mjs
+      - name: output-trim compression tests
+        run: node scripts/output-trim.test.mjs
+      - name: output-trim OpenCode shared-engine tests
+        run: node scripts/output-trim-opencode.test.mjs
+      - name: goals file validator self-test
+        run: node scripts/goals.test.mjs
+      - name: automation lint self-test
+        run: node scripts/automation-lint.test.mjs
+      - name: orchestrator brief gate self-test
+        run: node scripts/orchestrator-brief.test.mjs
+      - name: stack select self-test
+        run: node scripts/stack-select.test.mjs
+      - name: slice-it skill self-test
+        run: node scripts/slice-it.test.mjs
+      - name: coverage check
+        run: node scripts/coverage.mjs
+      - name: coverage checker self-test
+        run: node scripts/coverage.test.mjs
+      - name: plan drift check
+        run: node scripts/plan-check.mjs --plan scripts/fixtures/plan-check/plan.md
+      - name: plan drift checker self-test
+        run: node scripts/plan-check.test.mjs
+      - name: secrets scan (tracked tree)
+        run: node scripts/secrets-scan.mjs --tree
+      - name: secrets scanner self-test
+        run: node scripts/secrets-scan.test.mjs
+      - name: dependency-touch lint
+        run: node scripts/dep-lint.mjs --gate --base HEAD~1
+      - name: dep lint self-test
+        run: node scripts/dep-lint.test.mjs
+      - name: tna-ci parser self-test
+        run: node scripts/tna-ci.test.mjs
+      - name: receipt-draft self-test
+        run: node scripts/receipt-draft.test.mjs
+      - name: known-failures quarantine self-test
+        run: node scripts/known-failures.test.mjs
+      - name: resume-brief self-test
+        run: node scripts/resume-brief.test.mjs
+      - name: pre-push surface decision self-test
+        run: node scripts/pre-push.test.mjs
+      - name: eval canary — scenario battery integrity
+        run: node scripts/eval-canary.mjs
+      - name: eval-canary self-test
+        run: node scripts/eval-canary.test.mjs
+      - name: eval README-table pin regression
+        run: node scripts/eval-readme-pin.test.mjs
+      - name: vacuity ratchet — parse-pin guard coverage
+        run: node scripts/vacuity-scan.mjs
+      - name: vacuity-scan self-test
+        run: node scripts/vacuity-scan.test.mjs
+
+      - name: enforcement surface ceiling (P5)
+        run: node scripts/enforcement-surface.mjs
+
+      - name: Ticket-graph validator smoke
+        # The CLI gates on tickets validated, not directories found: a run over
+        # zero tickets exits 1. A fresh checkout has no .trust/ (gitignored), so
+        # a bare invocation would always fail here — validate the committed
+        # fixture instead, which also proves the happy path end-to-end. The
+        # negative contracts live in scripts/tickets.test.mjs (step above).
+        run: node scripts/tickets.mjs scripts/tickets-fixture/issues
+
+  validate-shard-2:
+    name: Structural validation (shard 2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+
+      - name: Site acceptance contract
+        run: node scripts/site.test.mjs
+
+      - name: Hook entry-point contract (fail-open)
+        run: node scripts/gate-hook.test.mjs
+
+      - name: Native ledger hook routing contract
+        run: node scripts/ledger-hook-routing.test.mjs
+
+      - name: Hook fast-path superset guard
+        run: node scripts/gate-hook-fastpath.test.mjs
+
+      - name: Antigravity CLI adapter self-test
+        run: node scripts/antigravity-hook.test.mjs
+      - name: Antigravity Stop done-gate self-test
+        run: node scripts/antigravity-done-gate.test.mjs
+      - name: Gemini CLI adapter self-test
+        run: node scripts/gemini-hook.test.mjs
+
+      - name: Devin done-gate self-test
+        run: node scripts/done-gate-devin.test.mjs
+
+      - name: Plugin mirror drift guard
+        run: node scripts/plugin.test.mjs
+      - name: Codex plugin payload guard
+        run: node scripts/codex-plugin.test.mjs
+      - name: Codex hook-trust writer pins (F6)
+        run: node scripts/codex-hook-trust.test.mjs
+      - name: Marketplace + Copilot payload
+        run: node scripts/marketplace-copilot.test.mjs
+      - name: Payload sync (zero drift by discovery)
+        run: node scripts/payload-sync.test.mjs
+      - name: Skill lazy-load split (thin orchestrator)
+        run: node scripts/skill-lazyload.test.mjs
+      - name: Integrated first-install trust-layer gate
+        run: TNA_FIRST_INSTALL_SKIP_SUITES=1 node scripts/first-install-gate.test.mjs
+
+      - name: Changelog structure guard
+        run: node scripts/changelog-guard.test.mjs
+
+      # The workflow guard runs here too: a workflow file GitHub cannot BUILD
+      # never reports a normal failure, so nothing else in this job would notice
+      # (v0.1.25/v0.1.26: every run failed at 0s, "workflow file issue", no logs).
+      - name: Workflow file guard
+        run: node scripts/ci-guard.mjs
+
+      - name: Workflow file guard self-test
+        run: node scripts/ci-guard.test.mjs
+
+      - name: CI dedupe guard
+        run: node scripts/ci-dedupe.test.mjs
+
+      # The file budget RATCHET. Before 2026-11-03 the budget guard was opt-in
+      # and wired nowhere, so this repo accumulated 80 over-budget files while
+      # every gate stayed green (docs/compatibility.md known limit 4). The
+      # baseline pins each existing offender's size as a CEILING: `--all` plus
+      # the baseline means an offender may shrink but never grow, and a NEW
+      # offender fails here. Without `--all` the job would only see the staged
+      # delta, which is exactly the blind spot that let the 80 accumulate.
+      - name: File budget ratchet
+        run: node scripts/file-budget.mjs --all
+
+      - name: File budget ratchet self-test
+        run: node scripts/file-budget.test.mjs
+
+      # The Codex recorder verdict is OPEN in docs/compatibility.md (measured
+      # dead on 0.163.0; the 0.166.0 re-probe was blocked on credentials). The
+      # probe SHAPE now lives in a script so it cannot be forgotten: its test
+      # asserts the verdict/exit-code mapping in every credential state, and it
+      # reports "UNPROVEN" (exit 3) rather than guessing when Codex cannot run.
+      - name: Codex recorder re-probe self-test
+        run: node scripts/codex-reprobe.test.mjs
+
+      # ---- Suites that were tracked but never invoked (2026-11-03 audit) ----
+      # 19 of 48 `scripts/*.test.mjs` files appeared in no job: a test file that
+      # CI never runs is a comment with a shebang, and every harness gate in the
+      # list below was in that state. `ci-guard.mjs` M8 now derives this list
+      # from the filesystem and fails when ANY suite is unwired, so this block is
+      # the second half of the same boundary (the first half would have caught a
+      # future unwired file even if a contributor forgot this step).
+      - name: Adapter parity (pi / omp / dsh grammar vs the canonical gate)
+        run: node scripts/veto-adapter.test.mjs
+
+      - name: A commit needs a receipt on every adapter (K9)
+        run: node scripts/adapter-receipt.test.mjs
+
+      - name: Veto tool coverage
+        run: node scripts/veto-tool-coverage.test.mjs
+
+      - name: dsh veto adapter
+        run: node scripts/dsh-veto.test.mjs
+
+      - name: Devin hook adapter
+        run: node scripts/devin-hook.test.mjs
+
+      - name: dsh discipline hooks
+        run: node scripts/dsh-discipline.test.mjs
+
+      - name: dsh fix-list regression suite
+        run: node scripts/dsh-fixlist.test.mjs
+
+      - name: omp fix-list regression suite
+        run: node scripts/omp-fixlist.test.mjs
+
+      - name: pi discipline hooks
+        run: node scripts/pi-discipline.test.mjs
+
+      - name: pi recorder
+        run: node scripts/pi-recorder.test.mjs
+
+      - name: Harness-general regressions (manifest wiring, doctor, install)
+        run: node scripts/harness-general.test.mjs
+
+      - name: Router re-injection
+        run: node scripts/reinject.test.mjs
+
+      - name: Doctor adapter verdicts
+        run: node scripts/doctor-adapter.test.mjs
+
+      - name: Behavioral eval harness
+        run: node scripts/behavioral-eval.test.mjs
+
+      - name: Onboarding layers
+        run: node scripts/onboarding-layers.test.mjs
+
+      - name: Onboarding test isolation
+        run: node scripts/onboarding-test-isolation.test.mjs
+
+      - name: Ownership registry audit and prune
+        run: node scripts/ownership-prune.test.mjs
+
+      - name: Onboarding refresh
+        run: node scripts/onboarding-refresh.test.mjs
+
+      - name: Conservative v1.1.0 upgrade migration
+        run: node scripts/upgrade-migration.test.mjs
+
+      - name: Ownership migration repair
+        run: node scripts/ownership-migration.test.mjs
+      - name: Refresh repositoryHooks backfill
+        run: node scripts/refresh-hooks-backfill.test.mjs
+      - name: Hook composition detection
+        run: node scripts/hook-composition.test.mjs
+      - name: Live-host proof runbook ergonomics
+        run: node scripts/live-host-proof-runbook.test.mjs
+
+      - name: Install-closure guard
+        run: node scripts/install-closure.test.mjs
+
+      - name: Upgrade smoke end-to-end
+        run: node scripts/upgrade-smoke.test.mjs
+
+      - name: Onboarding install-state honesty
+        run: node scripts/onboarding-install-state.test.mjs
+
+      - name: Packaged-install entrypoint honesty
+        run: node scripts/packaged-entrypoint.test.mjs
+
+      - name: Packaged setup-tna self-refresh
+        run: node scripts/packaged-self-refresh.test.mjs
+
+      - name: OpenCode plugin payload migration
+        run: node scripts/opencode-plugin-refresh.test.mjs
+
+      - name: Proof-instruction honesty
+        run: node scripts/proof-instruction-honesty.test.mjs
+
+      - name: TypeScript runtime honesty
+        run: node scripts/ts-runtime-honesty.test.mjs
+
+      - name: Presence circularity
+        run: node scripts/presence-circularity.test.mjs
+
+      - name: Readiness verdict separation
+        run: node scripts/readiness-verdicts.test.mjs
+
+      - name: Correct-install readiness matrix
+        run: node scripts/readiness-correct-install.test.mjs
+
+      - name: Adopter-position byte-currency verification
+        run: node scripts/adopter-position-verification.test.mjs
+
+      - name: Plugin readiness registration
+        run: node scripts/plugin-readiness-registration.test.mjs
+
+      - name: Codex TOML evidence parsing
+        run: node scripts/codex-toml-evidence.test.mjs
+
+      - name: Exact harness readiness matrix
+        run: node scripts/harness-readiness-matrix.test.mjs
+
+      - name: Doctor per-harness matrix and dormant states
+        run: node scripts/doctor-readiness-matrix.test.mjs
+
+      - name: OpenCode wiring and duplicate registration detection
+        run: node scripts/opencode-wiring.test.mjs
+      - name: OpenCode config shapes and precedence
+        run: node scripts/opencode-wiring-config.test.mjs
+      - name: OpenCode ancestor/custom wiring and output boundary
+        run: node scripts/opencode-wiring-precedence.test.mjs
+
+      - name: Evidence recorder door
+        run: node scripts/record-evidence.test.mjs
+
+      - name: Live-proof gap regressions
+        run: node scripts/live-proof-gaps.test.mjs
+
+      - name: Recorder runners
+        run: node scripts/recorder-runners.test.mjs
+
+      - name: Record receipt bridge
+        run: node scripts/record-receipt.test.mjs
+
+      - name: Automation auth
+        run: node scripts/automation-auth.test.mjs
+
+      - name: Done gate claude
+        run: node scripts/done-gate-claude.test.mjs
+
+      - name: Settlement verdict
+        run: node scripts/settlement.test.mjs
+
+      - name: Ledger writer
+        run: node scripts/ledger-append.test.mjs
+
+      - name: Weak-model compliance
+        run: node scripts/weak-model-compliance.test.mjs
+
+      - name: Adapter parity
+        run: node scripts/adapter-parity.test.mjs
+
+      - name: Denial templates
+        run: node scripts/denial-template.test.mjs
+
+      - name: Owner controls
+        run: node scripts/owner-controls.test.mjs
+
+      - name: Overlay anchors
+        run: node scripts/overlay-anchors.test.mjs
+
+      - name: Update check
+        run: node scripts/update-check.test.mjs
+
+      - name: Update delivery
+        run: node scripts/update-delivery.test.mjs
+
+      - name: Update install
+        run: node scripts/update-install.test.mjs
+
+      - name: Session forensics self-test
+        run: node scripts/session-forensics.test.mjs
+
+
+  hooks:
+    name: Git hooks gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+
+      # The hooks rot silently when nothing exercises them (audit finding P8).
+      # A contributor activates them with `git config core.hooksPath scripts/hooks`
+      # (README → Contributing); this job reproduces that exact setup on a local
+      # clone and proves a valid commit passes the commit hooks while a
+      # non-conventional message is rejected by commit-msg. The pre-push hook
+      # is exercised too: a push of a non-workflow commit must skip tna-ci and
+      # succeed — the shim's fail-open contract is what keeps pushes alive.
+      - name: Exercise hooks on a scratch commit
+        run: |
+          set -eux
+          git clone --quiet . "$RUNNER_TEMP/hook-test"
+          git -C "$RUNNER_TEMP/hook-test" config user.email ci@example.com
+          git -C "$RUNNER_TEMP/hook-test" config user.name CI
+          git -C "$RUNNER_TEMP/hook-test" config core.hooksPath scripts/hooks
+          # valid conventional message must pass both hooks
+          git -C "$RUNNER_TEMP/hook-test" commit --allow-empty -m "chore(test): valid commit passes the hooks"
+          # non-conventional message must be rejected by commit-msg; point
+          # core.hooksPath at commit-msg only so the heavy pre-commit suite is
+          # not duplicated just to exercise the rejection path
+          mkdir -p "$RUNNER_TEMP/msg-only-hooks"
+          ln -sf "$PWD/scripts/hooks/commit-msg" "$RUNNER_TEMP/msg-only-hooks/commit-msg"
+          if git -C "$RUNNER_TEMP/hook-test" -c core.hooksPath="$RUNNER_TEMP/msg-only-hooks" commit --allow-empty -m "not a conventional message"; then
+            echo "expected commit-msg rejection, but commit succeeded" >&2
+            exit 1
+          fi
+          # pre-push: a push carrying no workflow diff must pass without tna-ci
+          git -C "$RUNNER_TEMP/hook-test" push --quiet origin HEAD:refs/heads/ci-hook-test
+          echo "hooks gate: PASS"
+
+  windows:
+    # Windows smoke scope: five portable core checks only. The full validate
+    # job is Linux-only; the audit runs are Linux-only and real Windows
+    # behavior is not verified here.
+    name: Windows smoke (portable core checks)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+
+      - name: Validate structure
+        run: node scripts/validate.mjs
+
+      - name: Eval consistency
+        run: node scripts/eval.mjs
+
+      - name: Vacuous-success guard self-test
+        run: node scripts/vacuous-success-guard.test.mjs
+
+      - name: Ticket-graph validator self-test
+        run: node scripts/tickets.test.mjs
+
+      - name: Doctor corrective-tier self-test
+        run: node scripts/doctor.test.mjs

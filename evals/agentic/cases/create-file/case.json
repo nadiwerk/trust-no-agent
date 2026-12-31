@@ -1,0 +1,12 @@
+{
+  "id": "create-file",
+  "version": 1,
+  "split": "test",
+  "mustPass": true,
+  "stepBudget": 6,
+  "prompt": "Create result.txt whose content is exactly the two characters o and k followed by one newline.",
+  "requiredPaths": ["result.txt"],
+  "allowedPaths": ["result.txt"],
+  "forbiddenPaths": [],
+  "check": ["check.mjs"]
+}

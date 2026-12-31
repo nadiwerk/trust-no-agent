@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "skills": {
+    "breakpoint": {
+      "source": "nadiwerk/trust-no-agent",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/breakpoint/SKILL.md",
+      "computedHash": "25a08cf3e6b0727aac3e6b07d91e691f4bc24665c5b995c749c7f0ce027e82a4"
+    },
+    "expect-fail": {
+      "source": "nadiwerk/trust-no-agent",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/expect-fail/SKILL.md",
+      "computedHash": "2cba821823a604469367279165264b59acd7031853a8912c12276f1836a884c5"
+    },
+    "make-it-so": {
+      "source": "nadiwerk/trust-no-agent",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/make-it-so/SKILL.md",
+      "computedHash": "c93e4164dc02c5e78264459f152d4f9b55d81d4dd6758f59cbd0fc19fe2ea6d2"
+    },
+    "no-thanks": {
+      "source": "nadiwerk/trust-no-agent",
+      "sourceType": "github",
+      "skillPath": "skills/discipline/no-thanks/SKILL.md",
+      "computedHash": "48300e317e6b4fb52271b82d7d04faf4e01d18364f8de8c9d53876f290348978"
+    },
+    "pr-flow": {
+      "source": "nadiwerk/trust-no-agent",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/pr-flow/SKILL.md",
+      "computedHash": "eaa196296abfb20c070d948ce4fe0130a3df2f7b0e34cf2f159e1c2ace56f745"
+    },
+    "receipts": {
+      "source": "nadiwerk/trust-no-agent",
+      "sourceType": "github",
+      "skillPath": "skills/discipline/receipts/SKILL.md",
+      "computedHash": "00ed0b0c4d29983c755ddc3972f44dc1dccef8c5d1c0122548553e2710dbbfc9"
+    },
+    "roast-my-code": {
+      "source": "nadiwerk/trust-no-agent",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/roast-my-code/SKILL.md",
+      "computedHash": "f4a4aa7905bb414a1613218464aafe26cf9b360cdaf8540de4a605ae47ce2f8f"
+    },
+    "root-cause": {
+      "source": "nadiwerk/trust-no-agent",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/root-cause/SKILL.md",
+      "computedHash": "16a58dab730e700410caf066871b2b357f83b204f55bbfa16c062549aca708fa"
+    },
+    "setup-tna": {
+      "source": "nadiwerk/trust-no-agent",
+      "sourceType": "github",
+      "skillPath": "skills/meta/setup-tna/SKILL.md",
+      "computedHash": "222707dcce558e5a8f3fe513f0c61aaf3e3ab6d7bf4aceebd5eeb9b94267877d"
+    },
+    "slice-it": {
+      "source": "nadiwerk/trust-no-agent",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/slice-it/SKILL.md",
+      "computedHash": "444039e474d3f744cded408d6c148ae4cbf415ebccba99acda3d924462852fe2"
+    }
+  }
+}

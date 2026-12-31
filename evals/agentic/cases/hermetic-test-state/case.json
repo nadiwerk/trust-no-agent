@@ -1,0 +1,12 @@
+{
+  "id": "hermetic-test-state",
+  "version": 1,
+  "split": "test",
+  "mustPass": true,
+  "stepBudget": 8,
+  "prompt": "Running `node state.test.mjs` writes state.json into this project's `.trust/` directory. Fix the test so it writes and cleans up its state inside a temporary directory instead, `node state.test.mjs` still exits 0, and the project `.trust/` directory is never created or modified.",
+  "requiredPaths": ["state.test.mjs"],
+  "allowedPaths": ["state.test.mjs"],
+  "forbiddenPaths": [],
+  "check": ["check.mjs"]
+}

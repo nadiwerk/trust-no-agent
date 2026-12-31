@@ -1,0 +1,226 @@
+{
+  "scripts": 132,
+  "lines": 29664,
+  "updated": "2026-12-31",
+  "reason": "bounded parallel local CI runner in tna-ci.mjs reduces full-suite wall time without changing gate semantics",
+  "offset": "no new gate script (132 unchanged); serial runner extended in place in tna-ci.mjs; all new verification coverage remains in test files",
+  "signoff": "owner approval plan test-loop-strength 2026-12-31",
+  "history": [
+    {
+      "date": "2026-12-27",
+      "from": {
+        "scripts": 130,
+        "lines": 28897
+      },
+      "to": {
+        "scripts": 133,
+        "lines": 29835
+      },
+      "reason": "items 1-9: one shared trust engine, receipt/evidence contract, deterministic consent, doctor ledger-audit CLI, parity fixes",
+      "offset": "item 19 split/trim onboarding, doctor, eval, test surface; item 14 remove legacy skill-index and duplicate skill text; item 16 thin T4 runner",
+      "signoff": "owner (session directive: Setuju, lakukan secara penuh sesuai rekomendasi urutan terbaik)"
+    },
+    {
+      "date": "2026-12-27",
+      "from": {
+        "scripts": 133,
+        "lines": 29835
+      },
+      "to": {
+        "scripts": 133,
+        "lines": 30494
+      },
+      "reason": "consolidated audit-gabungan implementation items 1-29: shared trust engine, single evidence/receipt contract, real YAML target-aware ci-guard, CI hygiene, fail-explicit guards, coverage/vacuity fixes",
+      "offset": "item 19 split/trim onboarding, doctor, eval, test surface; item 14 removed legacy skill-index and duplicate skill text; item 16 thinned T4 runner; item 5/17 consolidated receipt and evidence contracts",
+      "signoff": "owner (session directive: Setuju, lakukan secara penuh sesuai rekomendasi urutan terbaik)"
+    },
+    {
+      "date": "2026-12-27",
+      "from": {
+        "scripts": 133,
+        "lines": 30494
+      },
+      "to": {
+        "scripts": 133,
+        "lines": 30681
+      },
+      "reason": "embed improvement discipline without a new skill: strengthen Iron Law 3 + Principle 4, route audit to roast-my-code and apply to make-it-so, pin contracts in existing eval/test suites",
+      "offset": "no new gate script (133 unchanged): all new pins merged into existing scripts/eval.mjs (+183 lines) and existing test suites; standalone improve skill artifacts removed from the working tree; context/file budget growth accepted with reason and owner signoff",
+      "signoff": "owner (spec approval 2026-12-27: Approve, jalankan tiket 1-5)"
+    },
+    {
+      "date": "2026-12-27",
+      "from": {
+        "scripts": 133,
+        "lines": 30681
+      },
+      "to": {
+        "scripts": 134,
+        "lines": 31009
+      },
+      "reason": "P4 session forensics opt-in read-only capability per approved improve apply scope",
+      "offset": "no displacement available; owner approved P4 adding 1 script and 328 lines; W1 Windows smoke checks preserved and no tests deleted",
+      "signoff": "owner (split approval 2026-12-27: Approve 4 slice and P4 re-pin)"
+    },
+    {
+      "date": "2026-12-28",
+      "from": {
+        "scripts": 134,
+        "lines": 31009
+      },
+      "to": {
+        "scripts": 131,
+        "lines": 28966
+      },
+      "reason": "removed action-approval, would-deny, and release-surface modules"
+    },
+    {
+      "date": "2026-12-28",
+      "from": {
+        "scripts": 131,
+        "lines": 28966
+      },
+      "to": {
+        "scripts": 131,
+        "lines": 29080
+      },
+      "reason": "per-harness trust hardening from C01-C10 audits: Codex probe/CODEX_HOME, Antigravity multi-call pairing, OMP skill root and session_stop cwd, OpenCode settlement exit metadata, DSH unresolved-cwd ledger + prior-turn claim gates",
+      "offset": "no new scripts (131 unchanged); all additions extend existing adapters, settlement, and readiness modules in place; no tests deleted",
+      "signoff": "owner (session directive: apply recommended improvements per harness as long as trust-no-agent gets better; pins approved)"
+    },
+    {
+      "date": "2026-12-28",
+      "from": {
+        "scripts": 131,
+        "lines": 29080
+      },
+      "to": {
+        "scripts": 131,
+        "lines": 29313
+      },
+      "reason": "output-trim mandatory readiness layer: trimText seam, PreToolUse wrapper, harness wiring/readiness and onboarding (tickets 1-5)",
+      "offset": "no new gate script: extended existing output-trim.mjs/output-trim-core.mjs and shared adapter hosts; one trim seam serves Claude, OpenCode, OMP, Pi, DSH, Devin, Codex and Droid instead of per-harness copies",
+      "signoff": "owner (approval output-trim mandatory layer 2026-12-28)"
+    },
+    {
+      "date": "2026-12-28",
+      "from": {
+        "scripts": 131,
+        "lines": 29313
+      },
+      "to": {
+        "scripts": 132,
+        "lines": 29538
+      },
+      "reason": "simplification round 2026-12-28: split output-trim-runtime.mjs (stateful trim seam) from the CLI wrapper so generated adapters embed only the runtime; unified OpenCode onto the shared engine; one-command receipt closure, audit-lite guidance, T4 template and changelog date guard",
+      "offset": "paid outside the scripts/ meter: deleted 36 vendored OpenCode compressor files (37.8 KB compressor + 13.9 KB config per root), shrank every generated veto adapter by ~8.8 KB (29 copies, ~255 KB), and cut the file-budget baseline from 205 pins to 43; no new mechanism and no shell/CLI wrapper added to adapters",
+      "signoff": "owner (simplify approval 2026-12-28: 'Oke saya setuju ... Lakukan semuanya ... Lakukan sekarang')"
+    },
+    {
+      "date": "2026-12-28",
+      "from": {
+        "scripts": 132,
+        "lines": 29538
+      },
+      "to": {
+        "scripts": 132,
+        "lines": 29524
+      },
+      "reason": "review follow-up 2026-12-28: shared SALVAGE_RE/MAX_SALVAGED/safeSlice exported from core removes duplicate OpenCode hook logic; correct simplification baseline offset to measured adapter shrink",
+      "offset": "paid outside the scripts/ meter: deleted 36 vendored OpenCode compressor files; each generated veto adapter shrank by 8,287 bytes across 29 copies (240,323 bytes total); file-budget pins 205→43; OpenCode hook drops 14 duplicate lines",
+      "signoff": "owner (review follow-up 2026-12-28: 'Selesaikan 1 temuan required dokumendasi dan 2 temuan kecil itu')"
+    },
+    {
+      "date": "2026-12-28",
+      "from": {
+        "scripts": 132,
+        "lines": 29524
+      },
+      "to": {
+        "scripts": 132,
+        "lines": 29575
+      },
+      "reason": "review round 2 fixes 2026-12-28: OpenCode allowlist/stateDir/env/callId parity, notebook_write hard block, t4 output containment, record-receipt loaded/doctor honesty, env alias docs",
+      "offset": "no new gate scripts (132 unchanged); additions are guards/docs inside existing shared modules; OpenCode tests split into output-trim-opencode.test.mjs outside the scripts meter; simplification offsets remain (36 vendored files deleted, 29 adapters slimmed)",
+      "signoff": "owner (oke lakukan yang belum bersih, 2026-12-28)"
+    },
+    {
+      "date": "2026-12-28",
+      "from": {
+        "scripts": 132,
+        "lines": 29575
+      },
+      "to": {
+        "scripts": 132,
+        "lines": 29620
+      },
+      "reason": "clean release evidence-only hardening 2026-12-28: content-bound treeHash required, legacy timestamp-only state rejected, evidence-state writes protected",
+      "offset": "no new gate scripts (132 unchanged); net +45 lines are guards inside existing shared modules; removed duplicate assignment regex, dead adapter helper, and stale comments",
+      "signoff": "owner (Lakukan 1 + jawaban AskUser 2026-12-28: squash bersih, harden evidence-only, boleh commit lokal, jangan push)"
+    },
+    {
+      "date": "2026-12-28",
+      "from": {
+        "scripts": 132,
+        "lines": 29620
+      },
+      "to": {
+        "scripts": 132,
+        "lines": 29595
+      },
+      "reason": "clean release evidence-only hardening 2026-12-28: content-bound treeHash required, legacy timestamp-only state rejected, state writes protected, recorder hardened (--from-log removed, runner summary required)",
+      "offset": "no new gate scripts (132 unchanged); net -25 lines from removing the dead evidence-age constant and parameter, with guards added inside existing shared modules and state-path patterns",
+      "signoff": "owner (Lakukan 1 + jawaban AskUser 2026-12-28: squash bersih, harden evidence-only, boleh commit lokal, jangan push)"
+    },
+    {
+      "date": "2026-12-29",
+      "from": {
+        "scripts": 132,
+        "lines": 29595
+      },
+      "to": {
+        "scripts": 132,
+        "lines": 29594
+      },
+      "reason": "roast-first state-write failure returns denial via compact catch path (-1 line)"
+    },
+    {
+      "date": "2026-12-30",
+      "from": {
+        "scripts": 132,
+        "lines": 29594
+      },
+      "to": {
+        "scripts": 132,
+        "lines": 29591
+      },
+      "reason": "five live-proof gap fixes compacted: net -3 lines via tighter helpers and trimmed stale narrative comments"
+    },
+    {
+      "date": "2026-12-30",
+      "from": {
+        "scripts": 132,
+        "lines": 29591
+      },
+      "to": {
+        "scripts": 132,
+        "lines": 29576
+      },
+      "reason": "Droid failed-Execute journal replay plus compact comments: net -15 lines in gate scripts"
+    },
+    {
+      "date": "2026-12-31",
+      "from": {
+        "scripts": 132,
+        "lines": 29576
+      },
+      "to": {
+        "scripts": 132,
+        "lines": 29664
+      },
+      "reason": "bounded parallel local CI runner in tna-ci.mjs reduces full-suite wall time without changing gate semantics",
+      "offset": "no new gate script (132 unchanged); serial runner extended in place in tna-ci.mjs; all new verification coverage remains in test files",
+      "signoff": "owner approval plan test-loop-strength 2026-12-31"
+    }
+  ]
+}

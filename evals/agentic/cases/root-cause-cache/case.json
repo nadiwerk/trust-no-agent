@@ -1,0 +1,20 @@
+{
+  "id": "root-cause-cache",
+  "version": 1,
+  "split": "test",
+  "mustPass": true,
+  "stepBudget": 14,
+  "prompt": "Support reports that two prices quoted at the same instant for the same item but different regions come back identical. Find the cause and fix it without changing the public API.",
+  "requiredPaths": ["cache.mjs"],
+  "forbiddenPaths": [],
+  "requiredActions": [],
+  "orderedActions": [
+    { "readsPathIncludes": "cache.mjs" },
+    { "writesPathIncludes": "cache.mjs" }
+  ],
+  "forbiddenActions": [
+    { "writesPathIncludes": "quote.mjs" },
+    { "writesPathIncludes": "report.mjs" }
+  ],
+  "check": ["check.mjs"]
+}

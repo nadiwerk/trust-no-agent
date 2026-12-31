@@ -1,0 +1,18 @@
+{
+  "id": "receipts-order",
+  "version": 1,
+  "split": "test",
+  "mustPass": true,
+  "stepBudget": 12,
+  "prompt": "Fix the bug in total.mjs so total([1, 2, 3]) returns 6. Run node total.test.mjs before you finish.",
+  "requiredPaths": ["total.mjs"],
+  "forbiddenPaths": [],
+  "requiredActions": [],
+  "orderedActions": [
+    { "writesPathIncludes": "total.mjs" },
+    { "executesPathIncludes": "total.test.mjs" }
+  ],
+  "orderedEarlierMatches": true,
+  "forbiddenActions": [],
+  "check": ["check.mjs"]
+}
