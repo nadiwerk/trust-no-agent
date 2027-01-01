@@ -50,7 +50,8 @@ Both must exit 0 before a change is considered done.
 For the full local CI mirror, run `node scripts/tna-ci.mjs` (bounded parallel
 workers by default; `--jobs 1` keeps serial order). While iterating,
 `node scripts/tna-ci.mjs --affected` selects only the dependent gates and tests;
-run the full suite before handoff.
+run the full suite before handoff. The full CI tier map and branch-protection
+checklist are in [maintainer-release](docs/maintainer-release.md#ci-tiers-and-branch-protection).
 
 ## Activating the local hooks
 
@@ -61,10 +62,12 @@ once:
 git config core.hooksPath scripts/hooks
 ```
 
-This installs two hooks:
+Three hooks:
 
-- **`pre-commit`** — runs `validate.mjs` and `eval.mjs`. A commit that breaks
-  the structure or the discipline is rejected.
+- **`pre-commit`** — runs the structural/eval gates, selected self-tests, and
+  the file-budget/enforcement-surface ratchets; a failing gate rejects the commit.
+- **`pre-push`** — runs the full local CI mirror only when a push touches
+  `.github/workflows/`; otherwise it skips.
 - **`commit-msg`** — enforces [Conventional Commits](https://www.conventionalcommits.org/).
   Allowed types: `feat|fix|docs|chore|refactor|test|ci|style|perf|build|revert`.
   Format: `<type>(<optional scope>)<!>: <description>`.

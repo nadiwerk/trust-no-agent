@@ -4,7 +4,7 @@
  *
  * "Kuat" is measured, not asserted. Three pure functions over three honest
  * sources: parseVetoLog (the JSONL veto-fire log hooks append on every
- * denial), parseTriggerTable (the evals/scenarios.md self-trigger evidence
+ * denial), parseTriggerTable (the evals/self-trigger-log.md evidence
  * log — TRIGGER rows only; INCOMPLETE rows are unmeasured, never
  * zero-scored), and meterVerdict (the summary doctor prints). The verdict is
  * ALWAYS warn-level: a meter that fails the install when its own data is
@@ -81,6 +81,7 @@ export function parseTriggerTable(md) {
     const m = /TRIGGER\s+(\d+\/\d+)/.exec(line);
     if (!m) continue; // INCOMPLETE and header rows carry no score
     const cells = line.split('|').map((c) => c.trim());
+    if (cells.length !== 6) continue; // battery evidence rows are Harness|Date|Loaded|Result; per-scenario rows are not battery rows
     rows.push({ harness: cells[1] || 'unknown harness', score: m[1] });
   }
   return rows;

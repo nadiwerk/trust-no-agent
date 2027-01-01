@@ -127,5 +127,15 @@ const run = (cli, args = []) => spawnSync(process.execPath, [cli, ...args], { en
   rmSync(dir, { recursive: true, force: true });
 }
 
+// ---- F. The repo pre-commit hook runs the meter before a commit lands ----
+// Structural fix for the 2027-01-01 lesson: the meter existed and CI ran it,
+// but pre-commit did not, so a local commit could grow the surface and fail
+// only at push time. The hook is the local door; pin its wiring.
+{
+  const preCommit = readFileSync(join(ROOT, 'scripts', 'hooks', 'pre-commit'), 'utf8');
+  check('F1 pre-commit runs enforcement-surface.mjs before a commit lands',
+    /enforcement-surface\.mjs/.test(preCommit), 'scripts/hooks/pre-commit does not call enforcement-surface.mjs');
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
 process.exit(failures === 0 ? 0 : 1);

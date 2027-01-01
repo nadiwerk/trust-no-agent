@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { buildT4Matrix, writeT4Matrix, verifyT4Matrix, t4Plan, T4_CASES, T4_HARNESSES, T4_SMOKE_CASES, T4_DOCUMENTED_EXCEPTIONS } from './t4-matrix.mjs';
+import { buildT4Matrix, writeT4Matrix, verifyT4Matrix, t4Plan, probeExceptionCapability, T4_K10_MEASURED, T4_CASES, T4_HARNESSES, T4_SMOKE_CASES, T4_DOCUMENTED_EXCEPTIONS } from './t4-matrix.mjs';
 import { readLiveHostProof, writeLiveHostProof } from './live-host-proof.mjs';
 
 let failures = 0;
@@ -247,6 +247,30 @@ try { writeT4Matrix(root, matrix, escapedRel); } catch (error) { writeEscape = S
 check('M28b writeT4Matrix refuses a path outside the project',
   /inside the project/.test(writeEscape) && !existsSync(escapedPath), writeEscape || 'write succeeded');
 rmSync(escapedPath, { force: true });
+
+check('M29 documented K10 exceptions pin the measured harness version and the missing seam',
+  [T4_K10_MEASURED.codex, T4_K10_MEASURED.opencode].every((e) => typeof e.version === 'string' && e.version.length > 0 && typeof e.seam === 'string' && e.seam.length > 0)
+    && T4_K10_MEASURED.codex.version.includes('0.180.0')
+    && T4_K10_MEASURED.opencode.version === '1.19.6'
+    && Object.keys(T4_DOCUMENTED_EXCEPTIONS).sort().join(',') === 'codex/K10,opencode/K10',
+  JSON.stringify(T4_K10_MEASURED));
+const capOk = probeExceptionCapability('codex', { version: 'codex-cli 0.180.0' });
+check('M29b a matching measured version confirms the documented exception',
+  capOk.state === 'documented-unsupported' && capOk.key === 'codex/K10' && capOk.missingEvent === 'Stop', JSON.stringify(capOk));
+const capChanged = probeExceptionCapability('opencode', { version: '1.20.0' });
+check('M29c a changed harness version marks the exception needs-reprobe, never silently unsupported',
+  capChanged.state === 'needs-reprobe' && capChanged.expected === '1.19.6' && capChanged.observed === '1.20.0', JSON.stringify(capChanged));
+const capMissing = probeExceptionCapability('codex', { version: '' });
+check('M29d an unavailable version is unproven, not a capability verdict',
+  capMissing.state === 'unproven' && /version/i.test(capMissing.reason), JSON.stringify(capMissing));
+const capOther = probeExceptionCapability('claude', { version: '2.1.316' });
+check('M29e a harness with no documented exception is not-exception', capOther.state === 'not-exception', JSON.stringify(capOther));
+const releaseDoc = readFileSync(new URL('../docs/maintainer-release.md', import.meta.url), 'utf8');
+check('M30 maintainer release docs carry an independent smoke/full verification recipe',
+  /independent verification/i.test(releaseDoc)
+    && /--template smoke/.test(releaseDoc) && /--mode smoke/.test(releaseDoc)
+    && /--probe-capability/.test(releaseDoc) && /K1, K4, K6, K7/.test(releaseDoc),
+  'missing independent recipe or smoke commands');
 
 rmSync(root, { recursive: true, force: true });
 process.exit(failures ? 1 : 0);

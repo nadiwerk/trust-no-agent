@@ -390,8 +390,9 @@ visible without inventing it:
 - **Model.** `--model` labels the model a record came from;
   `evals/agentic/models.json` declares which labels are current and which are
   strong-tier. A record from an undeclared label is stale, and a skill with no
-  strong-tier record raises a warning. The list is empty until an owner runs a
-  labelled arm, so the gap is visible instead of guessed.
+  strong-tier record raises a warning. The file carries one label,
+  `deepseek-v4.1-flash`, tier `unverified`; declaring it strong would claim a
+  comparison that has not been run, so the strong-tier warning stays visible.
 
 Two consecutive saturated records then require a retirement decision in
 `evals/agentic/retirements.jsonl`; a `retired` decision must leave the router's

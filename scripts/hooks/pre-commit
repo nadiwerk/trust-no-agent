@@ -51,3 +51,7 @@ unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR GIT_NAMESPA
 # offenders while every local gate stayed green (docs/compatibility.md known
 # limit 4). The pin file is the reviewed record; re-pinning is a separate commit.
 "$root/scripts/file-budget.mjs" 2>/dev/null || node "$root/scripts/file-budget.mjs" || exit 1
+# The enforcement-surface ratchet: spent surface must be paid or re-pinned with a
+# recorded reason/offset/signoff; without this local door a commit could grow the
+# suite and fail only at push/CI time (lesson 2027-01-01).
+"$root/scripts/enforcement-surface.mjs" 2>/dev/null || node "$root/scripts/enforcement-surface.mjs" || exit 1

@@ -170,7 +170,7 @@ if (ledgerPath) {
       } catch { /* no log yet = no data yet */ }
       let triggerRows = [];
       try {
-        const battery = join(ROOT, 'evals', 'scenarios.md');
+        const battery = join(ROOT, 'evals', 'self-trigger-log.md');
         if (existsSync(battery)) triggerRows = parseTriggerTable(readFileSync(battery, 'utf8'));
       } catch { /* unreadable table = no data yet */ }
       const fakeDetects = findings.filter((f) => f.kind === 'fake-compliance').length;

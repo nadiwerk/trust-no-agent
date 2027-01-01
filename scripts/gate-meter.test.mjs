@@ -7,7 +7,7 @@
  * Exit 0 = all expectations hold. Exit 1 = meter drift.
  *
  * Seam: three pure functions — parseVetoLog (JSONL veto-fire log),
- * parseTriggerTable (the evals/scenarios.md self-trigger evidence log), and
+ * parseTriggerTable (the evals/self-trigger-log.md evidence log), and
  * meterVerdict (the always-warn summary doctor prints). Fixtures are
  * hand-written literals from the spec's intent (AC8: the meter names TRIGGER
  * scores, veto-fire count, fake-detect count; absent sources read as "no
@@ -15,6 +15,11 @@
  * the code.
  */
 import { categorizeVeto, parseVetoLog, parseTriggerTable, meterVerdict } from './gate-meter.mjs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 let failures = 0;
 const check = (label, cond, detail = '') => {
@@ -48,6 +53,7 @@ const check = (label, cond, detail = '') => {
     '| OMO (opencode) | 2026-09-02 | no | TRIGGER 0/9 (0/3 per task) |',
     '| DSH | 2026-09-05 | n/a | INCOMPLETE (prior 0/9 claim stands, unscored) |',
     '| ZCode | 2026-09-06 | no | TRIGGER 8/9 (receipts 3/3, root-cause 2/3) |',
+    '| S13 | **TRIGGER 8/9** — scenario row, not a battery row | verdict |',
   ].join('\n');
   const rows = parseTriggerTable(md);
   check('B1 two TRIGGER rows parsed', rows.length === 2, JSON.stringify(rows));
@@ -57,6 +63,8 @@ const check = (label, cond, detail = '') => {
     JSON.stringify(rows));
   check('B3 INCOMPLETE rows are unmeasured, not zero-scored',
     !rows.some((r) => /DSH/.test(r.harness)), JSON.stringify(rows));
+  check('B4 three-cell scenario rows are not battery rows',
+    !rows.some((r) => r.harness === 'S13'), JSON.stringify(rows));
 }
 
 // ---- C. Verdict: always warn, names all three numbers, honest absences ----
@@ -101,6 +109,28 @@ const check = (label, cond, detail = '') => {
   const v = meterVerdict({ vetoFires: r.fires, violations: r.violations, triggerRows: [] });
   check('D6 the verdict names the attempted categories',
     /claim-without-receipt 2/.test(v.message) && /release-edit-blocked 1/.test(v.message), v.message);
+}
+
+// ---- E. Doctor integration: real self-trigger log, not the scenario table ----
+// Origin 2027-01-01: C10 parsed TRIGGER rows from evals/scenarios.md, but the
+// evidence rows moved to evals/self-trigger-log.md — doctor reported "no parsed
+// battery rows" while real TRIGGER rows existed. Run the actual doctor line.
+{
+  const DOCTOR = fileURLToPath(new URL('./doctor.mjs', import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), 'doctor-meter-'));
+  const home = mkdtempSync(join(tmpdir(), 'doctor-meter-home-'));
+  mkdirSync(join(dir, '.trust'), { recursive: true });
+  writeFileSync(join(dir, '.trust', 'progress.txt'),
+    '## 2027-01-01\n\n### Session Summary - fixture\n- Harness: droid\n- Loaded: receipts\n- Next: none\n');
+  const r = spawnSync(process.execPath, [DOCTOR], {
+    cwd: dir, encoding: 'utf8', timeout: 60000,
+    env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: home, CLAUDE_PLUGIN_ROOT: '' },
+  });
+  const meter = `${r.stdout ?? ''}${r.stderr ?? ''}`.split('\n').find((l) => /gate meter/.test(l)) || '';
+  check('E1 the gate meter parses TRIGGER rows from evals/self-trigger-log.md (not the scenario table)',
+    !/TRIGGER scores: no data yet/.test(meter) && /\d+\/9/.test(meter), meter.slice(0, 400));
+  rmSync(dir, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true });
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);

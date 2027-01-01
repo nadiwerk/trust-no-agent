@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runLedgerChecks } from './doctor-ledger-checks.mjs';
+import { triageFindings } from './ledger-audit.mjs';
 
 let failures = 0;
 const check = (label, cond, detail = '') => {
@@ -91,6 +92,26 @@ check('L5 undated ledger exits 2 and reports the unprovable gap',
   check('D1b the doctor command shape exits 0 with findings output',
     nf.status === 0 && nf.stdout.trim().length > 0 && /next-gap|loaded-gap/.test(nf.stdout),
     `status=${nf.status} out=${nf.stdout.slice(0, 160)}`);
+}
+
+// T10: a resolved recurrence is grandfathered with its own reason while other
+// recurrences and dated findings stay actionable.
+{
+  const r = triageFindings([
+    { date: 'tier', kind: 'recurring-pattern', message: 'the term "overlay" appears in the root_cause of 3 distinct lessons' },
+    { date: 'tier', kind: 'recurring-pattern', message: 'the term "widget" appears in the root_cause of 3 distinct lessons' },
+    { date: '2026-12-27', kind: 'next-gap', message: 'entry 2026-12-27 carries no "- Next:" line' },
+  ], {
+    grandfatherThrough: '2026-12-26',
+    reason: 'historical entries written before the 2026-12-27 plan',
+    resolvedRecurrences: [{ term: 'overlay', reason: 'resolved by permanent guards: W1, L1, F1 + pre-commit meter' }],
+  });
+  check('T10 a resolved recurrence is grandfathered with its own reason while other recurrences stay actionable',
+    r.grandfathered.length === 1
+      && r.grandfathered[0].kind === 'recurring-pattern'
+      && r.grandfathered[0].reason === 'resolved by permanent guards: W1, L1, F1 + pre-commit meter'
+      && r.actionable.some((f) => f.kind === 'recurring-pattern' && /widget/.test(f.message))
+      && r.actionable.some((f) => f.kind === 'next-gap'));
 }
 
 rmSync(withFinding, { recursive: true, force: true });

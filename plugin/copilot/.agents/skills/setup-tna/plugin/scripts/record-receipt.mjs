@@ -111,7 +111,7 @@ async function main() {
       'fail-first proven': ff.replace(/\n/g, ' '),
     },
   });
-  const entry = `\n## ${date} — ${title}\n\n${args.claim.trim()}\n- Harness: record-receipt bridge\n- Loaded: ${args.loaded.trim() || '(not recorded)'}\n- Verification: ${results.length} gate(s) re-executed by the bridge at ${now.toISOString()}\n\n${receiptBody}`;
+  const entry = `\n## ${date} — ${title}\n\n${args.claim.trim()}\n- Harness: record-receipt bridge\n- Loaded: ${args.loaded.trim() || '(not recorded)'}\n- Next: ${args.next.trim().replace(/\n/g, ' ') || 'none recorded'}\n- Verification: ${results.length} gate(s) re-executed by the bridge at ${now.toISOString()}\n\n${receiptBody}`;
 
   // Fail-closed self-check: a receipt this bridge cannot validate must never
   // reach the ledger. Backticks are deliberately absent from the template —

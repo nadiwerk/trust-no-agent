@@ -58,6 +58,74 @@ mirror backup, archive the old repository privately, start a new public
 repository from a single clean root commit, run the gates, and publish the new
 baseline as `v1.0.0` with its own annotated tag and Release.
 
+## Independent verification recipe
+
+Operator attestation (`--attest-live-host`) records what the operator ran; it
+is not independent verification. A second operator can reproduce the proof
+with the same hash-bound tooling and own the result:
+
+1. Choose the plan: `node scripts/t4-matrix.mjs --plan smoke` checks the 32
+   daily-change cells (8 harnesses x **K1, K4, K6, K7**); `--plan full` checks
+   the 104 release cells (8 harnesses x K1-K13).
+2. Collect a blank row file:
+   `node scripts/t4-matrix.mjs --template smoke --out .trust/rows.verify.json`
+   (use `full` for release proof). For every row, run K1/K4/K6/K7 in a real
+   session on that harness, save the output inside the project, and record the
+   exact command, saved output path, and verdict. Use `PASS`, `FAIL`, or
+   `INCONCLUSIVE`; a capability gap is `UNSUPPORTED` only for the documented
+   K10 exceptions. Never copy a row from another harness or invent an output.
+3. Build and check the hash-bound matrix:
+   `node scripts/t4-matrix.mjs --rows .trust/rows.verify.json --out .trust/live-t4-matrix.json`
+   and
+   `node scripts/t4-matrix.mjs --check .trust/live-t4-matrix.json --mode smoke`
+   (use `--mode full` for the 104-cell release matrix). This recomputes every
+   command/output hash and the matrix digest; a changed output fails closed.
+4. Verify the K10 exception versions:
+   `node scripts/t4-matrix.mjs --probe-capability all`. Exit 0 confirms both
+   exceptions still match their measured binaries (codex 0.180.0, opencode
+   1.19.6); exit 1 means a newer binary needs a fresh done-gate probe before
+   the exception can be kept; exit 2 means the binary was unavailable and the
+   capability is unproven.
+5. For a genuinely independent proof, the second operator runs step 2's live
+   sessions themselves and keeps their own transcript/output hashes; they then
+   run step 3's `--check` against those outputs. `--check` proves binding and
+   matrix shape, not that a historical session occurred. A scheduled smoke run
+   uses the same five steps on each change or at the agreed cadence, and the
+   full matrix remains the release close.
+
+## CI tiers and branch protection
+
+The GitHub workflow runs four jobs on every push and PR to `master`/`main`:
+`validate` (Structural validation), `validate-shard-2` (Structural validation
+(shard 2)), `hooks` (Git hooks gate), and `windows` (Windows smoke (portable
+core checks), five portable checks only). The two validation shards are the
+171-step mirror parsed by `scripts/tna-ci.mjs` (`--list`, `--from`,
+`--compact`); the workflow itself has no path filter or cheap/full tier split.
+
+Current tiers:
+
+| Tier | Command / trigger | Scope |
+|---|---|---|
+| Commit-time | local `pre-commit` / `commit-msg` hooks | structural, eval, and selected self-tests plus file-budget and enforcement-surface ratchets; Conventional Commits |
+| Change-scoped local CI | `node scripts/tna-ci.mjs --affected` | skips unrelated standalone `scripts/*.mjs` test steps for changed script/test files; any other path falls back to the full step list |
+| Full local mirror | `node scripts/tna-ci.mjs` | both validation shards (171 steps), run before handoff and at release |
+| GitHub CI | every push / PR | all four jobs; `hooks` exercises the git hooks and `windows` runs only the documented smoke subset |
+| Pre-push hook | `scripts/pre-push.mjs` | reruns the full local mirror only when the pushed range touches `.github/workflows/`; fails closed when the changed range cannot be diffed |
+
+Branch protection is a shared GitHub repository setting and is **not applied by
+this repository** (status 2027-01-01: not configured). Prepare and apply only
+with owner sign-off:
+
+1. Require a pull request before merging to `master`; disallow direct pushes,
+   force pushes, and branch deletion.
+2. Require the four CI status checks named above
+   (`Structural validation`, `Structural validation (shard 2)`,
+   `Git hooks gate`, `Windows smoke (portable core checks)`) and require
+   branches to be up to date before merge.
+3. After applying, read the protection state back with an authorized maintainer
+   token (`GH_HOST=github.com gh api repos/nadiwerk/trust-no-agent/branches/master/protection`)
+   and record the result in the private release ledger.
+
 ## Scope boundaries
 
 The T4 harness list (`claude`, `droid`, `dsh`, `opencode`, `omp`, `pi`,

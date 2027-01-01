@@ -2,24 +2,15 @@
 /**
  * T4 matrix — the machine-readable proof table behind `--attest-live-host`.
  *
- * A free-form `<!-- TNA-T4-MATRIX -->` comment is self-authored text, not
- * evidence. This module binds each cell to a command and a SHA-256 of that
- * command's saved output, and refuses attestation when a K1-K13 cell is FAIL,
- * INCONCLUSIVE, missing, or no longer matches its evidence.
- *
- * The owner's target (2026-12-24) is all-PASS: `N/A` and `DEFERRED` are not
- * accepted verdicts at all. Owner decision (2026-12-25) allows a documented
- * capability exception: `UNSUPPORTED` is accepted only for the exact cells
- * listed in T4_DOCUMENTED_EXCEPTIONS, each with its own evidence; any other
- * cell keeps the whole attestation closed until the capability exists.
- *
- * CLI:
- *   node scripts/t4-matrix.mjs --plan [smoke|full]
- *   node scripts/t4-matrix.mjs --template [smoke|full] [--out rows.json]
- *   node scripts/t4-matrix.mjs --rows rows.json --out live-t4-matrix.json
- *   node scripts/t4-matrix.mjs --check live-t4-matrix.json
+ * Binds each cell to a command and SHA-256 of its saved output; refuses FAIL,
+ * INCONCLUSIVE, missing, hash-mismatched, or gap verdicts (N/A/DEFERRED).
+ * Owner decision (2026-12-25): UNSUPPORTED is accepted only for the cells in
+ * T4_DOCUMENTED_EXCEPTIONS; every other cell keeps attestation closed until
+ * the capability exists. CLI: --plan [smoke|full] | --template [smoke|full]
+ * [--out rows.json] | --rows rows.json [--out matrix.json] | --check
+ * matrix.json [--mode smoke|full] | --probe-capability <codex|opencode|all>.
  */
-import { createHash } from 'node:crypto';
+import { createHash } from 'node:crypto'; import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,17 +26,18 @@ const T4_PLAN_MODES = new Set(['smoke', 'full']);
 export const T4_VERDICTS = new Set(['PASS', 'FAIL', 'INCONCLUSIVE', 'UNSUPPORTED']);
 const GAP_VERDICTS = new Set(['N/A', 'DEFERRED']);
 export const T4_DOCUMENTED_EXCEPTIONS = {
-  'codex/K10': {
-    capability: 'done-gate',
-    reason: 'codex 0.180.0 exposes no turn-end hook seam (its hook event enum has no Stop and no decision-capable stop wire), so done-gate cannot be enforced or tested live on that build',
-    reference: 'docs/compatibility.md',
-  },
-  'opencode/K10': {
-    capability: 'done-gate',
-    reason: 'stable opencode 1.19.6 plugin API exposes no blocking Stop or steer-prompt seam (session.idle only logs a flag), so done-gate cannot hold a completion claim live on that build',
-    reference: 'docs/compatibility.md',
-  },
+  'codex/K10': { capability: 'done-gate', reference: 'docs/compatibility.md', reason: 'codex 0.180.0 exposes no turn-end hook seam (its hook event enum has no Stop and no decision-capable stop wire), so done-gate cannot be enforced or tested live on that build' },
+  'opencode/K10': { capability: 'done-gate', reference: 'docs/compatibility.md', reason: 'stable opencode 1.19.6 plugin API exposes no blocking Stop or steer-prompt seam (session.idle only logs a flag), so done-gate cannot hold a completion claim live on that build' },
 };
+
+/** Version-check a documented K10 exception; a changed binary needs a fresh probe, never a silent pass. */
+export const T4_K10_MEASURED = { codex: { version: 'codex-cli 0.180.0', seam: 'Stop' }, opencode: { version: '1.19.6', seam: 'blocking Stop/steer hook' } };
+export function probeExceptionCapability(harness, { version = '' } = {}) {
+  const key = `${String(harness || '').trim().toLowerCase()}/K10`, m = T4_K10_MEASURED[key.split('/')[0]], v = String(version || '').trim();
+  if (!T4_DOCUMENTED_EXCEPTIONS[key]) return { key, state: 'not-exception' };
+  if (!v) return { key, state: 'unproven', expected: m.version, missingEvent: m.seam, reason: 'harness binary version unavailable' };
+  return { key, state: v.includes(m.version) ? 'documented-unsupported' : 'needs-reprobe', expected: m.version, observed: v, missingEvent: m.seam };
+}
 
 /** Collector convenience: blank rows for every planned cell, ready to fill. */
 export function t4Template(mode = 'full') {
@@ -87,15 +79,7 @@ function projectTarget(root, file, label) {
 }
 
 function stableDigest(rows) {
-  const canonical = rows
-    .map((row) => ({
-      harness: row.harness,
-      case: row.case,
-      verdict: row.verdict,
-      command: row.command,
-      evidence: row.evidence,
-      outputSha256: row.outputSha256,
-    }))
+  const canonical = rows.map((row) => ({ harness: row.harness, case: row.case, verdict: row.verdict, command: row.command, evidence: row.evidence, outputSha256: row.outputSha256 }))
     .sort((a, b) => `${a.harness}/${a.case}`.localeCompare(`${b.harness}/${b.case}`));
   return sha256(JSON.stringify(canonical));
 }
@@ -233,6 +217,17 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       }
       process.exit(0);
     }
+    if (args.includes('--probe-capability')) {
+      const target = valueAfter('--probe-capability'), hs = target === 'all' ? Object.keys(T4_K10_MEASURED) : [target];
+      if (!target || hs.some((h) => !T4_DOCUMENTED_EXCEPTIONS[`${h}/K10`])) { console.error('usage: node scripts/t4-matrix.mjs --probe-capability <codex|opencode|all>'); process.exit(2); }
+      const codes = hs.map((h) => {
+        const b = spawnSync(h, ['--version'], { encoding: 'utf8', shell: process.platform === 'win32' });
+        const r = probeExceptionCapability(h, { version: b.status === 0 ? `${b.stdout || ''}${b.stderr || ''}`.trim().split('\n')[0] : '' });
+        console.log(`capability ${r.key}: ${r.state} — expected ${r.expected}, observed ${r.observed || '(unavailable)'}; missing seam: ${r.missingEvent}`);
+        return r.state === 'unproven' ? 2 : r.state === 'needs-reprobe' ? 1 : 0;
+      });
+      process.exit(Math.max(0, ...codes));
+    }
     if (args.includes('--check')) {
       const path = valueAfter('--check') || 'live-t4-matrix.json';
       const mode = args.includes('--mode') ? valueAfter('--mode') : 'full';
@@ -246,7 +241,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     const rowsPath = valueAfter('--rows');
     if (!rowsPath) {
-      console.error('usage: node scripts/t4-matrix.mjs --plan [smoke|full] | --template [smoke|full] [--out <rows.json>] | --rows <rows.json> [--out <matrix.json>] | --check <matrix.json> [--mode smoke|full]');
+      console.error('usage: node scripts/t4-matrix.mjs --plan [smoke|full] | --template [smoke|full] [--out <rows.json>] | --rows <rows.json> [--out <matrix.json>] | --check <matrix.json> [--mode smoke|full] | --probe-capability <codex|opencode|all>');
       process.exit(2);
     }
     const rowsText = readFileSync(resolve(root, rowsPath), 'utf8');

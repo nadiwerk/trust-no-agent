@@ -1,10 +1,8 @@
 {
   "scripts": 132,
-  "lines": 29664,
-  "updated": "2026-12-31",
-  "reason": "bounded parallel local CI runner in tna-ci.mjs reduces full-suite wall time without changing gate semantics",
-  "offset": "no new gate script (132 unchanged); serial runner extended in place in tna-ci.mjs; all new verification coverage remains in test files",
-  "signoff": "owner approval plan test-loop-strength 2026-12-31",
+  "lines": 29639,
+  "updated": "2027-01-01",
+  "reason": "2027-01-01 remediation: t4-matrix capability probe compaction and ledger-audit header trim reduced enforcement surface by 25 lines; no scripts added",
   "history": [
     {
       "date": "2026-12-27",
@@ -221,6 +219,18 @@
       "reason": "bounded parallel local CI runner in tna-ci.mjs reduces full-suite wall time without changing gate semantics",
       "offset": "no new gate script (132 unchanged); serial runner extended in place in tna-ci.mjs; all new verification coverage remains in test files",
       "signoff": "owner approval plan test-loop-strength 2026-12-31"
+    },
+    {
+      "date": "2027-01-01",
+      "from": {
+        "scripts": 132,
+        "lines": 29664
+      },
+      "to": {
+        "scripts": 132,
+        "lines": 29639
+      },
+      "reason": "2027-01-01 remediation: t4-matrix capability probe compaction and ledger-audit header trim reduced enforcement surface by 25 lines; no scripts added"
     }
   ]
 }

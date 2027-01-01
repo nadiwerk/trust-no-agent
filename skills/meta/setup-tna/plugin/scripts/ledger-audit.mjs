@@ -1,37 +1,17 @@
 /**
  * Ledger audit — Loaded:-gap, visual-gate, and context-confirmation checks for
  * the private ledger (.trust/progress.txt). Pure Node, zero dependencies.
- * Extracted into its own module so the fail-first test
- * (ledger-audit.test.mjs) can import it without running doctor's CLI.
+ * Extracted so ledger-audit.test.mjs can import it without doctor's CLI.
  *
- * Contract (user-approved 2026-09-09, high-priority development items 1–3):
- * the `Loaded:` audit-trail rule (AGENTS.md §2) and the wrong-target rule
- * (AGENTS.md §6) are proven to fail silently — session 2026-09-09 found
- * 47 `Loaded: receipts` entries, 0 for root-cause/expect-fail despite
- * domain-relevant work, and site receipts verified CSS strings while the user
- * read the rendered page. A rule that relies on runtime initiative fails
- * silently; written artifacts work. So the ledger itself is audited:
+ *  M1 loaded-gap — domain-relevant entry with no `Loaded: <skill>` line.
+ *  M2 visual-gate — site/ claim with no rendered-evidence line.
+ *  M3 context-gap — owner visual-feedback fix with no literal
+ *     `Context confirmed:` line (Iron Law 1).
  *
- *  M1 loaded-gap — a dated entry whose text touches a MANDATORY skill's
- *     domain (bug/test/done-claim triggers) without any `Loaded: <skill>` line.
- *  M2 visual-gate — a dated entry touching site/ without a rendered-evidence
- *     line (screenshot/browser/rendered): rendered-output claims need
- *     rendered-output evidence, not a string match on the deployed source.
- *  M3 context-gap — a dated entry fixing owner-supplied visual feedback
- *     (screenshot/mockup/reference) without a literal `Context confirmed:`
- *     restatement line (Iron Law 1: shared understanding before action).
- *
- * Entry model (writer/reader reconciliation, 2026-09-12). Entries are delimited
- * by `### <heading>` lines and inherit the nearest preceding `## YYYY-MM-DD`
- * date header. An entry with no preceding date header is unprovable: it is
- * returned as a coverage gap (never silently dropped, never a finding), so a
- * blind audit is distinguishable from a clean one. This is the fix for the
- * original blindness — the writer (ship-log) wrote no date headers while the
- * reader split on them, so real ledgers audited as vacuously clean.
- *
- * Grace/recency window and degrade doctrine mirror corrective-tier.mjs:
- * findings only from the last 14 days of dated entries, and an undated ledger
- * degrades to coverage gaps — never hard-fail on unprovable data.
+ * Entries are delimited by `### <heading>` and inherit the nearest preceding
+ * `## YYYY-MM-DD`; an entry with no date header is an unprovable coverage gap,
+ * never silently dropped. Findings cover the last 14 days; undated ledgers
+ * degrade to coverage gaps rather than hard-fail.
  */
 
 import { readFileSync } from 'node:fs';
@@ -55,8 +35,9 @@ function normalizeTriage(triage) {
   if (!triage || typeof triage !== 'object') return null;
   const grandfatherThrough = String(triage.grandfatherThrough || '');
   const reason = typeof triage.reason === 'string' ? triage.reason.trim() : '';
+  const resolvedRecurrences = (Array.isArray(triage.resolvedRecurrences) ? triage.resolvedRecurrences : []).filter((r) => typeof r?.term === 'string' && r.term.trim() && typeof r?.reason === 'string' && r.reason.trim()).map((r) => ({ term: r.term.trim(), reason: r.reason.trim() }));
   if (!ENTRY_DATE_RE.test(grandfatherThrough) || !reason) return null;
-  return { grandfatherThrough, reason };
+  return { grandfatherThrough, reason, resolvedRecurrences };
 }
 
 /** Read the explicit triage policy from <root>/.trust/ledger-triage.json. */
@@ -87,8 +68,9 @@ export function triageFindings(findings = [], triage = null) {
   const actionable = [];
   const grandfathered = [];
   for (const f of findings) {
-    const historical = ENTRY_DATE_RE.test(String(f.date || '')) && f.date <= policy.grandfatherThrough;
-    if (historical) grandfathered.push({ ...f, reason: policy.reason });
+    const r = f.kind === 'recurring-pattern' && policy.resolvedRecurrences.find((x) => String(f.message || '').includes(`"${x.term}"`));
+    const historical = r || (ENTRY_DATE_RE.test(String(f.date || '')) && f.date <= policy.grandfatherThrough);
+    if (historical) grandfathered.push({ ...f, reason: r ? r.reason : policy.reason });
     else actionable.push(f);
   }
   return {

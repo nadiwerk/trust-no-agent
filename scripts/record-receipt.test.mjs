@@ -64,6 +64,8 @@ function run(args, cwd) {
       JSON.stringify(verdict).slice(0, 200));
     check('B1 evidence cites the real run, not attestation',
       /node x\.test\.mjs/.test(text) && /exit 0/.test(text), text.slice(0, 200));
+    check('B1 bridge writes the - Next: metadata line M7 requires beside the receipt Next block',
+      /^- Next: wire it into the parser$/m.test(text), text.slice(0, 500));
   }
   rmSync(dir, { recursive: true, force: true });
 }

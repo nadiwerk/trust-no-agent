@@ -9,14 +9,17 @@ classification to the claims the repo may make.
 
 | Class | Records | What it may support | What it may NOT support |
 |---|---|---|---|
-| Labeled + fully priced | 5 (2 expect-fail, 3 root-cause; model deepseek-v4.1-flash, tier unverified) | Quality direction on this model, descriptive token/cost totals | Universal quality claims, strong-model claims, per-adopter savings |
+| Labeled + fully priced | 6 (3 expect-fail, 3 root-cause; model deepseek-v4.1-flash, tier unverified) | Quality direction on this model, descriptive token/cost totals | Universal quality claims, strong-model claims, per-adopter savings |
 | Historical unattributed | 6 (claude -p --bare predating model capture) | Quality direction only (pass counts were measured) | Attribution, efficiency or cost claims — the model and price were never captured and cannot be backfilled |
 | Lifts without price | 2 (subset of historical; verdict treatment-better) | Quality direction only | Any efficiency or cost claim |
 
 Rule: a `treatment-better` verdict supports an **efficiency** claim only
 when the record is both model-labeled and fully priced
 (`efficiencyClaim: true` in the JSON output). A lift without price is a
-quality observation, never a savings number.
+quality observation, never a savings number. Current `eval-gate --check`
+output is the source of truth: it prints 6 labeled, 6 fully priced, and 2 lift
+claims without attribution or price; those two are the historical
+`expect-fail` records above and are not backfilled.
 
 ## Unmeasured (measured: nothing — do not claim)
 

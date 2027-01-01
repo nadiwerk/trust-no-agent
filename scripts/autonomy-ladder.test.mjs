@@ -115,25 +115,46 @@ const iso = (d) => d.toISOString().slice(0, 10);
 // ---- E. Row parsing over the REAL veto table (docs/compatibility.md) ----
 // Expected values derive from spec intent (fail-closed + honest per-harness
 // claims), not from the implementation's output. The block pins its own
-// `now` (the day the Claude Code proof landed) — the module-level fixture
-// (2026-10-13) predates that proof and would fail-close it as future-dated.
+// `now` to the T4 v1.0.2 proof date — the table's active target rows carry
+// that date as their ladder proof.
 {
   const compat = readFileSync(join(ROOT, 'docs', 'compatibility.md'), 'utf8');
-  const nowE = new Date('2026-10-22T00:00:00Z');
+  const nowE = new Date('2027-01-01T00:00:00Z');
   const rows = ladderReport(compat, nowE);
-  check('E1 the veto table yields at least 4 harness rows',
-    rows.length >= 4, `got ${rows.length}`);
+  check('E1 the veto table yields at least 8 harness rows',
+    rows.length >= 8, `got ${rows.length}`);
   check('E2 every row resolves to a real rung',
     rows.every((r) => LADDER.includes(r.effective)), JSON.stringify(rows));
   const opencode = rows.find((r) => /opencode/i.test(r.harness));
-  check('E3 opencode V2 (proven live 2026-10-13, fresh) → veto-proven',
+  check('E3 opencode V2 (T4 v1.0.2 proof 2027-01-01, fresh) → veto-proven',
     opencode && opencode.effective === 'veto-proven', JSON.stringify(opencode));
   const claude = rows.find((r) => /claude/i.test(r.harness));
-  check('E4 Claude Code veto proven live 2026-10-22 (fresh) → veto-proven',
+  check('E4 Claude Code (T4 v1.0.2 proof 2027-01-01, fresh) → veto-proven',
     claude && claude.effective === 'veto-proven', JSON.stringify(claude));
-  const omp = rows.find((r) => /omp|devin/i.test(r.harness));
-  check('E5 doc-first row → audit-only floor',
-    omp && omp.effective === 'audit-only', JSON.stringify(omp));
+  const omo = rows.find((r) => /^OMO$/i.test(r.harness));
+  check('E5 audit-only row → audit-only floor',
+    omo && omo.effective === 'audit-only', JSON.stringify(omo));
+  const droid = rows.find((r) => /^Droid$/i.test(r.harness));
+  check('E6 Droid is in the veto table with a fresh proof → veto-proven',
+    droid && droid.proofDate === '2027-01-01' && droid.effective === 'veto-proven', JSON.stringify(droid));
+}
+
+// ---- R. Renewal guard ----
+// A proof date is a perishable receipt. The read-time decay already refuses to
+// grant stale trust, but this guard turns a stale ACTIVE target row into a red
+// suite so renewal is requested BEFORE a naive "veto" claim can sit decayed.
+// Refresh by running fresh T4 evidence and landing its date first in the row's
+// Level cell; excluded/audit-only rows (Devin/OMO/Gemini/API) are not asserted.
+{
+  const compat = readFileSync(join(ROOT, 'docs', 'compatibility.md'), 'utf8');
+  const today = new Date();
+  const activePattern = /^(opencode V2|Claude Code|Codex|Droid|omp|pi|DeepSeek Harness \(dsh\)|Antigravity CLI \(`agy`\))$/;
+  const rows = ladderReport(compat, today);
+  const active = rows.filter((r) => activePattern.test(r.harness));
+  const stale = active.filter((r) => r.effective !== 'veto-proven');
+  check('R1 every active target harness carries a fresh proof (renew before the 30-day decay)',
+    active.length === 8 && stale.length === 0,
+    `active=${active.length} stale=${stale.map((r) => `${r.harness}:${r.proofDate}:${r.effective}`).join(', ')}`);
 }
 
 // ---- F. CLI smoke: deterministic via --now, exit 0, all harnesses named ----

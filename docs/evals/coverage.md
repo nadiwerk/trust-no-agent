@@ -16,7 +16,7 @@ repo; `harness` = measured or documented only, because the harness owns it.
 | The grader is itself under test; report agreement with human labels | `scripts/eval-kappa.mjs` (Cohen's kappa) | Run & Grade | P3 v1 (declared labels; panel protocol ready, two raters blocked — `docs/evals/human-panel.md`) |
 | Dev/test split; never report a tuned case | `evals/*/dev` + `evals/*/test` directories | Run & Grade | existing |
 | Detection floor: know the smallest delta the eval can trust | interval + power report in the runner | Run & Grade | existing |
-| CI cadence: cheap every commit, judge on change, full at release | CI tiers | Gate | P3 (one gate step live) |
+| CI cadence: cheap every commit, judge on change, full at release | CI tiers | Gate | P3 (local hook + `--affected` tiers; GitHub runs all jobs every push/PR; release full local mirror) |
 | Online monitoring after ship, reference-free where possible | `docs/evals/live-results.md` intake without PII | Learn | P2 |
 | Grade end state, not the reply | state + artifact graders | Run & Grade | P1 v1 |
 | Required and forbidden actions are graded separately | action-log required/forbidden entries | Run & Grade | P1 v1 |
@@ -90,7 +90,7 @@ without improving the discipline this framework measures.
 - `--trials` reports pass@k, pass^k, a Wilson interval, a cluster-adjusted
   interval (when cases carry at least two clusters), a detection floor, and
   duration per pass.
-- Still open in P1: equivalence classes and a real-harness run.
+- Still open in P1: equivalence classes; live harness arms are manual (recorded in `evals/agentic/results.jsonl`) rather than run in CI.
 
 ## Gate v1 exit criteria
 
@@ -103,8 +103,12 @@ without improving the discipline this framework measures.
 - A must-pass case with no current evidence fails instead of passing quietly.
 - CI runs `node scripts/eval-gate.mjs --check`.
 
-Still open in Gate: CI tiers (cheap every commit, full at release) and a
-blocking merge policy beyond the local run.
+Still open in Gate: a workflow-level CI tier split (the local hook,
+`--affected`, and full mirror tiers exist, but GitHub CI runs all four jobs on
+every push/PR) and repository branch protection making those four job checks
+required merge gates. The branch-protection checklist lives in
+[maintainer-release.md](../maintainer-release.md#ci-tiers-and-branch-protection);
+applying shared GitHub settings requires owner sign-off.
 
 ## P2 v1 exit criteria
 
@@ -146,28 +150,37 @@ already done.
 Mechanism exists: the runner reads `$TNA_USAGE_LOG` per trial, keeps an
 unreported file as `null` rather than zero, and `skill-arm` totals tokens per
 arm with the runs that reported them; a `treatment-better` record without full
-cost coverage is a gate warning naming the skill. A live priced record now
-exists: `test-first-order` at six trials, control 1/6 for $0.1889 against
-treatment 6/6 for $0.3057, so the treated arm costs 1.62 times the dollars per
-run and 0.27 times the dollars per verified pass. Still open: the older lift
-records predate the meter and still warn.
+cost coverage is a gate warning naming the skill. Live priced records exist:
+six current records are fully labeled and priced; the first was
+`test-first-order` at six trials, control 1/6 for $0.1889 against treatment
+6/6 for $0.3057, so the treated arm costs 1.62 times the dollars per run and
+0.27 times the dollars per verified pass. Current gate state
+(`node scripts/eval-gate.mjs --check`, 2027-01-01): 12 current records, 6
+labeled, 6 fully priced, 2 lift claims without attribution or price. The two
+cost-gap warnings name the 2026-12-20 `expect-fail` lift records that predate
+the usage meter; they are preserved as historical evidence (cost was never
+captured, so it cannot be backfilled) and remain quality-direction-only.
 
 ### Strong-model arm on the hardest cases
 
 Mechanism exists: records take `--model`, `evals/agentic/models.json` declares
 which labels are current and strong-tier, a record from an undeclared label is
-stale, and a skill with no strong-tier record raises a warning. Still open: the
-environment serves one model (`deepseek-v4.1-flash`) and refuses `--model opus`
-with 403, so the label is declared `unverified` and the strong-tier warning
-stays. A cross-model claim needs a second served model, not a stronger word in
-the manifest.
+stale, and a skill with no strong-tier record raises a warning. Accepted
+environment limit: the environment serves one model (`deepseek-v4.1-flash`) and
+refuses `--model opus` with 403, so the label is declared `unverified` and the
+strong-tier warning stays; six 2026-12-20 records also predate model capture
+and carry no label rather than a fabricated one. A cross-model claim needs a
+second served model, not a stronger word in the manifest.
 
 ### Retirement rule
 
 Mechanism exists: two consecutive saturated records require a decision in
 `evals/agentic/retirements.jsonl`, a decision older than the last record does
 not count, and a `retired` decision must leave the router's MANDATORY list or
-the gate fails. Still open: no saturated pair has occurred since the rule
-landed, and no decision file exists yet. The rule separates the framework from
+the gate fails. The file holds two dated `kept` decisions for `root-cause`
+(2026-12-20): one records the procedural mandate plus the saturated v3 price,
+and one records the revisit condition after `root-cause-cache` reached 7/30
+control vs 25/30 treatment at thirty trials. No saturated pair has occurred
+since, and no `retired` decision exists. The rule separates the framework from
 a prompt pack: a pack claims benefit, a discipline framework can prove a skill
 stopped paying.
