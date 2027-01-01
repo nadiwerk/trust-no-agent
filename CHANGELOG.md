@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.2] - 2027-01-01
+
+Patch release on top of 1.0.1: fix bring-your-own skill overlay mapping and runtime validation so external user skills validate cleanly.
+
+### Fixed
+
+- **Bring-your-own overlay validation.** The overlay registry and onboarding now share one canonical anchor catalog across discipline, engineering, and meta skills (and flat packaged installs). Onboarding also filters trigger suggestions to the registry 40-character bound and preserves `workflowChoice` during standalone `--map-only`.
+- **Coverage.** Added the hermetic bring-your-own workflow self-test (`scripts/overlay-workflow.test.mjs`) and wired it into CI.
+
+### Changed
+
+- **Generated payloads.** Synced all 34 distribution mirrors to the fixed setup-tna scripts.
+
 ## [1.0.1] - 2026-12-31
 
 Patch release on top of 1.0.0: align public documentation and site copy with
@@ -78,6 +91,7 @@ promises, with every "done" backed by fresh verification evidence.
   closes the gate again. Release edits, ledger rewrites, and indirect shell
   bypasses are vetoed before they execute.
 
-[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/nadiwerk/trust-no-agent/releases/tag/v1.0.2
 [1.0.1]: https://github.com/nadiwerk/trust-no-agent/releases/tag/v1.0.1
 [1.0.0]: https://github.com/nadiwerk/trust-no-agent/releases/tag/v1.0.0
