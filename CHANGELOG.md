@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.3] - 2027-01-01
+
+Patch release on top of 1.0.2: harden evidence and receipt gates, refresh release proof tooling and docs, and stop generic ledger-audit component nouns from forming false recurring-pattern findings.
+
+### Fixed
+
+- **Evidence and receipt gates.** Hardened doctor and gate-meter evidence paths, preserved `record-receipt.mjs` Next metadata, resolved ledger recurrences, and added the pre-commit enforcement-surface guard.
+- **Ledger audit noise.** Treated framework component nouns (`ledger`, `audit`) as stopwords so names such as `ledger-audit` no longer become recurring-pattern findings; added regression coverage for both terms.
+- **Release proof tooling.** Added T4 capability probes and the independent verification recipe, refreshed autonomy proof dates, and synced compatibility, installation, eval, and contributor docs with the T4 v1.0.2 evidence record.
+
+### Changed
+
+- **Generated payloads.** Synced distribution mirrors after the gate, proof-tooling, and ledger-audit updates.
+- **Enforcement surface baseline.** Re-pinned the enforcement-surface ceiling after the gate-script changes.
+
 ## [1.0.2] - 2027-01-01
 
 Patch release on top of 1.0.1: fix bring-your-own skill overlay mapping and runtime validation so external user skills validate cleanly.
@@ -91,7 +106,8 @@ promises, with every "done" backed by fresh verification evidence.
   closes the gate again. Release edits, ledger rewrites, and indirect shell
   bypasses are vetoed before they execute.
 
-[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/nadiwerk/trust-no-agent/compare/v1.0.3...HEAD
+[1.0.3]: https://github.com/nadiwerk/trust-no-agent/releases/tag/v1.0.3
 [1.0.2]: https://github.com/nadiwerk/trust-no-agent/releases/tag/v1.0.2
 [1.0.1]: https://github.com/nadiwerk/trust-no-agent/releases/tag/v1.0.1
 [1.0.0]: https://github.com/nadiwerk/trust-no-agent/releases/tag/v1.0.0
