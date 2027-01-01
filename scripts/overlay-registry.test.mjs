@@ -149,6 +149,38 @@ const tmp = (prefix) => mkdtempSync(join(tmpdir(), prefix));
     res.entries.length === 0 && res.errors.length === 0, JSON.stringify(res));
 }
 
+// ---- L. Default runtime catalog covers every canonical skill category ----
+// The runtime callers (gate-floor, doctor, CLI) pass no skillsRoot. An overlay
+// anchored to a discipline or meta section must validate exactly like one
+// anchored to engineering — the parser and onboarding must share one catalog.
+{
+  const dir = tmp('overlay-l-');
+  const put = (name, extendsAnchor) => {
+    mkdirSync(join(dir, name), { recursive: true });
+    writeFileSync(join(dir, name, 'SKILL.md'),
+      ['---', `name: ${name}`, `extends: ${extendsAnchor}`, 'role: insert-after', `triggers: ${name}`, '---', 'body'].join('\n'));
+  };
+  put('verification-before-completion', 'receipts/the-gate-function');
+  put('phase-helper', 'root-cause/Phase-1');
+  put('setup-helper', 'setup-tna/step-2');
+  const res = parseSkillOverlays(dir);
+  check('L1 default parseSkillOverlays accepts anchors from discipline, engineering, and meta',
+    res.errors.length === 0 && res.entries.length === 3,
+    JSON.stringify({ errors: res.errors, entries: res.entries.map((e) => e.name) }));
+  check('L2 the default catalog keeps the discipline anchor derivable from the shared root',
+    res.entries.some((e) => e.name === 'verification-before-completion' && e.extends === 'receipts/the-gate-function'),
+    JSON.stringify(res.entries));
+  const bad = tmp('overlay-l-bad-');
+  mkdirSync(join(bad, 'bad-default-anchor'), { recursive: true });
+  writeFileSync(join(bad, 'bad-default-anchor', 'SKILL.md'),
+    ['---', 'name: bad-default-anchor', 'extends: root-cause/Phase-99', 'role: insert-after', '---', 'body'].join('\n'));
+  const badRes = parseSkillOverlays(bad);
+  check('L3 an unknown anchor is still rejected by the default runtime parser',
+    badRes.errors.some((e) => /Phase-99/.test(e) && /catalog|anchor/i.test(e)), JSON.stringify(badRes.errors));
+  rmSync(dir, { recursive: true, force: true });
+  rmSync(bad, { recursive: true, force: true });
+}
+
 // ---- I. Static scan: node: builtins only (spec AC11 section) ----
 {
   const src = readFileSync(new URL('./overlay-registry.mjs', import.meta.url), 'utf8');

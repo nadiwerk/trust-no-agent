@@ -177,6 +177,9 @@ jobs:
       - name: Onboarding seam self-test
         run: node scripts/onboarding.test.mjs
 
+      - name: Bring-your-own overlay workflow self-test
+        run: node scripts/overlay-workflow.test.mjs
+
       - name: Receipt enforcement self-test
         run: node scripts/receipt-enforcement.test.mjs
 

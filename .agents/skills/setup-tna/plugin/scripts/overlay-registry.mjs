@@ -99,16 +99,25 @@ export function deriveAnchorCatalog(skillsRoot) {
   return catalog;
 }
 
+// Shared by registry, floor, doctor, CLI, and onboarding across source categories and flat installs.
+export function deriveCanonicalAnchorCatalog(skillsRoot = join(ROOT, 'skills')) {
+  const catalog = new Set();
+  const cats = ['discipline', 'engineering', 'meta'].map((c) => join(skillsRoot, c)).filter((d) => existsSync(d));
+  for (const dir of cats.length ? cats : [skillsRoot]) for (const a of deriveAnchorCatalog(dir)) catalog.add(a);
+  return catalog;
+}
+
 /**
  * Scan an overlay directory into validated entries plus named errors.
  * An absent directory is fail-open: zero entries, zero errors (the session
  * floor keeps its canonical portion byte-identical; the doctor reports nothing
- * to report). `skillsRoot` is injectable for tests; default is the repo's.
+ * to report). `skillsRoot` is injectable for tests; default is the repo's
+ * canonical skills tree across all categories (or flat in packaged installs).
  */
 export function parseSkillOverlays(overlayDir, { skillsRoot } = {}) {
   const entries = [];
   const errors = [];
-  const catalog = deriveAnchorCatalog(skillsRoot || join(ROOT, 'skills', 'engineering'));
+  const catalog = deriveCanonicalAnchorCatalog(skillsRoot || join(ROOT, 'skills'));
   if (!overlayDir || !existsSync(overlayDir)) return { entries, errors };
   for (const d of readdirSync(overlayDir, { withFileTypes: true })) {
     if (!d.isDirectory()) continue;

@@ -102,7 +102,7 @@ function normalizeName(name) {
 export function suggestTriggers(text) {
   const m = /^#\s+(.+)$/m.exec(String(text || ''));
   if (!m) return [];
-  const words = m[1].toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOPWORDS.has(w));
+  const words = m[1].toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && w.length <= 40 && !STOPWORDS.has(w));
   return [...new Set(words)].slice(0, 3);
 }
 
@@ -2142,15 +2142,12 @@ function writeOverlay(cwd, proposal, tx = null) {
  */
 async function mapPhase(cwd, { yes, onlySkills, tx = null } = {}) {
   const discovered = scanSkillDirs(discoveryRoots(cwd));
-  // The anchor catalog is best-effort across the installed skill categories —
-  // an install missing one category still anchors what it carries (xwf-05).
-  const anchorCatalog = new Set();
-  for (const category of ['discipline', 'engineering', 'meta']) {
-    try {
-      const { deriveAnchorCatalog } = await import('./overlay-registry.mjs');
-      for (const a of deriveAnchorCatalog(join(ROOT, 'skills', category))) anchorCatalog.add(a);
-    } catch { /* a partial payload still contributes the categories it carries */ }
-  }
+  // Shared with runtime registry/doctor/floor so mapping and session agree on anchors (source or flat layout).
+  let anchorCatalog = new Set();
+  try {
+    const { deriveCanonicalAnchorCatalog } = await import('./overlay-registry.mjs');
+    anchorCatalog = deriveCanonicalAnchorCatalog(join(ROOT, 'skills'));
+  } catch { /* a partial payload still maps anchorless, the first-class fallback */ }
   const plan = planOnboarding({
     discovered,
     canonicalNames: canonicalSkillNames(),
@@ -3291,7 +3288,7 @@ async function main() {
     const r = await mapPhase(cwd, { yes: true });
     const did = { ...stamp.did, overlays: [...new Set([...(stamp.did.overlays || []), ...r.written])] };
     writeFileSync(join(cwd, '.trust', 'onboarding.json'),
-      serializeStamp({ components: stamp.components, harness: stamp.harness, routerVersion: stamp.routerVersion, consentedAt: stamp.consentedAt, did }));
+      serializeStamp({ components: stamp.components, harness: stamp.harness, routerVersion: stamp.routerVersion, consentedAt: stamp.consentedAt, workflowChoice: stamp.workflowChoice, did }));
     printMapReceipt(r, stamp);
     process.exit(0);
   }
