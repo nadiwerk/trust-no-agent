@@ -182,13 +182,13 @@ const LESSON_STOPWORDS = new Set([
   'para', 'perlu', 'saat', 'sebagai', 'sebelum', 'selalu', 'semua', 'setiap',
   'seperti', 'setelah', 'suatu', 'sudah', 'supaya', 'tetapi', 'tidak',
   'untuk', 'wajib', 'yang', 'yaitu', 'yakni', 'jika', 'bila', 'pula',
-  // measured noise from the same adopter file (grammar/meN- verbs, not classes)
+  // measured noise from the same adopter file (grammar/meN- verbs) + framework component nouns (ledger, audit, not failure classes)
   'baris', 'berkas', 'bukan', 'dibaca', 'dijalankan', 'ditulis', 'entri',
   'gagal', 'hasil', 'kegagalan', 'kedaluwarsa', 'koneksi', 'lolos', 'lokal',
   'lulus', 'melaporkan', 'memakai', 'memalsukan', 'member', 'membuat',
   'membuktikan', 'mencocokkan', 'menghapus', 'menimpa', 'menit', 'menuntut',
   'menyimpan', 'memanggil', 'padahal', 'pernah', 'rusak', 'sebelumnya',
-  'sehingga', 'sementara', 'tampil', 'tanpa',
+  'sehingga', 'sementara', 'tampil', 'tanpa', 'ledger', 'audit',
 ]);
 
 /**

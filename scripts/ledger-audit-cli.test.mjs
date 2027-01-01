@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runLedgerChecks } from './doctor-ledger-checks.mjs';
-import { triageFindings } from './ledger-audit.mjs';
+import { auditLedger, triageFindings } from './ledger-audit.mjs';
 
 let failures = 0;
 const check = (label, cond, detail = '') => {
@@ -112,6 +112,24 @@ check('L5 undated ledger exits 2 and reports the unprovable gap',
       && r.grandfathered[0].reason === 'resolved by permanent guards: W1, L1, F1 + pre-commit meter'
       && r.actionable.some((f) => f.kind === 'recurring-pattern' && /widget/.test(f.message))
       && r.actionable.some((f) => f.kind === 'next-gap'));
+}
+
+// P6: framework component nouns are not failure classes. Three distinct
+// ledger/audit failures must not cluster on the generic component nouns alone.
+{
+  const mk = (rc) => `Lesson: root_cause = ${rc} | correction = fix [2027-01-01]`;
+  const res = auditLedger({
+    ledgerText: '## 2027-01-01\n- Loaded: receipts\n- Verification: node scripts/validate.mjs 1/1, exit 0\n- Next: none\n',
+    today: new Date('2027-01-01T00:00:00Z'),
+    lessonsText: [
+      mk('ledger-audit omitted Next metadata'),
+      mk('ledger audit triage accepted date-only policy'),
+      mk('ledger-audit tests grew over budget'),
+    ].join('\n'),
+  });
+  check('P6 generic component nouns ledger and audit never form a recurring failure class',
+    !res.findings.some((f) => f.kind === 'recurring-pattern'),
+    JSON.stringify(res.findings));
 }
 
 rmSync(withFinding, { recursive: true, force: true });
