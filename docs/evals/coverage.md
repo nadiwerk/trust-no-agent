@@ -105,10 +105,10 @@ without improving the discipline this framework measures.
 
 Still open in Gate: a workflow-level CI tier split (the local hook,
 `--affected`, and full mirror tiers exist, but GitHub CI runs all four jobs on
-every push/PR) and repository branch protection making those four job checks
-required merge gates. The branch-protection checklist lives in
-[maintainer-release.md](../maintainer-release.md#ci-tiers-and-branch-protection);
-applying shared GitHub settings requires owner sign-off.
+every push/PR). Repository branch protection was applied to `master` on
+2027-01-02 with required PRs, the four CI checks, up-to-date branches, admin
+enforcement, and blocked force-push/deletion; the applied checklist lives in
+[maintainer-release.md](../maintainer-release.md#ci-tiers-and-branch-protection).
 
 ## P2 v1 exit criteria
 

@@ -112,19 +112,19 @@ Current tiers:
 | GitHub CI | every push / PR | all four jobs; `hooks` exercises the git hooks and `windows` runs only the documented smoke subset |
 | Pre-push hook | `scripts/pre-push.mjs` | reruns the full local mirror only when the pushed range touches `.github/workflows/`; fails closed when the changed range cannot be diffed |
 
-Branch protection is a shared GitHub repository setting and is **not applied by
-this repository** (status 2027-01-01: not configured). Prepare and apply only
-with owner sign-off:
+Branch protection is applied on `master` (status 2027-01-02, owner-approved and
+read back through the GitHub API):
 
-1. Require a pull request before merging to `master`; disallow direct pushes,
-   force pushes, and branch deletion.
-2. Require the four CI status checks named above
-   (`Structural validation`, `Structural validation (shard 2)`,
-   `Git hooks gate`, `Windows smoke (portable core checks)`) and require
-   branches to be up to date before merge.
-3. After applying, read the protection state back with an authorized maintainer
-   token (`GH_HOST=github.com gh api repos/nadiwerk/trust-no-agent/branches/master/protection`)
-   and record the result in the private release ledger.
+1. A pull request is required before merging to `master`; direct pushes, force
+   pushes, and branch deletion are blocked, and admins are enforced.
+2. The four CI status checks named above (`Structural validation`,
+   `Structural validation (shard 2)`, `Git hooks gate`,
+   `Windows smoke (portable core checks)`) are required and branches must be up
+   to date before merge. Pull requests require zero approving reviews so the
+   maintainer workflow remains usable.
+3. The applied state was verified with an authorized maintainer token
+   (`GH_HOST=github.com gh api repos/nadiwerk/trust-no-agent/branches/master/protection`)
+   and recorded in the private release ledger.
 
 ## Scope boundaries
 
