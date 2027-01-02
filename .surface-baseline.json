@@ -1,8 +1,10 @@
 {
-  "scripts": 132,
-  "lines": 29639,
-  "updated": "2027-01-01",
-  "reason": "2027-01-01 remediation: t4-matrix capability probe compaction and ledger-audit header trim reduced enforcement surface by 25 lines; no scripts added",
+  "scripts": 133,
+  "lines": 29661,
+  "updated": "2027-01-02",
+  "reason": "historical eval evidence module extraction",
+  "offset": "eval-gate.mjs reduced 497 to 478 lines and 5035 to 4639 estimated tokens; no tests deleted; net +1 script/+22 lines accepted for isolated classification",
+  "signoff": "owner (close-v103-gaps 2027-01-02)",
   "history": [
     {
       "date": "2026-12-27",
@@ -231,6 +233,20 @@
         "lines": 29639
       },
       "reason": "2027-01-01 remediation: t4-matrix capability probe compaction and ledger-audit header trim reduced enforcement surface by 25 lines; no scripts added"
+    },
+    {
+      "date": "2027-01-02",
+      "from": {
+        "scripts": 132,
+        "lines": 29639
+      },
+      "to": {
+        "scripts": 133,
+        "lines": 29661
+      },
+      "reason": "historical eval evidence module extraction",
+      "offset": "eval-gate.mjs reduced 497 to 478 lines and 5035 to 4639 estimated tokens; no tests deleted; net +1 script/+22 lines accepted for isolated classification",
+      "signoff": "owner (close-v103-gaps 2027-01-02)"
     }
   ]
 }

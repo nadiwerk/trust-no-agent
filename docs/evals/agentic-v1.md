@@ -144,7 +144,15 @@ strong-tier. A record from a label no longer declared current is stale; a skill
 with no current strong-tier record raises a warning. The file carries one label,
 `deepseek-v4.1-flash`, tier `unverified`: it is the only model this environment
 serves, so marking it strong would manufacture the comparison the tier is meant
-to prove.
+to prove. This strong-tier warning is an accepted environment limit (owner
+ruling 2027-01-02), not a backfill target.
+
+Records that predate model/cost capture carry `historical: true` and remain
+quality-direction-only. The gate reports them separately, keeps their
+must-pass coverage, and does not emit active model/cost gap warnings for them;
+non-historical records without attribution or full price still warn. Validation
+rejects historical records carrying model/cost attribution rather than allowing
+backfilled efficiency or strong-tier claims.
 
 The first priced record is `test-first-order` at six trials per side: control
 1/6 for $0.1889, treatment 6/6 for $0.3057. The treated arm carries 2.85 times

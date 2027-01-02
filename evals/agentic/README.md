@@ -18,6 +18,10 @@ node scripts/eval-gate.mjs --check
 ```
 
 Records live in `results.jsonl` and name the case version they measured.
+Pre-meter records that never captured model/cost carry `historical: true`:
+they still cover must-pass cases as quality-only evidence, while active
+attribution and cost-gap warnings apply only to non-historical records.
+Historical records carrying model/cost attribution are rejected, not backfilled.
 `models.json` declares which model labels are current and strong-tier; it
 starts empty so no record passes on a guessed label. Two consecutive saturated
 records require a decision in `retirements.jsonl`; a `retired` decision must

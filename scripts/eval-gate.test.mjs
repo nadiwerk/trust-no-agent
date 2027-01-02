@@ -165,8 +165,8 @@ test('evidence classification separates priced lifts from unmeasured claims', ()
   assert.equal(result.evidence.labeled, 1);
   assert.equal(result.evidence.fullyPriced, 1);
   assert.deepEqual(result.evidence.liftClaims, [
-    { skill: 'expect-fail', date: TODAY, labeled: false, priced: false, efficiencyClaim: false },
-    { skill: 'expect-fail', date: TODAY, labeled: true, priced: true, efficiencyClaim: true }]);
+    { skill: 'expect-fail', date: TODAY, labeled: false, priced: false, efficiencyClaim: false, historical: false },
+    { skill: 'expect-fail', date: TODAY, labeled: true, priced: true, efficiencyClaim: true, historical: false }]);
 });
 
 test('a malformed record is a failure, never a silent skip', () => {
@@ -222,6 +222,94 @@ test('a record without a model label warns instead of passing silently', () => {
   const result = checkRecords([record()], { casesRoot: root, today: TODAY, models: MODELS });
   assert.deepEqual(result.failures, []);
   assert.match(result.warnings.join('\n'), /model gap/);
+});
+
+test('a historical unlabeled lift is quality-only without active model or cost warnings', () => {
+  const root = casesRoot({ alpha: 1 });
+  const legacy = record({
+    historical: true,
+    verdict: 'treatment-better',
+    floor: 1,
+    cases: { alpha: { version: 1, control: 0, treatment: 3, runs: 3 } },
+  });
+  const result = checkRecords([legacy], { casesRoot: root, today: TODAY, models: MODELS });
+  assert.deepEqual(result.failures, []);
+  assert.doesNotMatch(result.warnings.join('\n'), /model gap/);
+  assert.doesNotMatch(result.warnings.join('\n'), /cost gap/);
+  assert.match(result.warnings.join('\n'), /strong-tier gap/);
+  assert.equal(result.evidence.historical, 1);
+  assert.deepEqual(result.evidence.liftClaims, [
+    { skill: 'expect-fail', date: TODAY, labeled: false, priced: false, efficiencyClaim: false, historical: true },
+  ]);
+});
+
+test('a historical record still covers a must-pass case', () => {
+  const root = casesRoot({ alpha: 1, beta: 1 });
+  const legacy = record({
+    historical: true,
+    verdict: 'treatment-better',
+    floor: 1,
+    cases: { alpha: { version: 1, control: 0, treatment: 3, runs: 3 } },
+  });
+  const current = record({
+    model: 'strong-model',
+    cases: { beta: { version: 1, control: 3, treatment: 3, runs: 3 } },
+  });
+  const result = checkRecords([legacy, current], { casesRoot: root, today: TODAY, models: MODELS });
+  assert.deepEqual(result.failures, []);
+  assert.equal(result.evidence.historical, 1);
+});
+
+test('validateRecord rejects a non-boolean historical marker', () => {
+  assert.throws(() => validateRecord(record({ historical: 'yes' })), /historical must be a boolean/);
+});
+
+test('validateRecord rejects a historical record with a backfilled model', () => {
+  assert.throws(
+    () => validateRecord(record({ historical: true, model: 'strong-model' })),
+    /historical records must remain unattributed and unpriced/,
+  );
+});
+
+test('validateRecord rejects a historical record with backfilled cost', () => {
+  assert.throws(
+    () => validateRecord(record({ historical: true, cost: cost() })),
+    /historical records must remain unattributed and unpriced/,
+  );
+});
+
+test('an attributed historical lift cannot claim efficiency or strong-tier coverage', () => {
+  const root = casesRoot({ alpha: 1 });
+  const legacy = record({
+    historical: true,
+    model: 'strong-model',
+    verdict: 'treatment-better',
+    floor: 1,
+    cases: { alpha: { version: 1, control: 0, treatment: 3, runs: 3 } },
+    cost: cost(),
+  });
+  const result = checkRecords([legacy], { casesRoot: root, today: TODAY, models: MODELS });
+  assert.match(result.failures.join('\n'), /historical records must remain unattributed and unpriced/);
+  assert.match(result.warnings.join('\n'), /strong-tier gap/);
+  assert.equal(result.evidence.liftClaims.some((claim) => claim.efficiencyClaim), false);
+});
+
+test('CLI --check reports historical evidence separately from active lift warnings', () => {
+  const root = casesRoot({ alpha: 1 });
+  const dir = mkdtempSync(join(tmpdir(), 'tna-gate-cli-'));
+  const path = join(dir, 'results.jsonl');
+  const legacy = record({
+    historical: true,
+    verdict: 'treatment-better',
+    floor: 1,
+    cases: { alpha: { version: 1, control: 0, treatment: 3, runs: 3 } },
+  });
+  writeFileSync(path, `${JSON.stringify(legacy)}\n`);
+  const result = spawnSync(process.execPath, [CLI, '--check', '--results', path, '--cases', root, '--today', TODAY], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /EVIDENCE: 0 labeled, 0 fully priced, 1 historical record\(s\), 1 historical lift claim\(s\), 0 active lift claim\(s\) without attribution or price/);
+  assert.doesNotMatch(result.stdout, /WARN: model gap/);
+  assert.doesNotMatch(result.stdout, /WARN: cost gap/);
 });
 
 test('a treatment lift without token cost warns', () => {

@@ -11,6 +11,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_CASES, loadCases } from './agentic-eval.mjs';
+import { classifyEvidence, formatEvidence } from './eval-gate-evidence.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_RESULTS = join(ROOT, 'evals', 'agentic', 'results.jsonl');
@@ -169,6 +170,7 @@ export function validateRecord(record) {
     }
   }
   if (record.model !== undefined && record.model !== null) nonEmptyString(record.model, 'model');
+  if ('historical' in record && typeof record.historical !== 'boolean') fail('historical must be a boolean'); else if (record.historical && (record.model || record.cost)) fail('historical records must remain unattributed and unpriced');
   if (record.cost !== undefined && record.cost !== null) {
     const runs = armRuns(record.cases);
     for (const side of ['control', 'treatment']) validateCostSide(record.cost[side], `cost.${side}`, runs);
@@ -363,30 +365,9 @@ export function checkRecords(records, options = {}) {
     }
   }
 
-  const unattributed = valid.filter((record) => !record.model);
-  if (unattributed.length > 0) {
-    warnings.push(`model gap: ${unattributed.length} current record(s) carry no model label; pass --model when recording`);
-  }
-  if (declaredModels && strongModels.size === 0) {
-    warnings.push('strong-tier gap: models.json declares no strong-tier model');
-  } else if (declaredModels) {
-    const strong = valid.filter((record) => record.model && strongModels.has(record.model));
-    if (strong.length === 0) warnings.push('strong-tier gap: no current record runs on a strong-tier model');
-  }
-  // An efficiency claim needs attribution plus a full per-run price;
-  // unlabeled or unpriced lifts stay quality-direction-only.
-  const fullyPriced = (record) => Boolean(record.cost) && record.cost.control.known === record.cost.control.runs
-    && record.cost.treatment.known === record.cost.treatment.runs;
-  const liftClaims = valid.filter((record) => record.verdict === 'treatment-better').map((record) => {
-      const labeled = Boolean(record.model);
-      const priced = fullyPriced(record);
-      return { skill: record.skill, date: record.date, labeled, priced, efficiencyClaim: labeled && priced };
-    });
-  for (const claim of liftClaims) {
-    if (!claim.priced) warnings.push(`cost gap: ${claim.skill} ${claim.date} claims a lift without token cost for every run`);
-  }
-  const evidence = { labeled: valid.filter((record) => record.model).length,
-    fullyPriced: valid.filter(fullyPriced).length, liftClaims };
+  const classified = classifyEvidence(valid, { declaredModels, strongModels });
+  warnings.push(...classified.warnings);
+  const { evidence } = classified;
 
   failures.push(...retireFailures(valid, options));
 
@@ -475,7 +456,7 @@ function main(argv) {
   if (options.json) {
     console.log(JSON.stringify(result, null, 2));
   } else {
-    console.log(`EVIDENCE: ${result.evidence.labeled} labeled, ${result.evidence.fullyPriced} fully priced, ${result.evidence.liftClaims.filter((c) => !c.efficiencyClaim).length} lift claim(s) without attribution or price - quality direction only`);
+    console.log(formatEvidence(result.evidence));
     for (const line of result.stale) console.log(`STALE: ${line}`);
     for (const line of result.warnings ?? []) console.log(`WARN: ${line}`);
     if (result.failures.length === 0) {

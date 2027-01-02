@@ -155,22 +155,25 @@ six current records are fully labeled and priced; the first was
 `test-first-order` at six trials, control 1/6 for $0.1889 against treatment
 6/6 for $0.3057, so the treated arm costs 1.62 times the dollars per run and
 0.27 times the dollars per verified pass. Current gate state
-(`node scripts/eval-gate.mjs --check`, 2027-01-01): 12 current records, 6
-labeled, 6 fully priced, 2 lift claims without attribution or price. The two
-cost-gap warnings name the 2026-12-20 `expect-fail` lift records that predate
-the usage meter; they are preserved as historical evidence (cost was never
-captured, so it cannot be backfilled) and remain quality-direction-only.
+(`node scripts/eval-gate.mjs --check`, 2027-01-02): 12 current records, 6
+labeled, 6 fully priced, 6 explicitly historical and quality-direction-only;
+no active lift claim lacks attribution or price. The two 2026-12-20
+`expect-fail` lift records predate the usage meter: their model and cost were
+never captured, cannot be backfilled, and stay marked `historical: true`
+rather than becoming active cost-gap warnings.
 
 ### Strong-model arm on the hardest cases
 
 Mechanism exists: records take `--model`, `evals/agentic/models.json` declares
 which labels are current and strong-tier, a record from an undeclared label is
 stale, and a skill with no strong-tier record raises a warning. Accepted
-environment limit: the environment serves one model (`deepseek-v4.1-flash`) and
-refuses `--model opus` with 403, so the label is declared `unverified` and the
-strong-tier warning stays; six 2026-12-20 records also predate model capture
-and carry no label rather than a fabricated one. A cross-model claim needs a
-second served model, not a stronger word in the manifest.
+environment limit (owner ruling 2027-01-02): the environment serves one model
+(`deepseek-v4.1-flash`) and refuses `--model opus` with 403, so the label stays
+`unverified` and the strong-tier warning intentionally stays rather than being
+hidden or promoted without comparison. Six 2026-12-20 records predate model
+capture and are marked `historical: true` quality-only evidence, not given a
+fabricated label. A cross-model claim needs a second served model, not a
+stronger word in the manifest.
 
 ### Retirement rule
 
