@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Historical eval evidence.** Classified pre-meter records as quality-only, preserved must-pass coverage, rejected backfilled model/cost attribution, and kept the strong-tier environment warning visible.
+
 ## [1.0.3] - 2027-01-01
 
 Patch release on top of 1.0.2: harden evidence and receipt gates, refresh release proof tooling and docs, and stop generic ledger-audit component nouns from forming false recurring-pattern findings.
